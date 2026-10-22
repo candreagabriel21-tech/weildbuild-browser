@@ -1,0 +1,2048 @@
+'use client';
+
+/**
+ * StudioPlayViewport - The unified game-play renderer.
+ *
+ * Renders the EXACT same scene the WeildCreate editor uses
+ * (PhysicsSimulation, WeildCode engine, SkySystem, TerrainMesh,
+ * PartMesh, etc.) for 1:1 editor↔game compatibility.
+ *
+ * The local player character + camera use a NEW, polished controller
+ * that keeps the same core feel (camera fixed on character, zoom
+ * in/out, camera-relative movement) but adds a bunch of game-feel
+ * improvements:
+ *
+ *   ── Camera ──
+ *   • Spring-damper follow (buttery smooth, no jitter, frame-rate independent)
+ *   • Camera collision (raycasts against parts so it never clips through walls)
+ *   • FOV kick on sprint (50° → 65° for a sense of speed)
+ *   • Camera shake on hard landings & explosions
+ *   • First-person toggle (press V) - camera zooms to head, character hidden
+ *   • Subtle head bob while walking in first person
+ *
+ *   ── Movement ──
+ *   • Velocity-based horizontal movement with momentum (not instant stop)
+ *   • Air control (35% of ground control - floaty but steerable jumps)
+ *   • Sprint (hold Shift) - 1.7× speed
+ *   • Coyote time (100ms grace to jump after leaving a ledge)
+ *   • Jump buffering (120ms - press jump early, it queues)
+ *   • Squash & stretch on the character (stretch up on jump, squash on land)
+ *
+ *   ── Physics ──
+ *   • Custom AABB resolver with shape-aware surfaces (block/sphere/cylinder/wedge)
+ *   • Slope detection + sliding (steep slopes make you slide downhill)
+ *   • Smooth step-up (ledges under 0.6 units are walked up, not blocked)
+ *   • Ceiling clamp + wall slide (preserve tangential velocity along walls)
+ *
+ * The studio's PhysicsSimulation runs in parallel for unanchored parts,
+ * joints, bodyMovers, and explosions.
+ */
+
+import { useRef, useEffect, useMemo, useCallback, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
+import * as THREE from 'three';
+import { useStudioStore, isPart } from '@/lib/studio-store';
+import {
+  PartMesh,
+  PhysicsSimulation,
+  TerrainMesh,
+  JointVisualizer,
+  ExplosionVisuals,
+  NameLabels,
+  ScreenMessageOverlay,
+  PartRevealDriver,
+  VisibilityManager,
+} from '@/components/studio/Viewport3D';
+import { SkySystem } from '@/components/studio/SkySystem';
+import { WeildBuildCharacter, DEFAULT_AVATAR, getItemColor } from '@/components/shared/WeildBuildCharacter';
+import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
+import {
+  mobileInputRef,
+  type RemotePlayerData,
+  type PlayerAnimState,
+  PLAYER_RADIUS,
+} from '@/components/app/shared';
+import { lerpAngle } from '@/components/app/GameWorld';
+import { maxCanvasDpr } from '@/lib/mobile';
+import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
+import { playSound, preloadSounds } from '@/lib/sounds';
+import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { generateTreeBlocks } from '@/lib/terrain-v2';
+import type { TreeBlock } from '@/lib/terrain-v2';
+import type { PhysicsWorld } from '@/lib/game-engine/physics';
+import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
+
+// ─── v13.7: CharacterRoot movement tuning (per SECOND, not per frame) ───
+// Gravity is -35 now (v13.7 - the old -9.81 was "moon-like"), so the jump
+// speed is retuned to match - snappy, game-like.
+// v13.9: jump raised 8.6 → 9.4 (user request "jump a little bit higher"):
+// apex ≈ 9.4² / (2·35) ≈ 1.26 units (~19% higher than the old 1.06) - makes
+// obby ledges a touch friendlier without turning hops floaty.
+const CHAR_WALK_SPEED = 10.8;
+const CHAR_SPRINT_MULT = 1.7;
+// v13.10: jump raised from 9.4 to 11.5 (+50% apex height: ~1.26u -> ~1.89u)
+// so characters cleanly land on top of 1x1x1-stud blocks.
+const CHAR_JUMP_SPEED = 11.5;
+// 1.0.1: jump cooldown (user request) - after a jump leaves the ground, the
+// next jump can't start until this much time has passed. Round 7 (user
+// request): lowered from 1 second to 0.5 seconds so hopping feels snappier
+// while still preventing infinite bunny-hopping. One jump per 0.5s, max,
+// on keyboard AND mobile.
+const JUMP_COOLDOWN_SECONDS = 0.5;
+
+// ─── 1.0.1 (user request: "jumping and walking won't shoot the character
+// forward") ───
+// The old code kept FULL ground walk speed through the whole jump: with
+// walk 10.8 u/s, jump speed 11.5 and gravity 35, a running jump covered
+// ~7 studs (~3.5 body heights!) - it felt like being launched. Now:
+//   • JUMP_HORIZONTAL_KEEP - the moment a jump starts, the current
+//     horizontal velocity is scaled down (a hop, not a leap)
+//   • AIR_MOVE_FACTOR - while airborne, the walk input can only steer
+//     toward a FRACTION of ground speed (still steerable, never a launch)
+// On landing the normal ground control takes over again at full speed.
+const JUMP_HORIZONTAL_KEEP = 0.7;  // keep 70% of horizontal speed at jump start
+const AIR_MOVE_FACTOR = 0.6;       // airborne walk input steers at 60% speed
+// (PlayerAnimState - the broadcast walk/jump/dying/sprint flags - lives in
+// components/app/shared.ts next to RemotePlayerData)
+
+// ─── 1.0: keep the character's physics hitbox ROTATED WITH the character ───
+// The visible rig turns toward the movement direction (playerRot), but the
+// cannon body's orientation was only set ONCE at spawn. With the default
+// arm-span-wide, torso-thin hitbox, walking SIDEWAYS into a cube left a
+// ~0.5-stud gap: the box kept its long axis across the approach direction,
+// so it touched the wall before the character's body did (front/back
+// approaches matched because that axis is only torso-deep).
+// fixedRotation only blocks PHYSICS torque - an explicitly set quaternion
+// stays put - so we re-apply the visible yaw every frame (and keep the
+// interpolation buffers in sync so nothing visually spins up).
+function syncHitboxYaw(body: { quaternion: any; previousQuaternion: any; interpolatedQuaternion: any } | null, yaw: number) {
+  if (!body) return;
+  body.quaternion.setFromEuler(0, yaw, 0);
+  body.previousQuaternion.copy(body.quaternion);
+  body.interpolatedQuaternion.copy(body.quaternion);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Round 7: character hitbox debug view ("/show char-hitbox" command)
+// ═══════════════════════════════════════════════════════════════════
+// Draws the REAL physics collider around every character — the same PILL
+// (capsule) body physics.ts addCharacterBody() builds: the feet sphere
+// extended all the way to the head at the same radius (internally a stack
+// of overlapping spheres; the debug view draws the exact capsule shape).
+// Green = the local player (live body size + yaw from the physics world),
+// cyan = remote players (default hitbox size — remotes don't broadcast a
+// custom CharacterRoot size, so the default is the best approximation).
+const HITBOX_DEBUG_LOCAL_COLOR = 0x22ff44;   // green — you
+const HITBOX_DEBUG_REMOTE_COLOR = '#22d3ee'; // cyan  — everyone else
+
+/** Mirror of the pill math in physics.ts addCharacterBody() so the debug
+ * wireframe matches the collider exactly for any hitbox size. The capsule
+ * is centered on the body's center (bottom pole at -H/2, top at +H/2). */
+function hitboxPillMath(size: { x: number; y: number; z: number }) {
+  const H = size.y;
+  const halfW = size.x / 2;
+  const halfD = size.z / 2;
+  const R = Math.max(0.05, Math.min(halfW, halfD, H / 2));
+  const straight = Math.max(0, H - 2 * R); // cylinder section length
+  return { R, straight };
+}
+
+/** Tear down + dispose an imperatively-created hitbox debug group. */
+function removeHitboxDebugGroup(scene: THREE.Scene, holder: { current: THREE.Group | null }) {
+  const dbg = holder.current;
+  if (!dbg) return;
+  scene.remove(dbg);
+  dbg.traverse((o) => {
+    const any = o as any;
+    if (any.geometry) any.geometry.dispose();
+    const mat = any.material;
+    if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((m: THREE.Material) => m.dispose());
+  });
+  holder.current = null;
+}
+
+// ─── v13.8: death = EXPLOSION into bits ───
+// The old tip-over animation is gone (the user found it unsatisfying):
+// when the player dies, the body instantly vanishes in a burst of body-part
+// debris (real body parts flying apart + a few extra gibs), the scream
+// plays 40% louder, and an explosion booms. All character animation
+// (walk swing, squash/stretch, footsteps) is cancelled for the duration.
+// DEATH_DURATION: time from death to respawn - long enough to watch the
+// bits fly (~1.35s), short enough to keep respawn snappy.
+const DEATH_DURATION = 1.35;
+const SCREAM_VOLUME = 0.77; // 40% louder than v13.7's 0.55
+const DEBRIS_LIFE = 1.15;   // seconds a debris bit flies before fading out
+
+interface DeathBit {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  life: number;
+  baseScale: THREE.Vector3; // original proportions (body parts aren't cubes)
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// PHYSICS - Custom AABB resolver with slope detection + rotation support
+// ═══════════════════════════════════════════════════════════════════
+
+/** A part prepared for collision detection (precomputed for performance). */
+interface CollisionPart {
+  id?: string;                             // part id (for WeildCode when_touched)
+  px: number; py: number; pz: number;   // world position
+  hw: number; hh: number; hd: number;   // half-extents
+  rotY: number;                          // rotation around Y (radians)
+  shapeType: string;                     // 'block' | 'sphere' | 'cylinder' | 'wedge' | ...
+}
+
+// ─── v13.4 PERF: cached collision world ───
+//
+// The old buildCollisionParts() rebuilt a 5,801-entry array (one object per
+// part) EVERY FRAME - ~6,000 allocations per frame just for collision, before
+// any actual physics math. The new system:
+//   - staticParts: anchored parts, rebuilt ONLY when the object list changes
+//     (checked cheaply via size + a 1-second timer for rule-created parts)
+//   - dynamicParts: unanchored parts, tiny list, positions read live from the
+//     physics world each frame (they move!)
+//   - nearParts: reused array; each frame only parts within ~10 units of the
+//     player are copied in. when_touched + the camera then work on a few dozen
+//     instead of thousands.
+class CollisionCache {
+  staticParts: CollisionPart[] = [];
+  dynamicIds: string[] = [];
+  private lastObjectCount = -1;
+  private lastRebuildAt = 0;
+  nearParts: CollisionPart[] = [];
+
+  rebuildIfNeeded(state: ReturnType<typeof useStudioStore.getState>, physicsWorld: any, force = false) {
+    const now = performance.now();
+    const countChanged = state.objects.size !== this.lastObjectCount;
+    // Rebuild when the object count changed (part added/removed) or once per
+    // second (catches rule-driven changes that keep the count identical)
+    if (!force && !countChanged && now - this.lastRebuildAt < 1000) return;
+    this.lastObjectCount = state.objects.size;
+    this.lastRebuildAt = now;
+
+    const staticParts: CollisionPart[] = [];
+    const dynamicIds: string[] = [];
+
+    state.objects.forEach((obj) => {
+      if (!isPart(obj)) return;
+      if (!obj.canCollide) return;
+      if (obj.isSpawnPoint) return;
+      if (obj.isCharacterPart) return;
+      // 1.0: the CharacterRoot is the editor's hitbox/spawn MARKER - it is
+      // invisible during play (PlayScene filters it out), so it must NEVER
+      // be a camera/when_touched collider. It used to sneak in whenever its
+      // CanCollide flag was on (old saves, or toggled in the properties
+      // panel) - an invisible player-sized box at the spawn point that the
+      // camera got violently pushed out of.
+      if (obj.isCharacterRoot) return;
+      if (obj.showInWorld === false) return;
+
+      const shapeType = STUDIO_TYPE_TO_SHAPE[obj.type] || 'block';
+      if (NON_SOLID.has(shapeType)) return;
+
+      if (obj.anchored) {
+        staticParts.push({
+          id: obj.id,
+          px: obj.position.x, py: obj.position.y, pz: obj.position.z,
+          hw: obj.size.x / 2, hh: obj.size.y / 2, hd: obj.size.z / 2,
+          rotY: obj.rotation.y * Math.PI / 180,
+          shapeType,
+        });
+      } else {
+        dynamicIds.push(obj.id);
+      }
+    });
+
+    // Tree blocks are static collision boxes
+    if (state.treeInstances.length > 0) {
+      for (const tree of state.treeInstances) {
+        const blocks: TreeBlock[] = generateTreeBlocks(tree);
+        for (const block of blocks) {
+          staticParts.push({
+            px: block.position.x, py: block.position.y, pz: block.position.z,
+            hw: block.size.x / 2, hh: block.size.y / 2, hd: block.size.z / 2,
+            rotY: 0,
+            shapeType: 'block',
+          });
+        }
+      }
+    }
+
+    this.staticParts = staticParts;
+    this.dynamicIds = dynamicIds;
+  }
+
+  /** Reused output array - call each frame with the player position. */
+  collectNear(px: number, py: number, pz: number, physicsWorld: any): CollisionPart[] {
+    const near = this.nearParts;
+    near.length = 0;
+    const R = 10; // collision interest radius around the player
+
+    for (let i = 0; i < this.staticParts.length; i++) {
+      const p = this.staticParts[i];
+      if (Math.abs(p.px - px) > R + p.hw) continue;
+      if (Math.abs(p.py - py) > R + p.hh) continue;
+      if (Math.abs(p.pz - pz) > R + p.hd) continue;
+      near.push(p);
+    }
+
+    // Dynamic (unanchored, simulated) parts: read live positions from physics
+    for (const id of this.dynamicIds) {
+      const body = physicsWorld?.bodies?.get(id);
+      if (!body) continue;
+      const hw = body.size.x / 2, hh = body.size.y / 2, hd = body.size.z / 2;
+      if (Math.abs(body.position.x - px) > R + hw) continue;
+      if (Math.abs(body.position.y - py) > R + hh) continue;
+      if (Math.abs(body.position.z - pz) > R + hd) continue;
+      near.push({
+        id,
+        px: body.position.x, py: body.position.y, pz: body.position.z,
+        hw, hh, hd,
+        rotY: body.rotation.y,
+        shapeType: 'block',
+      });
+    }
+
+    return near;
+  }
+}
+
+const collisionCache = new CollisionCache();
+
+// Non-solid shape types (triggers, not barriers)
+const NON_SOLID = new Set([
+  'water', 'checkpoint', 'item_pickup', 'teleporter', 'npc', 'player',
+  'spawn_point', 'speed_pad',
+]);
+
+// ═══════════════════════════════════════════════════════════════════
+// CAMERA COLLISION - Ray vs AABB
+// ═══════════════════════════════════════════════════════════════════
+
+function rayVsAABB(
+  ox: number, oy: number, oz: number,
+  dx: number, dy: number, dz: number,
+  minX: number, minY: number, minZ: number,
+  maxX: number, maxY: number, maxZ: number,
+): number | null {
+  let tmin = -Infinity, tmax = Infinity;
+  // X
+  if (Math.abs(dx) < 1e-8) {
+    if (ox < minX || ox > maxX) return null;
+  } else {
+    const t1 = (minX - ox) / dx;
+    const t2 = (maxX - ox) / dx;
+    tmin = Math.max(tmin, Math.min(t1, t2));
+    tmax = Math.min(tmax, Math.max(t1, t2));
+  }
+  // Y
+  if (Math.abs(dy) < 1e-8) {
+    if (oy < minY || oy > maxY) return null;
+  } else {
+    const t1 = (minY - oy) / dy;
+    const t2 = (maxY - oy) / dy;
+    tmin = Math.max(tmin, Math.min(t1, t2));
+    tmax = Math.min(tmax, Math.max(t1, t2));
+  }
+  // Z
+  if (Math.abs(dz) < 1e-8) {
+    if (oz < minZ || oz > maxZ) return null;
+  } else {
+    const t1 = (minZ - oz) / dz;
+    const t2 = (maxZ - oz) / dz;
+    tmin = Math.max(tmin, Math.min(t1, t2));
+    tmax = Math.min(tmax, Math.max(t1, t2));
+  }
+  if (tmax < tmin) return null;
+  return tmin >= 0 ? tmin : (tmax >= 0 ? tmax : null);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// v13.10 CAMERA SOLIDITY - the camera may not pass through the ground
+// ═══════════════════════════════════════════════════════════════════
+//
+// THE BUG this fixes: the camera raycast SKIPS the part the player stands
+// on (so low camera angles stay possible). That skip is harmless for a
+// 1x1x1 block, but the BASEPLATE is 512x512 - its "am I under the player"
+// check passes from everywhere on the map, so any downward camera angle
+// drove the camera straight through the plate. Once inside the plate's
+// 1-unit-thick box every face is back-facing (culled) -> you could see
+// straight through the baseplate into the void, while solid walls and
+// props correctly blocked the camera.
+//
+// THE FIX has two layers (both applied to the spring TARGET and the
+// spring STATE - the exponential lerp can jump a whole 1-unit band in a
+// single frame, so checking only the final position is not enough):
+//
+//   1. GROUND-RIDE: the camera may not dive BELOW the highest surface
+//      that is (a) at or under the player's feet and (b) horizontally
+//      under the camera itself (+0.5 slack). Pitched fully down, the
+//      camera now "rides" the ground surface behind the character
+//      instead of sinking under the map. Standing on a small block, the
+//      camera only rides that block while it is actually OVER the block
+//      - swing past the edge and it drops freely (over the baseplate it
+//      then rides the plate instead). Falling into the void releases
+//      the clamp entirely (no surface under the feet anymore).
+//
+//   2. INSIDE-PUSH: if a point still ends up INSIDE a solid part's box
+//      (walls, ceilings, the plate band during a fast swing), push it
+//      out: toward the surface top when the character is above the part
+//      (the stood-on case), else along the axis of least penetration.
+
+const CAM_SURFACE_MARGIN = 0.2; // keep this much clearance above a surface
+// (head bob adds up to ~0.05 and camera shake up to ~0.15 on top of the
+//  spring position - the margin keeps the final rendered point outside
+//  even while those effects are active)
+
+function cameraSolidify(
+  x: number, y: number, z: number,
+  charX: number, charY: number, charZ: number,
+  feetY: number,
+  parts: CollisionPart[],
+): { x: number; y: number; z: number } {
+  // ── 1. Ground-ride: find the highest surface at/below the feet that
+  // the camera is horizontally over. The camera may not go under it.
+  let groundTop = -Infinity;
+  for (const part of parts) {
+    const top = part.py + part.hh;
+    if (top > feetY + 0.15) continue;            // above the feet (walls, towers, ceilings)
+    if (Math.abs(x - part.px) > part.hw + 0.5) continue; // camera not over this part
+    if (Math.abs(z - part.pz) > part.hd + 0.5) continue;
+    if (top > groundTop) groundTop = top;
+  }
+  if (groundTop !== -Infinity && y < groundTop + CAM_SURFACE_MARGIN) {
+    y = groundTop + CAM_SURFACE_MARGIN;
+  }
+
+  // ── 2. Inside-push: never allow the point inside a solid box.
+  let cx = x, cy = y, cz = z;
+  for (let iter = 0; iter < 3; iter++) {
+    let moved = false;
+    for (const part of parts) {
+      const dx = cx - part.px;
+      const dy = cy - part.py;
+      const dz = cz - part.pz;
+      const penX = part.hw - Math.abs(dx);
+      if (penX <= 0) continue;         // outside on X -> not inside this box
+      const penY = part.hh - Math.abs(dy);
+      if (penY <= 0) continue;
+      const penZ = part.hd - Math.abs(dz);
+      if (penZ <= 0) continue;
+
+      // Inside this part's AABB.
+      const topY = part.py + part.hh;
+      if (charY > topY) {
+        // The character stands above this part (baseplate / platform):
+        // pop the camera up to just above the surface.
+        cy = topY + CAM_SURFACE_MARGIN;
+      } else if (penY <= penX && penY <= penZ) {
+        // Least penetration is vertical (ceilings, slabs we're beside):
+        // exit toward the nearer face.
+        cy = part.py + (dy >= 0 ? part.hh + CAM_SURFACE_MARGIN : -(part.hh + CAM_SURFACE_MARGIN));
+      } else if (penX <= penZ) {
+        cx = part.px + (dx >= 0 ? part.hw + CAM_SURFACE_MARGIN : -(part.hw + CAM_SURFACE_MARGIN));
+      } else {
+        cz = part.pz + (dz >= 0 ? part.hd + CAM_SURFACE_MARGIN : -(part.hd + CAM_SURFACE_MARGIN));
+      }
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  return { x: cx, y: cy, z: cz };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Build collision parts from the studio store + physics world
+// ═══════════════════════════════════════════════════════════════════
+//
+// This gathers ALL collidable parts each frame:
+//   - Anchored parts: read directly from the studio store (position, size, rotation)
+//   - Unanchored (physics-enabled) parts: read from the studio's PhysicsWorld
+//     (stored on window.__weildPhysicsWorld by PhysicsSimulation) so we get
+//     their REAL-TIME positions as they fall/bounce/get pushed.
+//
+// Rotation is converted from degrees (studio) to radians and we only use
+// the Y-axis rotation (the editor rotates parts around Y for collision).
+
+const STUDIO_TYPE_TO_SHAPE: Record<string, string> = {
+  'Block': 'block',
+  'Sphere': 'sphere',
+  'Cylinder': 'cylinder',
+  'Wedge': 'wedge',
+  'Spawn': 'spawn_point',
+};
+
+// (v13.4) buildCollisionParts was replaced by the CollisionCache class above -
+// it rebuilt a full 5,801-part collision array every single frame.
+
+// ═══════════════════════════════════════════════════════════════════
+// Local player character + camera (the polished controller)
+// ═══════════════════════════════════════════════════════════════════
+
+function GamePlayerCharacter({
+  onPositionUpdate,
+  cameraZoomOverride,
+  onCameraZoomChange,
+  spawnPosition,
+  animationsEnabled = true,
+  showCharacterHitboxes = false,
+}: {
+  onPositionUpdate?: (pos: [number, number, number], rot: number, anim?: PlayerAnimState) => void;
+  cameraZoomOverride?: number;
+  onCameraZoomChange?: (z: number) => void;
+  spawnPosition: [number, number, number];
+  animationsEnabled?: boolean;
+  /** Round 7 "/show char-hitbox": draw the live physics collider (green). */
+  showCharacterHitboxes?: boolean;
+}) {
+  const { gl, camera, scene } = useThree();
+  const avatar = useStudioStore((s) => s.avatar);
+
+  // Testability hook: expose the play camera so E2E suites can assert the
+  // camera never clips inside solid parts (the v13.10 baseplate fix).
+  useEffect(() => {
+    (window as any).__wbPlayCamera = camera;
+    return () => { delete (window as any).__wbPlayCamera; };
+  }, [camera]);
+
+  // ─── Player state ───
+  const playerPos = useRef<[number, number, number]>([...spawnPosition]);
+  const playerVelX = useRef(0);  // horizontal velocity X (momentum-based)
+  const playerVelZ = useRef(0);  // horizontal velocity Z
+  const playerVelY = useRef(0);  // vertical velocity
+  const playerRot = useRef(0);
+  const isGrounded = useRef(true);
+  const isJumping = useRef(false);
+  const walkPhase = useRef(0);
+  const keysDown = useRef<Set<string>>(new Set());
+  const wasGroundedRef = useRef(true);
+  const prevVelYRef = useRef(0);
+  const lastFootstepTime = useRef(0);
+
+  // ─── Coyote time + jump buffer ───
+  const coyoteTimer = useRef(0);       // counts down from 0.1 when leaving ground
+  const jumpBufferTimer = useRef(0);   // counts down from 0.12 when jump pressed
+  // 1.0.1: jump cooldown - a second jump can't start until 0.5s after the
+  // last one (Round 7: was 1s, halved per user request; still enough to stop
+  // bunny-hop spam, keyboard AND mobile).
+  const jumpCooldownTimer = useRef(0);
+
+  // ─── v13.4: physics world handle + when_touched tracking ───
+  // Refreshed each frame from window.__weildPhysicsWorld (set by PhysicsSimulation)
+  const physicsWorldRef = useRef<any>(null);
+  const touchedPartsRef = useRef<Set<string>>(new Set());
+
+  // ─── v13.6: CharacterRoot - the character's REAL physics body ───
+  // An invisible box matching the CharacterRoot PART's size (torso-wide,
+  // full character height, cylinder sled at the feet), living in the same
+  // cannon-es world as every part. The visible body (groupRef) follows it
+  // every frame.
+  const charBodyRef = useRef<ReturnType<PhysicsWorld['addCharacterBody']> | null>(null);
+  const charBodyWorldRef = useRef<PhysicsWorld | null>(null);
+  const lastStoreSync = useRef(0);
+  // v13.7: the CharacterRoot part drives the hitbox (size + rotation + where
+  // you spawn). Read once when the physics world is ready; `spawnRef` is the
+  // respawn target for the whole session.
+  const spawnRef = useRef<[number, number, number]>([...spawnPosition]);
+  const hitboxHRef = useRef(DEFAULT_CHARACTER_HITBOX_SIZE.y);
+  // v13.7: death animation state (> 0 while dying)
+  const deathTimer = useRef(0);
+  // v13.8: explosion debris bits (body parts + gibs) + shared unit geometry
+  const debrisRef = useRef<DeathBit[]>([]);
+  const debrisGeoRef = useRef<THREE.BoxGeometry | null>(null);
+
+  // ─── Camera state ───
+  const cameraYaw = useRef(0);
+  const cameraPitch = useRef(0.5);
+  const cameraDist = useRef(12);
+  const cameraDistTarget = useRef(12);
+  const isRightDragging = useRef(false);
+  const lastMouse = useRef<[number, number]>([0, 0]);
+  const firstPersonRef = useRef(false);
+  const fpBlendRef = useRef(0);  // 0 = third person, 1 = first person (smooth blend)
+
+  // ─── Camera smoothing (spring-damper) ───
+  const camPosRef = useRef(new THREE.Vector3(spawnPosition[0] + 10, spawnPosition[1] + 8, spawnPosition[2] + 12));
+  const camLookRef = useRef(new THREE.Vector3(...spawnPosition));
+
+  // ─── Camera shake ───
+  const shakeAmount = useRef(0);
+
+  // ─── Squash & stretch ───
+  const squashRef = useRef(1);  // 1 = normal, >1 = stretched tall, <1 = squashed
+
+  // ─── FOV kick ───
+  const currentFOVRef = useRef(50);
+
+  // ─── Reusable vectors (avoid GC pressure) ───
+  const _forward = useRef(new THREE.Vector3());
+  const _right = useRef(new THREE.Vector3());
+  const _desiredCamPos = useRef(new THREE.Vector3());
+  const _desiredLook = useRef(new THREE.Vector3());
+  const _dir = useRef(new THREE.Vector3());
+  const _shake = useRef(new THREE.Vector3());
+
+  const groupRef = useRef<THREE.Group>(null);
+  const lastPositionBroadcast = useRef(0);
+  const lastHPRef = useRef(100);  // tracks previous health for death detection
+
+  // ─── Round 7: hitbox debug view (/show char-hitbox) ───
+  // Mirrored to a ref so the frame loop can create/remove the debug group
+  // without re-subscribing; the group itself lives directly in the scene
+  // (NOT inside groupRef — the visible body squashes/stretches, the collider
+  // doesn't, so it must not inherit that scale).
+  const showHitboxRef = useRef(false);
+  useEffect(() => { showHitboxRef.current = !!showCharacterHitboxes; }, [showCharacterHitboxes]);
+  const hitboxDebugRef = useRef<THREE.Group | null>(null);
+  useEffect(() => {
+    return () => { removeHitboxDebugGroup(scene, hitboxDebugRef); };
+  }, [scene]);
+
+  // Apply external zoom override
+  useEffect(() => {
+    if (cameraZoomOverride !== undefined && cameraZoomOverride > 0) {
+      cameraDistTarget.current = cameraZoomOverride;
+    }
+  }, [cameraZoomOverride]);
+
+  // Preload sounds
+  useEffect(() => {
+    preloadSounds();
+  }, []);
+
+  // ─── Input handlers ───
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      keysDown.current.add(key);
+      if (key === 'arrowup') keysDown.current.add('w');
+      if (key === 'arrowdown') keysDown.current.add('s');
+      if (key === 'arrowleft') keysDown.current.add('a');
+      if (key === 'arrowright') keysDown.current.add('d');
+
+      // Jump (with buffer)
+      if (e.key === ' ') {
+        jumpBufferTimer.current = 0.12;
+        e.preventDefault();
+      }
+
+      // First-person toggle
+      if (key === 'v') {
+        firstPersonRef.current = !firstPersonRef.current;
+      }
+    };
+    const handleKeyUp = (e: KeyboardEvent) => {
+      // NOTE: no typing guard on keyup (v13.3) — see Viewport3D.tsx for why.
+      // Clearing a key on keyup is always safe; guarding it causes stuck keys.
+      const key = e.key.toLowerCase();
+      keysDown.current.delete(key);
+      if (key === 'arrowup') keysDown.current.delete('w');
+      if (key === 'arrowdown') keysDown.current.delete('s');
+      if (key === 'arrowleft') keysDown.current.delete('a');
+      if (key === 'arrowright') keysDown.current.delete('d');
+    };
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.button === 2) {
+        isRightDragging.current = true;
+        lastMouse.current = [e.clientX, e.clientY];
+      }
+    };
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button === 2) isRightDragging.current = false;
+    };
+    const handleMouseMove = (e: MouseEvent) => {
+      if (isRightDragging.current) {
+        const dx = e.clientX - lastMouse.current[0];
+        const dy = e.clientY - lastMouse.current[1];
+        cameraYaw.current -= dx * 0.005;
+        cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * 0.005));
+        lastMouse.current = [e.clientX, e.clientY];
+      }
+    };
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      // Scroll all the way in → enter first person
+      const newDist = Math.max(2, Math.min(30, cameraDistTarget.current + e.deltaY * 0.01));
+      cameraDistTarget.current = newDist;
+      if (newDist <= 2.5) firstPersonRef.current = true;
+      else if (newDist >= 4) firstPersonRef.current = false;
+      if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
+    };
+    const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+
+    // Touch camera
+    const canvasEl = gl.domElement;
+    let cameraTouchId: number | null = null;
+    let lastCameraTouch: [number, number] = [0, 0];
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1 && cameraTouchId === null) {
+        cameraTouchId = e.touches[0].identifier;
+        lastCameraTouch = [e.touches[0].clientX, e.touches[0].clientY];
+      }
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === cameraTouchId) {
+          const dx = e.changedTouches[i].clientX - lastCameraTouch[0];
+          const dy = e.changedTouches[i].clientY - lastCameraTouch[1];
+          cameraYaw.current -= dx * 0.006;
+          cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * 0.006));
+          lastCameraTouch = [e.changedTouches[i].clientX, e.changedTouches[i].clientY];
+        }
+      }
+    };
+    const handleTouchEnd = (e: TouchEvent) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === cameraTouchId) {
+          cameraTouchId = null;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('contextmenu', handleContextMenu);
+    if (canvasEl) {
+      canvasEl.style.touchAction = 'none';
+      canvasEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+      canvasEl.addEventListener('touchmove', handleTouchMove, { passive: true });
+      canvasEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+    }
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('mousedown', handleMouseDown);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('contextmenu', handleContextMenu);
+      if (canvasEl) {
+        canvasEl.removeEventListener('touchstart', handleTouchStart);
+        canvasEl.removeEventListener('touchmove', handleTouchMove);
+        canvasEl.removeEventListener('touchend', handleTouchEnd);
+      }
+    };
+  }, [gl, onCameraZoomChange]);
+
+  // ─── v13.8: death explosion ───
+  // Spawns the body-part debris burst at the character's current position
+  // and hides the (soon-invisible) body. Called from the two death triggers
+  // in the frame loop (void fall / health 0).
+  const startDeath = useCallback(() => {
+    deathTimer.current = DEATH_DURATION;
+    playerVelX.current = 0;
+    playerVelZ.current = 0;
+    walkPhase.current = 0;
+    squashRef.current = 1;
+    playSound('scream', SCREAM_VOLUME);
+    playSound('explosion', 0.5);
+
+    // Explode the ACTUAL body parts: one debris cube per character part at
+    // its world position, plus a handful of small gibs for effect.
+    if (!debrisGeoRef.current) debrisGeoRef.current = new THREE.BoxGeometry(1, 1, 1);
+    const geo = debrisGeoRef.current;
+    const rot = playerRot.current;
+    const cosR = Math.cos(rot), sinR = Math.sin(rot);
+    const feet = playerPos.current;
+    const spawnBit = (wx: number, wy: number, wz: number, sx: number, sy: number, sz: number, color: string, boost: number) => {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.scale.set(sx, sy, sz);
+      mesh.position.set(wx, wy, wz);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      const outward = Math.atan2(wx - feet[0], wz - feet[2]) + (Math.random() - 0.5);
+      const speed = 3 + Math.random() * 4 + boost;
+      const baseScale = new THREE.Vector3(sx, sy, sz);
+      debrisRef.current.push({
+        mesh,
+        vel: new THREE.Vector3(Math.sin(outward) * speed, 3.5 + Math.random() * 4, Math.cos(outward) * speed),
+        angVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+        life: DEBRIS_LIFE,
+        baseScale,
+      });
+    };
+
+    const st = useStudioStore.getState();
+    st.objects.forEach((obj) => {
+      if (!isPart(obj) || !obj.isCharacterPart) return;
+      // world position = feet + rotateY(playerRot) * local position
+      const wx = feet[0] + obj.position.x * cosR + obj.position.z * sinR;
+      const wy = feet[1] + obj.position.y;
+      const wz = feet[2] - obj.position.x * sinR + obj.position.z * cosR;
+      spawnBit(wx, wy, wz, obj.size.x, obj.size.y, obj.size.z, obj.color, 1.5);
+    });
+    // extra gibs
+    const gibColors = ['#f8ff6d', '#CC0000', '#2196F3', '#ffffff'];
+    for (let i = 0; i < 8; i++) {
+      spawnBit(
+        feet[0] + (Math.random() - 0.5),
+        feet[1] + 0.4 + Math.random() * 1.4,
+        feet[2] + (Math.random() - 0.5),
+        0.12 + Math.random() * 0.16,
+        0.12 + Math.random() * 0.16,
+        0.12 + Math.random() * 0.16,
+        gibColors[i % gibColors.length],
+        0,
+      );
+    }
+  }, [scene]);
+
+  // v13.8: clear any leftover debris when the character unmounts (exit play)
+  useEffect(() => {
+    return () => {
+      debrisRef.current.forEach((b) => {
+        scene.remove(b.mesh);
+        (b.mesh.material as THREE.Material).dispose();
+      });
+      debrisRef.current = [];
+    };
+  }, [scene]);
+
+  // ─── Main frame loop ───
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 1 / 30);
+    const keys = keysDown.current;
+
+    // v13.4: refresh the physics world handle (set by PhysicsSimulation when
+    // play mode started; may be null very early or after stop)
+    physicsWorldRef.current = (window as any).__weildPhysicsWorld ?? null;
+
+    // Mobile jump (with buffer)
+    if (mobileInputRef.jump) {
+      jumpBufferTimer.current = 0.12;
+      mobileInputRef.jump = false;
+    }
+
+    // Tick timers
+    coyoteTimer.current -= dt;
+    jumpBufferTimer.current -= dt;
+    jumpCooldownTimer.current -= dt;
+    if (isGrounded.current) coyoteTimer.current = 0.1;
+
+    // ─── Movement input (camera-relative) ───
+    const forward = _forward.current.set(-Math.sin(cameraYaw.current), 0, -Math.cos(cameraYaw.current));
+    const right = _right.current.set(-forward.z, 0, forward.x);
+
+    let inputX = 0, inputZ = 0;
+    if (keys.has('w')) { inputX += forward.x; inputZ += forward.z; }
+    if (keys.has('s')) { inputX -= forward.x; inputZ -= forward.z; }
+    if (keys.has('a')) { inputX -= right.x; inputZ -= right.z; }
+    if (keys.has('d')) { inputX += right.x; inputZ += right.z; }
+
+    // Mobile joystick
+    const mJoyX = mobileInputRef.moveX;
+    const mJoyZ = mobileInputRef.moveZ;
+    if (Math.abs(mJoyX) > 0.05 || Math.abs(mJoyZ) > 0.05) {
+      inputX += right.x * mJoyX + forward.x * mJoyZ;
+      inputZ += right.z * mJoyX + forward.z * mJoyZ;
+    }
+
+    // Sprint (keyboard Shift OR the mobile SPRINT button)
+    const sprintRequested = keys.has('shift') || mobileInputRef.sprint;
+    const isSprinting = sprintRequested && (inputX !== 0 || inputZ !== 0) && isGrounded.current;
+    const speedMult = sprintRequested ? CHAR_SPRINT_MULT : 1.0;
+
+    // Normalize input direction (v13.6: speeds are per SECOND now - the old
+    // per-frame units made walk speed depend on the frame rate)
+    const len = Math.sqrt(inputX * inputX + inputZ * inputZ);
+    const isWalking = len > 0.01;
+    if (isWalking) {
+      inputX = (inputX / len) * CHAR_WALK_SPEED * speedMult;
+      inputZ = (inputZ / len) * CHAR_WALK_SPEED * speedMult;
+    }
+
+    // ─── Velocity-based movement with momentum + air control ───
+    // v13.8: STOPPING is now ~12x snappier than accelerating on the ground.
+    // The old symmetric 0.28 ramp made you glide ~2.5 studs after releasing
+    // the keys - deadly on obby platforms ("you slip off!"). Acceleration
+    // keeps the responsive 0.28 ramp; releasing the keys on the ground
+    // stops you in ~0.1s. In the air you KEEP momentum (classic obby jumps).
+    const stopping = !isWalking && (Math.abs(playerVelX.current) > 0.01 || Math.abs(playerVelZ.current) > 0.01);
+    const accelLerp = isGrounded.current ? (stopping ? 3.5 : 0.28) : 0.12;
+    const t = 1 - Math.exp(-accelLerp * 30 * dt); // frame-rate independent
+    playerVelX.current += (inputX - playerVelX.current) * t;
+    playerVelZ.current += (inputZ - playerVelZ.current) * t;
+
+    // Character rotation toward movement
+    if (isWalking) {
+      const targetRot = Math.atan2(playerVelX.current, playerVelZ.current);
+      playerRot.current = lerpAngle(playerRot.current, targetRot, 0.18);
+      walkPhase.current += dt * 10 * speedMult;
+    } else {
+      // Decay walk phase quickly when stopped - combined with the amplitude
+      // ramp-down in CharacterPartsRenderer, this gives a smooth stop.
+      if (Math.abs(walkPhase.current) < 0.05) walkPhase.current = 0;
+      else walkPhase.current *= 0.5; // fast decay so limbs settle quickly
+    }
+
+    // ─── v13.6: CharacterRoot - the character's REAL physics body ───
+    // The character is now a REAL body in the cannon-es world (an invisible
+    // pill hitbox - see physics.ts addCharacterBody). Gravity, walls,
+    // ceilings, ramps, collisions with rotated/resized parts, being pushed by
+    // objects - all handled by the same physics engine as every part.
+    // There is NO special ground for the player anymore: no baseplate means
+    // you fall into the void, and a rotated baseplate is a real hill.
+    // (Re)create the hitbox when a fresh world is ready (after staging).
+    // v13.7: the hitbox comes from the CharacterRoot PART - its size IS the
+    // hitbox, its rotation rotates it, and its position (feet = bottom of the
+    // box) is where you spawn. Falls back to the spawnPosition prop when no
+    // root part exists.
+    const world = physicsWorldRef.current as PhysicsWorld | null;
+
+    if (world && charBodyWorldRef.current !== world) {
+      charBodyWorldRef.current = world;
+      charBodyRef.current = null;
+    }
+    if (world && !charBodyRef.current && !useStudioStore.getState().loadProgress.physicsPending) {
+      let rootPart: import('@/lib/studio-store').StudioPart | null = null;
+      useStudioStore.getState().objects.forEach((obj) => {
+        if (!rootPart && typeof obj === 'object' && obj !== null && 'isCharacterRoot' in obj && (obj as any).isCharacterRoot) {
+          rootPart = obj as import('@/lib/studio-store').StudioPart;
+        }
+      });
+      const root = rootPart as import('@/lib/studio-store').StudioPart | null;
+      const feet = root
+        ? { x: root.position.x, y: root.position.y - root.size.y / 2, z: root.position.z }
+        : { x: spawnPosition[0], y: spawnPosition[1], z: spawnPosition[2] };
+      spawnRef.current = [feet.x, feet.y, feet.z];
+      playerPos.current = [feet.x, feet.y, feet.z];
+      charBodyRef.current = world.addCharacterBody(feet, {
+        size: root ? root.size : undefined,
+        rotationDeg: root ? root.rotation : undefined,
+      });
+      hitboxHRef.current = world.characterHeight;
+      // 1.0: face the direction the CharacterRoot marker points in the
+      // editor (its Y rotation), so the visible rig and the hitbox start
+      // in sync instead of the rig always snapping to the default yaw.
+      if (root && root.rotation.y !== 0) {
+        playerRot.current = root.rotation.y * Math.PI / 180;
+        syncHitboxYaw(charBodyRef.current, playerRot.current);
+      }
+    }
+    if (!world && charBodyRef.current) {
+      charBodyRef.current = null;
+      charBodyWorldRef.current = null;
+    }
+
+    // Nearby parts cache - still used for when_touched + camera collision
+    collisionCache.rebuildIfNeeded(useStudioStore.getState(), world);
+    const collisionParts = collisionCache.collectNear(
+      playerPos.current[0], playerPos.current[1] + 1, playerPos.current[2],
+      world,
+    );
+
+    const body = charBodyRef.current;
+    let grounded = false;
+    let justLanded = false;
+    let landedHard = false;
+    let impactSpeed = 0;
+
+    // ─── v13.7: death animation ───
+    // While dying: no input control, the hitbox freezes, the visible body
+    // tips over, and at the end the player respawns at the spawn point.
+    const dying = deathTimer.current > 0;
+    if (dying) {
+      deathTimer.current -= dt;
+      if (body) {
+        // Freeze the hitbox in place (gravity sag between steps is negligible).
+        body.velocity.set(0, 0, 0);
+      }
+      playerVelX.current = 0;
+      playerVelZ.current = 0;
+      if (deathTimer.current <= 0) {
+        // Death animation finished - respawn.
+        deathTimer.current = 0;
+        if (body) world!.teleportCharacterBody({ x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] });
+        playerPos.current = [...spawnRef.current];
+        playerVelY.current = 0;
+        walkPhase.current = 0;
+        squashRef.current = 1;
+        const maxHp = useStudioStore.getState().playState.characterMaxHealth;
+        useStudioStore.getState().setPlayState({
+          characterHealth: maxHp,
+          teleportPosition: null,
+        });
+      }
+    }
+
+    if (body) {
+      // 1.0: rotate the hitbox with the character (see syncHitboxYaw).
+      // Also exposes the live hitbox/visual yaw for E2E assertions.
+      syncHitboxYaw(body, playerRot.current);
+      (window as any).__wbCharHitboxYaw = playerRot.current;
+
+      // Ground check (ray straight down, the character's own hitbox ignored)
+      grounded = !dying && world!.characterGroundCheck();
+      // Round 7 E2E diagnostics: live grounded flag, so the jump-cooldown
+      // test can see WHY a buffered jump did (or didn't) fire.
+      (window as any).__wbCharGrounded = grounded;
+
+      // Jump (coyote time + jump buffer + 0.5s cooldown) - a real impulse on
+      // the body. Disabled while the death animation plays.
+      // 1.0.1: the current horizontal velocity is scaled down at jump START
+      // so a running jump is a hop, not a forward launch (user request).
+      const canJump = !dying && (grounded || coyoteTimer.current > 0);
+      if (jumpBufferTimer.current > 0 && canJump && jumpCooldownTimer.current <= 0) {
+        body.velocity.set(
+          body.velocity.x * JUMP_HORIZONTAL_KEEP,
+          CHAR_JUMP_SPEED,
+          body.velocity.z * JUMP_HORIZONTAL_KEEP,
+        );
+        coyoteTimer.current = 0;
+        jumpBufferTimer.current = 0;
+        jumpCooldownTimer.current = JUMP_COOLDOWN_SECONDS;
+        // E2E testability hook (same family as __wbPlayCamera): counts real
+        // jumps + stamps when each fired, so the 0.5s cooldown can be
+        // asserted by timing presses relative to a REAL jump.
+        (window as any).__wbJumpCount = (((window as any).__wbJumpCount) || 0) + 1;
+        (window as any).__wbJumpAt = performance.now();
+        grounded = false;
+        squashRef.current = animationsEnabled ? 1.25 : 1; // stretch up on jump
+        playSound('jump', 0.4);
+      }
+
+      // Horizontal control: steer the REAL velocity toward the smoothed
+      // input (playerVelX/Z above). Responsive on the ground, floaty in the
+      // air - same feel as before, but the physics solver owns the outcome,
+      // so walls/ramps/pushing parts all behave physically.
+      // (While dying the input stays zeroed - see above.)
+      // v13.8: when there's no walk input on the ground, chase the (rapidly
+      // decaying) target FAST so the body actually stops with the input -
+      // this second stage used to re-add a full 0.28 ramp of slide. A hard
+      // stop below 0.75 u/s kills the last bit of creep completely (crisp
+      // Roblox-style stop - essential for obby platforms).
+      const bodyLerp = grounded ? ((!isWalking || dying) ? 3.5 : 0.28) : 0.12;
+      const tb = 1 - Math.exp(-bodyLerp * 30 * dt); // frame-rate independent
+      // 1.0.1: while AIRBORNE the walk input only steers toward a fraction of
+      // ground speed (AIR_MOVE_FACTOR) - jumping keeps your momentum but can
+      // never re-accelerate into a forward launch (user request).
+      const airTarget = grounded ? 1 : AIR_MOVE_FACTOR;
+      const targetVX = playerVelX.current * airTarget;
+      const targetVZ = playerVelZ.current * airTarget;
+      body.velocity.x += (targetVX - body.velocity.x) * tb;
+      body.velocity.z += (targetVZ - body.velocity.z) * tb;
+      if (grounded && !dying && !isWalking) {
+        const hSpeed = Math.hypot(body.velocity.x, body.velocity.z);
+        if (hSpeed < 0.75 && hSpeed > 0) {
+          body.velocity.set(0, body.velocity.y, 0);
+        }
+      }
+
+      // v13.7: STANDING vs MOVING contact material. The hitbox is normally
+      // frictionless (slides along walls and ramps without sticking), but
+      // while standing still it swaps to a high-friction material so the
+      // character PLANTS on slopes - with 3.5x stronger gravity a standing
+      // character would otherwise slide downhill. Roblox-like: you only move
+      // when you push a movement key.
+      world!.setCharacterStanding(grounded && !dying && !isWalking);
+
+      // Terminal velocity clamp (v13.6 note: cannon Vec3.set is used instead
+      // of direct property assignment - keep the React compiler lint happy)
+      if (body.velocity.y < -50) body.velocity.set(body.velocity.x, -50, body.velocity.z);
+      if (body.velocity.y > 50) body.velocity.set(body.velocity.x, 50, body.velocity.z);
+      // Gravity itself is applied by the physics world step (real -35).
+
+      // Derive the visible state from the body. v13.7 BUZZ FIX: read
+      // interpolatedPosition, not position - the world steps at a FIXED 60 Hz
+      // and raw `position` only updates in 1/60s quanta, which phase-beats
+      // against the render frame rate and made the character stutter back
+      // and forth while walking. The interpolated position is smooth.
+      prevVelYRef.current = playerVelY.current;
+      playerPos.current = [
+        body.interpolatedPosition.x,
+        body.interpolatedPosition.y - hitboxHRef.current / 2,
+        body.interpolatedPosition.z,
+      ];
+      playerVelY.current = body.velocity.y;
+      justLanded = !dying && !wasGroundedRef.current && grounded;
+      if (justLanded && prevVelYRef.current < -0.3) {
+        landedHard = true;
+        impactSpeed = Math.abs(prevVelYRef.current);
+      }
+      wasGroundedRef.current = grounded;
+      isGrounded.current = grounded;
+      isJumping.current = !grounded && body.velocity.y > 0;
+    } else {
+      // Physics world still loading (big map): stand at spawn, hold state
+      playerPos.current = [...spawnPosition];
+      playerVelY.current = 0;
+      wasGroundedRef.current = true;
+      isGrounded.current = true;
+      isJumping.current = false;
+    }
+
+    // ─── Round 7: hitbox debug view (/show char-hitbox) ───
+    // Lazily build / tear down the green collider wireframe, then make it
+    // follow the physics body exactly (center + yaw + live collider size).
+    // E2E hook: window.__wbHitboxDebug mirrors the state for assertions.
+    {
+      if (showHitboxRef.current && !hitboxDebugRef.current && body && world) {
+        const g = new THREE.Group();
+        g.name = 'wb-char-hitbox-debug';
+        // depthTest:false + high renderOrder = X-RAY: the pill is thinner
+        // than the visible character rig, so without this the wireframe
+        // would be hidden INSIDE the solid body from most camera angles.
+        const pill = new THREE.Mesh(
+          new THREE.CapsuleGeometry(1, 1, 6, 16),
+          new THREE.MeshBasicMaterial({ color: HITBOX_DEBUG_LOCAL_COLOR, wireframe: true, transparent: true, opacity: 0.85, depthTest: false }),
+        );
+        pill.name = 'wb-hitbox-pill';
+        pill.renderOrder = 999;
+        g.add(pill);
+        scene.add(g);
+        hitboxDebugRef.current = g;
+      } else if ((!showHitboxRef.current || !body) && hitboxDebugRef.current) {
+        removeHitboxDebugGroup(scene, hitboxDebugRef);
+      }
+      const dbg = hitboxDebugRef.current;
+      if (dbg && body && world) {
+        // world.characterSize is the LIVE collider size (set when
+        // addCharacterBody ran — includes a custom CharacterRoot).
+        const m = hitboxPillMath(world.characterSize);
+        const pill = dbg.getObjectByName('wb-hitbox-pill') as THREE.Mesh | null;
+        if (pill) {
+          // A capsule's radius + length are baked into its geometry (a
+          // non-uniform scale would distort the hemispheres), so the geometry
+          // is rebuilt when the live collider size changes instead of scaled.
+          const key = `${m.R.toFixed(4)}|${m.straight.toFixed(4)}`;
+          if (pill.userData.wbPillKey !== key) {
+            pill.userData.wbPillKey = key;
+            pill.geometry.dispose();
+            pill.geometry = new THREE.CapsuleGeometry(m.R, m.straight, 6, 16);
+          }
+        }
+        // The pill is centered exactly on the body center (no offset).
+        dbg.position.set(body.interpolatedPosition.x, body.interpolatedPosition.y, body.interpolatedPosition.z);
+        dbg.quaternion.set(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w);
+        // E2E: expose the debug collider's geometry type (CapsuleGeometry).
+        (window as any).__wbHitboxShape = pill ? pill.geometry.type : '';
+      }
+      (window as any).__wbHitboxDebug = !!hitboxDebugRef.current;
+      if (!hitboxDebugRef.current) (window as any).__wbHitboxShape = '';
+    }
+
+    // (v13.6: terrain collision is handled by the physics world now - the
+    // heightmap is a real cannon heightfield body, so the CharacterRoot
+    // collides with it like any other part. The old custom "snap to the
+    // terrain height" code was part of the fake-ground problem.)
+
+    // ─── Fire WeildCode when_touched on the parts the PLAYER is touching ───
+    // v13.4 FIX: the old code looped over ALL objects every frame to find the
+    // character's own body parts and fired when_touched on THOSE - so rules
+    // like "when the player steps on this block" (placed on world parts)
+    // NEVER fired. Now we fire on the WORLD parts the player overlaps, once
+    // per contact (enter fires, leave re-arms).
+    if (grounded || justLanded) {
+      const newlyTouched: string[] = [];
+      const stillTouched = new Set<string>();
+      for (const cp of collisionParts) {
+        const r = PLAYER_RADIUS + 0.1;
+        if (Math.abs(cp.px - playerPos.current[0]) > r + cp.hw) continue;
+        if (Math.abs(cp.pz - playerPos.current[2]) > r + cp.hd) continue;
+        const feetY = playerPos.current[1];
+        const headY = playerPos.current[1] + hitboxHRef.current;
+        if (feetY > cp.py + cp.hh + 0.25) continue;
+        if (headY < cp.py - cp.hh) continue;
+        // Map back to the part id (stored on the collision part)
+        const id = cp.id;
+        if (!id) continue;
+        stillTouched.add(id);
+        if (!touchedPartsRef.current.has(id)) newlyTouched.push(id);
+      }
+      for (const id of newlyTouched) {
+        weildCodeEngine.handleTouch(id, 'player');
+      }
+      touchedPartsRef.current = stillTouched;
+    }
+
+    // ─── Landing feedback ───
+    if (justLanded) {
+      if (landedHard) {
+        shakeAmount.current = animationsEnabled ? Math.min(1, impactSpeed * 2) : 0;
+        squashRef.current = animationsEnabled ? 0.75 : 1; // squash on hard land
+      } else {
+        squashRef.current = animationsEnabled ? 0.9 : 1; // gentle squash on soft land
+      }
+    }
+
+    // (v13.6: slope sliding is real physics now - the frictionless sled at
+    // the feet makes the hitbox slide down steep slopes on its own.)
+
+    // ─── Fall off world / void death ───
+    // v13.7: falling into the void now KILLS you (like Roblox): the death
+    // animation + scream play, then you respawn at the spawn point. HP hits
+    // 0 for the duration (the HP bar drains) and is restored on respawn.
+    {
+      const voidY = (world as any)?.voidY ?? -50;
+      if (playerPos.current[1] < voidY && body && deathTimer.current <= 0) {
+        useStudioStore.getState().setPlayState({ characterHealth: 0 });
+        startDeath();
+        shakeAmount.current = animationsEnabled ? 0.7 : 0;
+      }
+    }
+
+    // ─── Teleport handling ───
+    // WeildCode rules (teleport_player, teleport_player_to_part) set
+    // playState.teleportPosition to request a teleport. We pick it up here,
+    // move the character hitbox to the new position, and clear the request.
+    {
+      const tp = useStudioStore.getState().playState.teleportPosition;
+      if (tp) {
+        if (body) world!.teleportCharacterBody({ x: tp.x, y: tp.y, z: tp.z });
+        playerPos.current = [tp.x, tp.y, tp.z];
+        playerVelX.current = 0;
+        playerVelY.current = 0;
+        playerVelZ.current = 0;
+        useStudioStore.getState().setPlayState({ teleportPosition: null });
+      }
+    }
+
+    // ─── Death + respawn handling ───
+    // When the player's health hits 0 (kill_player or modify_player_health
+    // bringing them to 0), play the death animation (tip over + scream) and
+    // respawn when it ends. We use a ref to track the previous health so we
+    // only trigger once per death (not every frame while HP is 0).
+    {
+      const currentHp = useStudioStore.getState().playState.characterHealth;
+      if (currentHp <= 0 && lastHPRef.current > 0 && deathTimer.current <= 0) {
+        // Player just died - explode into bits, respawn when it ends
+        startDeath();
+        shakeAmount.current = animationsEnabled ? 0.9 : 0;
+      }
+      lastHPRef.current = currentHp;
+    }
+
+    // ─── Footstep sounds ───
+    if (isGrounded.current && isWalking && deathTimer.current <= 0) {
+      const now = performance.now();
+      const interval = isSprinting ? 280 : 400;
+      if (now - lastFootstepTime.current > interval) {
+        lastFootstepTime.current = now;
+        playSound('walk', 0.15);
+      }
+    }
+
+    // ─── Squash & stretch spring back to 1 ───
+    // v13.8: cancelled while dying ("stop ANY kind of animation during death")
+    if (deathTimer.current <= 0) {
+      squashRef.current += (1 - squashRef.current) * (1 - Math.exp(-12 * dt));
+    }
+
+    // ─── Update character visual ───
+    if (groupRef.current) {
+      groupRef.current.position.set(playerPos.current[0], playerPos.current[1], playerPos.current[2]);
+      groupRef.current.rotation.y = playerRot.current;
+
+      // v13.8: death = explode into bits. The body is HIDDEN instantly (no
+      // tip-over animation at all - everything is cancelled), the debris
+      // burst flies, and the body reappears at the respawn point.
+      const dying = deathTimer.current > 0;
+      groupRef.current.visible = !dying && !firstPersonRef.current;
+      groupRef.current.rotation.x = 0;
+      groupRef.current.rotation.z = 0;
+      const s = squashRef.current;
+      groupRef.current.scale.set(2 - s, s, 2 - s);
+
+      // Debris flight: gravity, spin, shrink-fade out at the end of life.
+      if (debrisRef.current.length > 0) {
+        const bits = debrisRef.current;
+        for (let i = bits.length - 1; i >= 0; i--) {
+          const bit = bits[i];
+          bit.life -= dt;
+          if (bit.life <= 0) {
+            scene.remove(bit.mesh);
+            (bit.mesh.material as THREE.Material).dispose();
+            bits.splice(i, 1);
+            continue;
+          }
+          bit.vel.y -= 35 * dt; // same gravity as the world
+          bit.mesh.position.x += bit.vel.x * dt;
+          bit.mesh.position.y += bit.vel.y * dt;
+          bit.mesh.position.z += bit.vel.z * dt;
+          bit.mesh.rotation.x += bit.angVel.x * dt;
+          bit.mesh.rotation.y += bit.angVel.y * dt;
+          bit.mesh.rotation.z += bit.angVel.z * dt;
+          // proportional shrink-away in the last 0.35s (keeps body-part shapes)
+          const fade = Math.max(0.001, Math.min(1, bit.life / 0.35));
+          bit.mesh.scale.set(bit.baseScale.x * fade, bit.baseScale.y * fade, bit.baseScale.z * fade);
+        }
+      }
+    }
+
+    // ─── Broadcast position (throttled ~15Hz) ───
+    // 1.0.1: the broadcast now carries the ANIMATION STATE too, so other
+    // players see the same walk / jump / death animations (multiplayer
+    // body-animation sync - previously only raw position was sent and
+    // remote characters had no jump/death animation at all).
+    const now = performance.now();
+    if (onPositionUpdate && now - lastPositionBroadcast.current > 66) {
+      lastPositionBroadcast.current = now;
+      onPositionUpdate(playerPos.current, playerRot.current, {
+        walking: isWalking && !dying && isGrounded.current,
+        jumping: isJumping.current,
+        dying,
+        sprint: isSprinting,
+      });
+    }
+
+    // ─── v13.6: throttled store sync (~4Hz) ───
+    // Keeps playState.characterPosition near-current for the physics sleep
+    // range (centered on the player, not the spawn) and WeildCode rules,
+    // without per-frame store writes.
+    if (now - lastStoreSync.current > 250) {
+      lastStoreSync.current = now;
+      useStudioStore.getState().setPlayState({
+        characterPosition: { x: playerPos.current[0], y: playerPos.current[1], z: playerPos.current[2] },
+        characterVelocity: { x: playerVelX.current, y: playerVelY.current, z: playerVelZ.current },
+        isGrounded: isGrounded.current,
+      });
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // CAMERA - spring-damper follow + collision + shake + FOV kick
+    // ═══════════════════════════════════════════════════════════════
+
+    // Blend first-person toggle
+    const fpTarget = firstPersonRef.current ? 1 : 0;
+    fpBlendRef.current += (fpTarget - fpBlendRef.current) * (1 - Math.exp(-10 * dt));
+
+    // Character center (look target). v13.7: scales with the CharacterRoot
+    // hitbox height, so a resized character keeps a correctly-placed camera.
+    const charH = hitboxHRef.current;
+    const charX = playerPos.current[0];
+    const charY = playerPos.current[1] + charH * 0.6; // chest height
+    const charZ = playerPos.current[2];
+
+    // Smooth zoom (spring toward target distance)
+    cameraDist.current += (cameraDistTarget.current - cameraDist.current) * (1 - Math.exp(-10 * dt));
+
+    // Compute desired camera position (third person)
+    const sinYaw = Math.sin(cameraYaw.current);
+    const cosYaw = Math.cos(cameraYaw.current);
+    const cosPitch = Math.cos(cameraPitch.current);
+    const sinPitch = Math.sin(cameraPitch.current);
+    const thirdDist = cameraDist.current;
+
+    // First-person: camera at head, looking forward (head height follows
+    // the hitbox - works for resized characters too)
+    const headY = playerPos.current[1] + charH - 0.2;
+    const fpForwardX = -sinYaw * cosPitch;
+    const fpForwardY = sinPitch;
+    const fpForwardZ = -cosYaw * cosPitch;
+
+    // Desired cam pos (blended)
+    const tpX = charX + thirdDist * sinYaw * cosPitch;
+    const tpY = charY + thirdDist * sinPitch;
+    const tpZ = charZ + thirdDist * cosYaw * cosPitch;
+
+    const fpX = charX + fpForwardX * 0.3;
+    const fpY = headY + fpForwardY * 0.3;
+    const fpZ = charZ + fpForwardZ * 0.3;
+
+    const blend = fpBlendRef.current;
+    const desiredX = tpX * (1 - blend) + fpX * blend;
+    const desiredY = tpY * (1 - blend) + fpY * blend;
+    const desiredZ = tpZ * (1 - blend) + fpZ * blend;
+
+    _desiredCamPos.current.set(desiredX, desiredY, desiredZ);
+
+    // ─── Camera collision (raycast from character to desired cam pos) ───
+    if (blend < 0.5) { // only in third person
+      const fromX = charX, fromY = charY, fromZ = charZ;
+      const dx = desiredX - fromX;
+      const dy = desiredY - fromY;
+      const dz = desiredZ - fromZ;
+      const distToDesired = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (distToDesired > 0.01) {
+        const ndx = dx / distToDesired;
+        const ndy = dy / distToDesired;
+        const ndz = dz / distToDesired;
+        let hitDist = distToDesired;
+        for (const part of collisionParts) {
+          const { px, py, pz, hw, hh, hd } = part;
+          // Skip the part the player is standing on (otherwise camera snaps to ground)
+          if (Math.abs(px - charX) < hw + 1 && Math.abs(pz - charZ) < hd + 1 &&
+              py + hh <= charY + 0.5) continue;
+          const t = rayVsAABB(
+            fromX, fromY, fromZ, ndx, ndy, ndz,
+            px - hw, py - hh, pz - hd,
+            px + hw, py + hh, pz + hd,
+          );
+          if (t !== null && t < hitDist && t > 0.5) hitDist = t;
+        }
+        // Pull camera in if something blocks it (with 0.3 padding)
+        const safeDist = Math.max(0.5, hitDist - 0.3);
+        if (safeDist < distToDesired) {
+          _desiredCamPos.current.set(
+            fromX + ndx * safeDist,
+            fromY + ndy * safeDist,
+            fromZ + ndz * safeDist,
+          );
+        }
+      }
+
+      // v13.10: solidify the desired position. The raycast above SKIPS
+      // the part the player stands on (so low camera angles stay possible)
+      // - for the 512x512 baseplate that skip applies from everywhere, and
+      // a downward angle aimed the desired point straight through the
+      // ground, letting the camera clip inside the plate (the see-through
+      // baseplate bug). Ground-ride + inside-push fix it (see
+      // cameraSolidify above for how each layer works).
+      const pushedDesired = cameraSolidify(
+        _desiredCamPos.current.x, _desiredCamPos.current.y, _desiredCamPos.current.z,
+        charX, charY, charZ, playerPos.current[1], collisionParts,
+      );
+      _desiredCamPos.current.set(pushedDesired.x, pushedDesired.y, pushedDesired.z);
+    }
+
+    // ─── Spring-damper toward desired position (smooth, no jitter) ───
+    const springT = 1 - Math.exp(-18 * dt);
+    camPosRef.current.lerp(_desiredCamPos.current, springT);
+
+    // v13.10: same solid guarantee for the spring state itself - the
+    // exponential lerp can jump a whole 1-unit band in one frame, so the
+    // state is re-solidified every frame too.
+    if (blend < 0.5) {
+      const pushedSpring = cameraSolidify(
+        camPosRef.current.x, camPosRef.current.y, camPosRef.current.z,
+        charX, charY, charZ, playerPos.current[1], collisionParts,
+      );
+      camPosRef.current.set(pushedSpring.x, pushedSpring.y, pushedSpring.z);
+    }
+
+    // ─── Look target (blend third-person look at char, first-person look forward) ───
+    const tpLookY = charY;
+    const fpLookX = charX + fpForwardX * 5;
+    const fpLookY = headY + fpForwardY * 5;
+    const fpLookZ = charZ + fpForwardZ * 5;
+    _desiredLook.current.set(
+      charX * (1 - blend) + fpLookX * blend,
+      tpLookY * (1 - blend) + fpLookY * blend,
+      charZ * (1 - blend) + fpLookZ * blend,
+    );
+    camLookRef.current.lerp(_desiredLook.current, 1 - Math.exp(-20 * dt));
+
+    // ─── Head bob in first person ───
+    let bobX = 0, bobY = 0;
+    if (animationsEnabled && blend > 0.1 && isWalking && isGrounded.current) {
+      const bobPhase = walkPhase.current * 0.5;
+      bobX = Math.cos(bobPhase) * 0.03;
+      bobY = Math.abs(Math.sin(bobPhase)) * 0.05;
+    }
+
+    // ─── Camera shake (decays exponentially) ───
+    if (shakeAmount.current > 0.01) {
+      const sx = (Math.random() - 0.5) * shakeAmount.current * 0.3;
+      const sy = (Math.random() - 0.5) * shakeAmount.current * 0.3;
+      const sz = (Math.random() - 0.5) * shakeAmount.current * 0.3;
+      _shake.current.set(sx, sy, sz);
+      shakeAmount.current *= Math.exp(-6 * dt);
+    } else {
+      _shake.current.set(0, 0, 0);
+    }
+
+    // ─── Apply to camera ───
+    camera.position.set(
+      camPosRef.current.x + _shake.current.x + bobX,
+      camPosRef.current.y + _shake.current.y + bobY,
+      camPosRef.current.z + _shake.current.z,
+    );
+    camera.lookAt(
+      camLookRef.current.x + _shake.current.x * 0.3,
+      camLookRef.current.y + _shake.current.y * 0.3,
+      camLookRef.current.z + _shake.current.z * 0.3,
+    );
+
+    // ─── FOV kick on sprint (keyboard Shift or mobile SPRINT) ───
+    const targetFOV = animationsEnabled && sprintRequested && isWalking ? 65 : 50;
+    currentFOVRef.current += (targetFOV - currentFOVRef.current) * (1 - Math.exp(-6 * dt));
+    if ((camera as THREE.PerspectiveCamera).fov !== currentFOVRef.current) {
+      (camera as THREE.PerspectiveCamera).fov = currentFOVRef.current;
+      (camera as THREE.PerspectiveCamera).updateProjectionMatrix();
+    }
+  });
+
+  return (
+    <group ref={groupRef}>
+      <CharacterPartsRenderer
+        position={[0, 0, 0]}
+        rotationY={0}
+        walkPhaseRef={walkPhase}
+        isJumpingRef={isJumping}
+        playMode={true}
+      />
+    </group>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Remote players (multiplayer)
+// ═══════════════════════════════════════════════════════════════════
+
+/** 1.0.1: per-socketId live movement feed (see the MULTIPLAYER LAG FIX in
+ * GamePlayer). Remote characters subscribe on mount and receive
+ * position/rotation/anim pushes WITHOUT any React re-render. */
+export type RemoteUpdateSubscriber = (socketId: string, cb: (d: {
+  position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"];
+}) => void) => () => void;
+
+function RemotePlayers({
+  players,
+  chatBubbles,
+  subscribeRemoteUpdates,
+  showHitbox,
+}: {
+  players: RemotePlayerData[];
+  chatBubbles: Record<string, string>;
+  subscribeRemoteUpdates?: RemoteUpdateSubscriber;
+  /** Round 7 "/show char-hitbox": draw each remote's collider (cyan). */
+  showHitbox?: boolean;
+}) {
+  return (
+    <>
+      {players.map((p) => (
+        <RemotePlayerCharacter key={p.socketId} player={p} chatBubble={chatBubbles[p.socketId]} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showHitbox} />
+      ))}
+    </>
+  );
+}
+
+// ─── 1.0.1: remote death debris (the "explode into bits" burst) ───
+// Mirrors the LOCAL startDeath() explosion so observers see the same thing
+// when another player dies: the body vanishes in a burst of body-part
+// debris + gibs, then reappears at the respawn point.
+const REMOTE_DEBRIS_LIFE = 1.15;
+const REMOTE_DEATH_DURATION = 1.35;
+interface RemoteDeathBit {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  life: number;
+  baseScale: THREE.Vector3;
+}
+
+function RemotePlayerCharacter({
+  player,
+  chatBubble,
+  subscribeRemoteUpdates,
+  showHitbox,
+}: {
+  player: RemotePlayerData;
+  chatBubble?: string;
+  subscribeRemoteUpdates?: RemoteUpdateSubscriber;
+  /** Round 7: cyan collider wireframe (default hitbox size). */
+  showHitbox?: boolean;
+}) {
+  const { scene } = useThree();
+  const groupRef = useRef<THREE.Group>(null);
+  const walkPhaseRef = useRef(0);
+  const isJumpingRef = useRef(false);
+
+  // Smooth-interpolation target (positions arrive at ~15Hz; lerping them
+  // each frame turns the old "shot upwards" teleports into smooth arcs).
+  const targetPos = useRef(new THREE.Vector3(...player.position));
+  const targetRotY = useRef(player.rotation[1] || 0);
+
+  // Fallback movement inference (only used when the anim state is missing,
+  // e.g. an older game host that doesn't broadcast animation state yet).
+  const prevPosRef = useRef<[number, number, number]>([...player.position] as [number, number, number]);
+  const lastMoveTimeRef = useRef(0);
+
+  // Remote death animation state
+  const dyingRef = useRef(false);
+  const deathTimerRef = useRef(0);
+  const debrisRef = useRef<RemoteDeathBit[]>([]);
+  const debrisGeoRef = useRef<THREE.BoxGeometry | null>(null);
+
+  // ─── Round 7: hitbox debug geometry (/show char-hitbox) ───
+  // Remote players don't broadcast a custom CharacterRoot size, so their
+  // collider is drawn at the DEFAULT hitbox size (the approximation used
+  // everywhere a remote's exact hitbox is unknowable client-side).
+  const hitboxMath = useMemo(() => hitboxPillMath(DEFAULT_CHARACTER_HITBOX_SIZE), []);
+
+  // New position/rotation/anim arrived from the server. 1.0.1: these now
+  // arrive EITHER through the live subscription (no re-render - the normal
+  // ~15Hz movement path) or through the player prop (join / full players
+  // snapshot / late mount). Both funnel into the same refs.
+  const animRef = useRef(player.anim);
+  const applyRemoteUpdate = useCallback((d: {
+    position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"];
+  }) => {
+    targetPos.current.set(d.position[0], d.position[1], d.position[2]);
+    targetRotY.current = d.rotation?.[1] || 0;
+    if (d.anim) animRef.current = d.anim;
+
+    // ── Remote death transitions (moved here from the old prop effect):
+    // explode into bits when anim.dying turns on, snap-clean on respawn ──
+    const wantsDeath = d.anim?.dying === true;
+    if (wantsDeath && !dyingRef.current) startRemoteDeathRef.current?.();
+    if (!wantsDeath && dyingRef.current) {
+      clearRemoteDeathRef.current?.();
+      if (groupRef.current) {
+        groupRef.current.position.set(d.position[0], d.position[1], d.position[2]);
+      }
+      targetPos.current.set(d.position[0], d.position[1], d.position[2]);
+      prevPosRef.current = [d.position[0], d.position[1], d.position[2]] as [number, number, number];
+    }
+  }, []);
+
+  // Live movement feed: ~15Hz pushes straight into refs - NO re-render.
+  useEffect(() => {
+    if (!subscribeRemoteUpdates) return;
+    return subscribeRemoteUpdates(player.socketId, applyRemoteUpdate);
+  }, [subscribeRemoteUpdates, player.socketId, applyRemoteUpdate]);
+
+  // Prop-driven updates (join snapshot / late mount) go through the same path
+  useEffect(() => {
+    applyRemoteUpdate({ position: player.position, rotation: player.rotation, anim: player.anim });
+  }, [player.position[0], player.position[1], player.position[2], player.rotation[1], player.anim, applyRemoteUpdate]);
+
+  // ── Remote death: explode into bits when anim.dying turns on ──
+  // Uses the avatar's own colors (skin / shirt / pants) so the debris
+  // matches the character that just died.
+  // 1.0.1: exposed through startRemoteDeathRef so applyRemoteUpdate (which
+  // runs outside the React render cycle) can trigger the transitions too.
+  const startRemoteDeathRef = useRef<(() => void) | null>(null);
+  const clearRemoteDeathRef = useRef<(() => void) | null>(null);
+  const startRemoteDeath = useCallback(() => {
+    dyingRef.current = true;
+    deathTimerRef.current = REMOTE_DEATH_DURATION;
+    if (!debrisGeoRef.current) debrisGeoRef.current = new THREE.BoxGeometry(1, 1, 1);
+    const geo = debrisGeoRef.current;
+    const feet = groupRef.current?.position ?? new THREE.Vector3(...player.position);
+    const av = player.avatar || DEFAULT_AVATAR;
+    const skinColor = av.skin || '#f8ff6d';
+    const shirtColor = av.shirt ? getItemColor(av.shirt) : skinColor;
+    const pantsColor = av.left_leg ? getItemColor(av.left_leg) : skinColor;
+    // Body-part-ish bits (head/torso/limbs) + small gibs, colored to match
+    const bits: Array<[number, number, number, string]> = [
+      [0.5, 0.5, 0.5, skinColor],   // head
+      [0.7, 0.8, 0.45, shirtColor], // torso
+      [0.35, 0.8, 0.4, skinColor],  // arm
+      [0.35, 0.8, 0.4, skinColor],  // arm
+      [0.35, 0.7, 0.4, pantsColor], // leg
+      [0.35, 0.7, 0.4, pantsColor], // leg
+      [0.14, 0.14, 0.14, skinColor],
+      [0.14, 0.14, 0.14, shirtColor],
+      [0.14, 0.14, 0.14, pantsColor],
+      [0.14, 0.14, 0.14, skinColor],
+    ];
+    for (const [sx, sy, sz, color] of bits) {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.scale.set(sx, sy, sz);
+      mesh.position.set(feet.x + (Math.random() - 0.5) * 0.6, feet.y + 0.3 + Math.random() * 1.4, feet.z + (Math.random() - 0.5) * 0.6);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      const outward = Math.random() * Math.PI * 2;
+      const speed = 3 + Math.random() * 4;
+      debrisRef.current.push({
+        mesh,
+        vel: new THREE.Vector3(Math.sin(outward) * speed, 3.5 + Math.random() * 4, Math.cos(outward) * speed),
+        angVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+        life: REMOTE_DEBRIS_LIFE,
+        baseScale: new THREE.Vector3(sx, sy, sz),
+      });
+    }
+  }, [scene, player.avatar, player.position]);
+  startRemoteDeathRef.current = startRemoteDeath;
+
+  const clearRemoteDeath = useCallback(() => {
+    dyingRef.current = false;
+    deathTimerRef.current = 0;
+    debrisRef.current.forEach((b) => {
+      scene.remove(b.mesh);
+      (b.mesh.material as THREE.Material).dispose();
+    });
+    debrisRef.current = [];
+  }, [scene]);
+  clearRemoteDeathRef.current = clearRemoteDeath;
+
+  // Clean up debris on unmount (also drops the live-update subscription)
+  useEffect(() => {
+    return () => { clearRemoteDeath(); debrisGeoRef.current?.dispose(); debrisGeoRef.current = null; };
+  }, [clearRemoteDeath]);
+
+  useFrame((_, delta) => {
+    const g = groupRef.current;
+    if (!g) return;
+
+    // ── Position: smooth interpolation toward the latest network target ──
+    // A >20-stud gap means a teleport (respawn / checkpoint / WeildCode
+    // teleport) - snap instead of streaking across the map.
+    if (g.position.distanceTo(targetPos.current) > 20) {
+      g.position.copy(targetPos.current);
+    } else {
+      g.position.lerp(targetPos.current, 1 - Math.exp(-12 * delta));
+    }
+
+    // ── Rotation: shortest-arc smoothing ──
+    const diff = targetRotY.current - g.rotation.y;
+    const wrapped = Math.atan2(Math.sin(diff), Math.cos(diff));
+    g.rotation.y += wrapped * Math.min(1, delta * 12);
+
+    // ── Walk / jump animation state ──
+    // Prefer the broadcast anim state (server v1.4.5+, fed by the live
+    // subscription); fall back to inferring movement from position deltas
+    // for older hosts.
+    const anim = animRef.current;
+    let walking: boolean;
+    if (anim && typeof anim.walking === 'boolean') {
+      walking = anim.walking;
+    } else {
+      const prev = prevPosRef.current;
+      const cur = targetPos.current;
+      const dx = cur.x - prev[0];
+      const dz = cur.z - prev[2];
+      const moved = Math.hypot(dx, dz) > 0.01;
+      if (moved) lastMoveTimeRef.current = performance.now();
+      walking = moved || performance.now() - lastMoveTimeRef.current < 300;
+      prevPosRef.current = [cur.x, cur.y, cur.z];
+    }
+
+    // Jump pose straight from the broadcast flag (no more "character shot
+    // upwards with no animation" - observers see the same jump pose).
+    isJumpingRef.current = anim?.jumping === true && !dyingRef.current;
+
+    if (walking && !isJumpingRef.current && !dyingRef.current) {
+      walkPhaseRef.current += delta * (anim?.sprint ? 17 : 10);
+    } else if (!walking || isJumpingRef.current || dyingRef.current) {
+      if (Math.abs(walkPhaseRef.current) < 0.05) walkPhaseRef.current = 0;
+      else walkPhaseRef.current *= 0.85;
+    }
+
+    // ── Death: hide the body while the debris flies, respawn after ──
+    if (dyingRef.current) {
+      deathTimerRef.current -= delta;
+      g.visible = false;
+      if (deathTimerRef.current <= 0) {
+        // Safety net: server stopped sending dying (or lagged) - restore
+        clearRemoteDeath();
+        g.visible = true;
+      }
+    } else {
+      g.visible = true;
+    }
+
+    // Debris flight: gravity, spin, shrink-fade (mirrors the local version)
+    const bits = debrisRef.current;
+    for (let i = bits.length - 1; i >= 0; i--) {
+      const bit = bits[i];
+      bit.life -= delta;
+      if (bit.life <= 0) {
+        scene.remove(bit.mesh);
+        (bit.mesh.material as THREE.Material).dispose();
+        bits.splice(i, 1);
+        continue;
+      }
+      bit.vel.y -= 35 * delta;
+      bit.mesh.position.x += bit.vel.x * delta;
+      bit.mesh.position.y += bit.vel.y * delta;
+      bit.mesh.position.z += bit.vel.z * delta;
+      bit.mesh.rotation.x += bit.angVel.x * delta;
+      bit.mesh.rotation.y += bit.angVel.y * delta;
+      bit.mesh.rotation.z += bit.angVel.z * delta;
+      const fade = Math.max(0.001, Math.min(1, bit.life / 0.35));
+      bit.mesh.scale.set(bit.baseScale.x * fade, bit.baseScale.y * fade, bit.baseScale.z * fade);
+    }
+  });
+
+  return (
+    <group ref={groupRef} position={player.position} rotation={[0, player.rotation[1] || 0, 0]}>
+      <WeildBuildCharacter
+        avatar={player.avatar || DEFAULT_AVATAR}
+        animate
+        walkPhaseRef={walkPhaseRef}
+        isJumpingRef={isJumpingRef}
+      />
+      {/* Round 7 /show char-hitbox: the remote collider (cyan) — a child of
+          the feet-positioned group, so it inherits position + yaw. The pill
+          spans the full default hitbox height, centered at its middle. */}
+      {showHitbox && (
+        <group position={[0, DEFAULT_CHARACTER_HITBOX_SIZE.y / 2, 0]}>
+          {/* depthTest:false + renderOrder = x-ray (the pill is thinner
+              than the visible rig - see the local debug block above). */}
+          <mesh renderOrder={999}>
+            <capsuleGeometry args={[hitboxMath.R, hitboxMath.straight, 6, 16]} />
+            <meshBasicMaterial color={HITBOX_DEBUG_REMOTE_COLOR} wireframe transparent opacity={0.85} depthTest={false} />
+          </mesh>
+        </group>
+      )}
+      <Html position={[0, 2.4, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }}>
+        <div
+          style={{
+            background: 'rgba(0,0,0,0.7)',
+            color: '#fff',
+            padding: '2px 8px',
+            borderRadius: '6px',
+            fontSize: '12px',
+            whiteSpace: 'nowrap',
+            userSelect: 'none',
+            fontFamily: 'Inter, sans-serif',
+          }}
+        >
+          {player.username}
+        </div>
+      </Html>
+      {chatBubble && (
+        <Html position={[0, 3.0, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }}>
+          {/* 1.0.1 CHAT BUBBLE WIDTH FIX: drei's <Html> mounts its content
+              inside a zero-width absolutely-positioned wrapper, so a normal
+              (shrink-to-fit) div collapses to ONE CHARACTER per row ("h / e /
+              l / l / o"). width:'max-content' makes the bubble take its
+              natural text width, capped by maxWidth - short messages are one
+              straight line, long ones wrap at 220px. */}
+          <div
+            style={{
+              background: 'rgba(255,255,255,0.95)',
+              color: '#000',
+              padding: '4px 10px',
+              borderRadius: '12px',
+              fontSize: '13px',
+              width: 'max-content',
+              maxWidth: '220px',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+              fontFamily: 'Inter, sans-serif',
+            }}
+          >
+            {chatBubble}
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Play Scene
+// ═══════════════════════════════════════════════════════════════════
+
+function PlayScene({
+  onPositionUpdate,
+  remotePlayers,
+  chatBubbles,
+  subscribeRemoteUpdates,
+  cameraZoomOverride,
+  onCameraZoomChange,
+  spawnPosition,
+  animationsEnabled,
+  showCharacterHitboxes,
+}: {
+  onPositionUpdate?: (pos: [number, number, number], rot: number, anim?: PlayerAnimState) => void;
+  remotePlayers: RemotePlayerData[];
+  chatBubbles: Record<string, string>;
+  subscribeRemoteUpdates?: RemoteUpdateSubscriber;
+  cameraZoomOverride?: number;
+  onCameraZoomChange?: (z: number) => void;
+  spawnPosition: [number, number, number];
+  animationsEnabled: boolean;
+  /** Round 7 "/show char-hitbox": collider wireframes on every character. */
+  showCharacterHitboxes?: boolean;
+}) {
+  const objects = useStudioStore((s) => s.objects);
+  // v13.4: progressive mount for big maps + distance culling during play
+  const partRevealLimit = useStudioStore((s) => s.partRevealLimit);
+
+  const parts = useMemo(() => {
+    const result: Array<{ id: string }> = [];
+    objects.forEach((obj) => {
+      if (!isPart(obj)) return;
+      // Character parts are rendered by CharacterPartsRenderer, NOT here.
+      // If we don't filter them, they appear as a "ghost character" at origin.
+      if (obj.isCharacterPart) return;
+      // v13.7: the CharacterRoot part is the editor's hitbox/spawn MARKER -
+      // in play the real hitbox follows the player, so don't render the box.
+      if (obj.isCharacterRoot) return;
+      // Hidden parts (showInWorld=false) don't render in play mode
+      if (obj.showInWorld === false) return;
+      result.push({ id: obj.id });
+    });
+    return result;
+  }, [objects]);
+
+  const visibleParts = useMemo(
+    () => (partRevealLimit === Infinity ? parts : parts.slice(0, partRevealLimit)),
+    [parts, partRevealLimit],
+  );
+
+  return (
+    <>
+      {/* v13.6: sky follows the camera in play mode - you can never walk
+          out of the skybox sphere, and clouds/sun/moon stay around you */}
+      <SkySystem followCamera />
+
+      {/* v13.4: batch-mount big projects + distance cull far parts */}
+      <PartRevealDriver />
+      <VisibilityManager />
+
+      <group>
+        {visibleParts.map((p) => (
+          <PartMesh key={p.id} partId={p.id} isSelected={false} isGroupModeHighlighted={false} />
+        ))}
+      </group>
+
+      <TerrainMesh />
+
+      {/* Physics for unanchored parts, joints, bodyMovers, explosions */}
+      <PhysicsSimulation orbitControlsRef={{ current: null } as any} />
+
+      {/* Local player character + camera (polished controller) */}
+      <GamePlayerCharacter
+        onPositionUpdate={onPositionUpdate}
+        cameraZoomOverride={cameraZoomOverride}
+        onCameraZoomChange={onCameraZoomChange}
+        spawnPosition={spawnPosition}
+        animationsEnabled={animationsEnabled}
+        showCharacterHitboxes={showCharacterHitboxes}
+      />
+
+      <RemotePlayers players={remotePlayers} chatBubbles={chatBubbles} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showCharacterHitboxes} />
+
+      <JointVisualizer />
+      <ExplosionVisuals />
+      <NameLabels />
+    </>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Main export
+// ═══════════════════════════════════════════════════════════════════
+
+export interface StudioPlayViewportProps {
+  onPositionUpdate?: (pos: [number, number, number], rot: number, anim?: PlayerAnimState) => void;
+  remotePlayers?: RemotePlayerData[];
+  /** 1.0.1: live per-player movement feed (multiplayer lag fix - see
+   * GamePlayer). Position/anim updates reach remote characters without
+   * re-rendering the React tree. */
+  subscribeRemoteUpdates?: RemoteUpdateSubscriber;
+  chatBubbles?: Record<string, string>;
+  cameraZoomOverride?: number;
+  onCameraZoomChange?: (z: number) => void;
+  onHPChange?: (hp: number, max: number) => void;
+  gameVolume?: number;
+  spawnPosition?: [number, number, number];
+  /** When false, disables camera shake, squash & stretch, FOV kick, head bob. */
+  animationsEnabled?: boolean;
+  /** 1.0.1: title on the Roblox-style loading screen (defaults to "world"). */
+  loadingTitle?: string;
+  /** 1.0.1: subtitle ("By <creator>") on the loading screen. */
+  loadingSubtitle?: string;
+  /** Round 7 admin command "/show char-hitbox": draw the physics collider
+   * (box + sled sphere) around every character — green for the local
+   * player, cyan for remotes. */
+  showCharacterHitboxes?: boolean;
+}
+
+export function StudioPlayViewport({
+  onPositionUpdate,
+  remotePlayers = [],
+  subscribeRemoteUpdates,
+  chatBubbles = {},
+  cameraZoomOverride,
+  onCameraZoomChange,
+  onHPChange,
+  gameVolume,
+  spawnPosition = [0, 3, 0],
+  animationsEnabled = true,
+  loadingTitle,
+  loadingSubtitle,
+  showCharacterHitboxes = false,
+}: StudioPlayViewportProps) {
+  // ─── Wire the HP bar to the real play state ───
+  // The HP bar in GamePlayer reads from onHPChange(hp, max). Previously this
+  // was hardcoded to (100, 100) - so the bar always showed full even when
+  // WeildCode rules (modify_player_health, kill_player, heal_player) changed
+  // the player's health. Now we subscribe to playState.characterHealth and
+  // characterMaxHealth from the studio store and report the real values.
+  const characterHealth = useStudioStore((s) => s.playState.characterHealth);
+  const characterMaxHealth = useStudioStore((s) => s.playState.characterMaxHealth);
+  useEffect(() => {
+    if (onHPChange) onHPChange(characterHealth, characterMaxHealth);
+  }, [onHPChange, characterHealth, characterMaxHealth]);
+
+  // v13.4: loading overlay while a big map mounts progressively
+  const loadProgress = useStudioStore((s) => s.loadProgress);
+
+  // 1.0.1: the ONE loading screen. The old translucent "Loading world…"
+  // spinner overlay (which showed the canvas mounting at its default
+  // 300x150 size and snapping to full - the "it tries to resize" glitch,
+  // and had no fade) is gone. Every play path now gets the Roblox-style
+  // curtain: opaque from the first frame (hides the canvas resize), the
+  // spinning cube on its own GPU layer, a fade-in on mount and a fade-out
+  // when the world + physics are ready.
+  const [loadingDone, setLoadingDone] = useState(false);
+  const loadReady = !loadProgress.active && !loadProgress.physicsPending;
+
+  return (
+    <div className="w-full h-full relative">
+      <Canvas
+        shadows
+        camera={{ position: [10, 8, 12], fov: 50, near: 0.01, far: 100000 }}
+        // 1.0.3 PERF (mobile lag): the DPR is CAPPED now. R3F defaults to
+        // window.devicePixelRatio, which on a modern phone is ~3 - the
+        // WebView then shades ~3x the pixels per frame it needs to and the
+        // game turns into a slideshow. maxCanvasDpr() returns 1.5 on touch
+        // devices (visually still clean) and 2 on desktop.
+        dpr={[1, maxCanvasDpr()]}
+        // v13.4 PERF: preserveDrawingBuffer was REMOVED - nothing ever reads
+        // this canvas (avatar thumbnails use their own small canvases), and it
+        // forces a full-frame GPU readback every frame ("GPU stall due to
+        // ReadPixels" in the console). It was a major play-mode frame cost.
+        // 1.0.3: powerPreference high-performance - asks the WebView for the
+        // discrete/faster GPU where the system has a choice.
+        gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
+        onCreated={({ gl }) => {
+          gl.setClearColor(new THREE.Color('#87CEEB'));
+        }}
+      >
+        <PlayScene
+          onPositionUpdate={onPositionUpdate}
+          remotePlayers={remotePlayers}
+          chatBubbles={chatBubbles}
+          subscribeRemoteUpdates={subscribeRemoteUpdates}
+          cameraZoomOverride={cameraZoomOverride}
+          onCameraZoomChange={onCameraZoomChange}
+          spawnPosition={spawnPosition}
+          animationsEnabled={animationsEnabled}
+          showCharacterHitboxes={showCharacterHitboxes}
+        />
+      </Canvas>
+      <ScreenMessageOverlay />
+
+      {/* 1.0.1: the Roblox-style loading curtain - the ONLY loading screen
+          now (the old translucent "Loading world…" overlay was removed: it
+          showed the canvas mounting at 300x150 and snapping to size (the
+          "resize" glitch) and had no fade). Opaque from the first frame,
+          cube spinning on its own GPU layer, fades in AND out. Stays up
+          until BOTH the parts are mounted AND the physics world is built
+          (staged in batches) - so nothing pops in or lags after it fades. */}
+      {!loadingDone && (
+        <GameLoadingScreen
+          gameName={loadingTitle || 'world'}
+          creator={loadingSubtitle}
+          ready={loadReady}
+          onDone={() => setLoadingDone(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Re-export MobileControls from GameWorld for backwards compat
+export { MobileControls } from '@/components/app/GameWorld';

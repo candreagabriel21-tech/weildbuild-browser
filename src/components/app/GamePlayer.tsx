@@ -1,0 +1,1197 @@
+'use client';
+
+import { useEffect, useState, useRef, useCallback, Suspense } from "react";
+import { io, Socket } from "socket.io-client";
+import { motion, AnimatePresence } from "framer-motion";
+import { apiFetch, type UserData, type GameData } from "@/lib/store";
+import {
+  DEFAULT_AVATAR,
+  moderateText, mobileInputRef,
+  type RemotePlayerData,
+  type PlayerAnimState,
+} from "./shared";
+import { ViewProfileModal } from "./FriendsView";
+import { AvatarIcon } from "./AvatarComponents";
+import { MobileControls } from "./GameWorld";
+import { StudioPlayViewport } from "@/components/studio/StudioPlayViewport";
+import { useStudioStore } from "@/lib/studio-store";
+import {
+  snapshotStudioState,
+  restoreStudioState,
+  findSpawnPosition,
+  isValidStudioState,
+  type StudioProjectState,
+} from "@/lib/studio-project";
+import { gameDataToStudioState } from "@/components/WeildCreateStudio";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings } from "@/lib/visual-settings";
+import {
+  Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
+  Eye, UserPlus, Menu, Smartphone, Keyboard, Shield,
+  Ban, TriangleAlert, SquareTerminal,
+} from "lucide-react";
+
+
+// ==================== GAME PLAYER ====================
+export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPlay }: { game: GameData; user: UserData; socket: Socket | null; onExit: () => void; onUpdateGame: (id: string, updates: any) => void; isTestPlay?: boolean }) {
+  // Chat state - each message gets a unique id for dedup.
+  // Round 7: `system` marks admin-command feedback lines (amber, no sender).
+  const [chatMessages, setChatMessages] = useState<{ id: string; sender: string; content: string; timestamp: number; system?: boolean }[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [showMenu, setShowMenu] = useState(false);
+  const [showChat, setShowChat] = useState(true);
+  const [showPlayers, setShowPlayers] = useState(false);
+  const [showInGameSettings, setShowInGameSettings] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [cameraZoom, setCameraZoom] = useState(12);
+  const [viewingPlayerProfile, setViewingPlayerProfile] = useState<string | null>(null);
+  const [gameVolume, setGameVolume] = useState(80);
+  const [gameWorldHP, setGameWorldHP] = useState(100);
+  const [gameWorldMaxHP, setGameWorldMaxHP] = useState(100);
+  const gamePrimitives = game.primitives || [];
+  const [animationsEnabled, setAnimationsEnabled] = useState(true);
+  const controlsEnabled = showControls;
+  const { toast } = useToast();
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  // ─── Round 7: admin chat commands ───
+  // /ban <username> <reason>  — ban a player (server pushes the instant
+  //                           ban pop-up + kicks their sessions)
+  // /warn <username> <reason> — warn a player (instant warning pop-up)
+  // /show char-hitbox         — toggle the collider debug view
+  // Commands are parsed client-side and NEVER broadcast to the room (a
+  // "/ban X reason" must not leak into chat). The REAL permission check
+  // happens server-side on /admin/moderate — the client-side check is UX
+  // so non-admins get a clean message instead of a raw 403.
+  const isAdminUser = user.admin_role === "admin" || user.admin_role === "top_admin";
+  const [showHitboxes, setShowHitboxes] = useState(false);
+  const commandBusyRef = useRef(false);
+
+  // ─── Round 8: admin commands button + quick-moderate box ───
+  // The Round 7 chat-panel command hint is gone: a small RED button next to
+  // Players/Menu (admins only) pops out a collapsible list of the commands,
+  // and the players panel gets per-player warn/ban buttons with a tiny
+  // reason box ("quick ban someone without typing the command").
+  const [showCommands, setShowCommands] = useState(false);
+  const [moderating, setModerating] = useState<{ username: string; action: "ban" | "warn" } | null>(null);
+  const [modReason, setModReason] = useState("");
+
+  const addSystemMessage = useCallback((content: string) => {
+    setChatMessages(prev => [...prev, {
+      id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: "SYSTEM",
+      content,
+      timestamp: Date.now(),
+      system: true,
+    }]);
+  }, []);
+
+  const runModerationCommand = useCallback(async (action: "warn" | "ban", username: string, reason: string) => {
+    if (commandBusyRef.current) return;
+    commandBusyRef.current = true;
+    try {
+      const body: Record<string, string> = { action, username };
+      if (action === "warn") body.message = reason;
+      else body.reason = reason;
+      const result = await apiFetch("/admin/moderate", { method: "POST", body: JSON.stringify(body) }) as any;
+      if (result?.success) {
+        if (action === "warn") addSystemMessage(`Warning sent to ${username}: "${reason}"`);
+        else addSystemMessage(`${username} has been banned — reason: ${reason}`);
+      } else {
+        addSystemMessage(`Command failed: ${result?.error || "unknown error"}`);
+      }
+    } catch (e: any) {
+      addSystemMessage(`Command failed: ${e?.message || "could not reach the server"}`);
+    } finally {
+      commandBusyRef.current = false;
+    }
+  }, [addSystemMessage]);
+
+  const handleChatCommand = useCallback((raw: string) => {
+    const parts = raw.slice(1).trim().split(/\s+/);
+    const cmd = (parts[0] || "").toLowerCase();
+    const args = parts.slice(1);
+
+    if (cmd === "ban" || cmd === "warn") {
+      if (!isAdminUser) {
+        addSystemMessage("You don't have permission to use admin commands.");
+        return;
+      }
+      const username = args[0];
+      const reason = args.slice(1).join(" ").trim();
+      if (!username || !reason) {
+        addSystemMessage(`Usage: /${cmd} <username> <reason>`);
+        return;
+      }
+      void runModerationCommand(cmd, username, reason);
+      return;
+    }
+
+    if (cmd === "show" && args[0]?.toLowerCase() === "char-hitbox") {
+      if (!isAdminUser) {
+        addSystemMessage("You don't have permission to use admin commands.");
+        return;
+      }
+      setShowHitboxes(prev => {
+        const next = !prev;
+        addSystemMessage(next
+          ? "Character hitboxes are now VISIBLE (green = you, cyan = other players). Type /show char-hitbox again to hide them."
+          : "Character hitboxes are now hidden.");
+        return next;
+      });
+      return;
+    }
+
+    addSystemMessage(`Unknown command: /${cmd}`);
+    if (isAdminUser) {
+      addSystemMessage("Open the red commands button (top right) for the list of admin commands.");
+    }
+  }, [isAdminUser, runModerationCommand, addSystemMessage]);
+
+  // Round 8: confirm the players-panel quick-moderate box (ban/warn with a
+  // typed reason — same pipeline as the chat commands).
+  const confirmModerate = useCallback(() => {
+    if (!moderating) return;
+    const reason = modReason.trim();
+    if (!reason) return;
+    const { username, action } = moderating;
+    setModerating(null);
+    setModReason("");
+    void runModerationCommand(action, username, reason);
+  }, [moderating, modReason, runModerationCommand]);
+
+  // ═══════════════════════════════════════════════════════════════════
+  // STUDIO ENGINE LIFECYCLE - the heart of the 1:1 editor↔game fix.
+  //
+  // On mount, we make the global studio store contain EXACTLY the scene
+  // the user wants to play, then call startTestPlayMode(spawn). The
+  // studio's PhysicsSimulation + PlayCharacter + WeildCode engine then
+  // run identically to how they run inside the WeildCreate editor's
+  // own Test Play button. Whatever the editor shows, the game shows.
+  //
+  // Two cases:
+  //   • Test Play (launched from WeildCreate): the user's work-in-progress
+  //     is ALREADY in the store. We just call startTestPlayMode.
+  //   • Published game (launched from lobby): we save the current store
+  //     state (so the user's editor work isn't lost), load the game's
+  //     studioState into the store, then startTestPlayMode.
+  //
+  // On unmount, stopPlayMode restores the in-play snapshot, and if we
+  // saved a pre-game editor state, we restore that too.
+  // ═══════════════════════════════════════════════════════════════════
+  const savedEditorStateRef = useRef<StudioProjectState | null>(null);
+  const playStartedRef = useRef(false);
+
+  useEffect(() => {
+    // Reset refs on each (re)mount
+    savedEditorStateRef.current = null;
+    playStartedRef.current = false;
+
+    // Always sync the user's avatar into the store so the right character
+    // shows up in play mode (the studio's PlayCharacter reads from store.avatar).
+    useStudioStore.getState().setAvatar(user.avatar);
+
+    if (isTestPlay) {
+      // ─── Test Play: state is already in the store from the editor ───
+      // The WeildCreateStudio component left the user's WIP scene in the
+      // store before calling onTestPlay. We just need to start play mode.
+    } else if (game.studioState && isValidStudioState(game.studioState)) {
+      // ─── Published game with full studio state ───
+      // Save current editor state so we can restore it when the user exits.
+      savedEditorStateRef.current = snapshotStudioState();
+      // Load the published game's full state into the store. This replaces
+      // objects, joints, worldSettings, terrain, WeildCode rules, etc.
+      restoreStudioState(game.studioState);
+      // CRITICAL: restoreStudioState also restores the SAVED avatar (the
+      // creator's equipped face/shirt/pants). For play mode, the live
+      // player's avatar must win - they should see THEIR face, THEIR shirt,
+      // THEIR pants, not the creator's. Re-apply user.avatar AFTER the
+      // restore so CharacterPartsRenderer reads the current player's IDs.
+      useStudioStore.getState().setAvatar(user.avatar);
+    } else {
+      // ─── Legacy game (saved before this fix) ───
+      // Convert the downgraded primitives array back into studio parts.
+      // We won't have WeildCode rules, terrain, sky settings, etc., but
+      // at least the basic geometry will show up and be playable.
+      savedEditorStateRef.current = snapshotStudioState();
+      const studioObjects = gameDataToStudioState(game);
+      useStudioStore.getState().loadProject({ objects: studioObjects });
+      // Round 7 (VLM-caught): legacy games never saved the studio's character
+      // BODY PARTS (they predate the studio-state format) - without them the
+      // joining player renders as NOTHING (an invisible hitbox walking
+      // around). Create the default rig; no-op when parts already exist.
+      useStudioStore.getState().addDefaultCharacterParts();
+      // Re-apply user avatar here too - same reason as above.
+      useStudioStore.getState().setAvatar(user.avatar);
+    }
+
+    // v13.7: make sure the CharacterRoot part exists (older games were
+    // published without it) - the play engine builds the character's hitbox
+    // and spawn point from it.
+    useStudioStore.getState().ensureCharacterRoot();
+
+    // Find spawn position from the (now-loaded) studio state
+    const currentState = snapshotStudioState();
+    const spawn = findSpawnPosition(currentState);
+
+    // Start test play mode - this snapshots the current state and sets
+    // isPlaying=true, isTestPlay=true. The PhysicsSimulation component
+    // (rendered by StudioPlayViewport) will pick this up and start the
+    // physics world + WeildCode engine on the next frame.
+    useStudioStore.getState().startTestPlayMode(spawn);
+    playStartedRef.current = true;
+
+    // v13.6: this page mounts a FRESH canvas - restart progressive mounting
+    // so big maps (like the 5,801-part city) load in smooth batches with the
+    // loading screen instead of one frozen React commit. The physics world is
+    // built in batches too (see PhysicsSimulation), and the loading screen
+    // stays up until both are done.
+    useStudioStore.getState().restartPartReveal();
+
+    // Cleanup: runs on unmount
+    return () => {
+      // Stop play mode - restores the in-play snapshot taken by startTestPlayMode.
+      // Safe to call even if startTestPlayMode failed.
+      if (playStartedRef.current) {
+        useStudioStore.getState().stopPlayMode();
+        playStartedRef.current = false;
+      }
+
+      // If we saved the user's editor state before playing a published game,
+      // restore it now so the user returns to their work-in-progress.
+      if (savedEditorStateRef.current) {
+        restoreStudioState(savedEditorStateRef.current);
+        savedEditorStateRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.id, isTestPlay]);
+
+  // 1.0.1: the Roblox-style loading screen now lives INSIDE
+  // StudioPlayViewport (loadingTitle/loadingSubtitle props) - one screen,
+  // every play path, with fade-in + fade-out.
+
+  // ─── 1.0: mobile control style (joystick | dpad), shared with Settings ───
+  const [mobileControls, setMobileControls] = useState<"joystick" | "dpad">(() => loadMobileControlStyle());
+
+  // 1.0.1: on-screen controls start state comes from Settings
+  // (Mobile Controls > "When joining a game"): Auto = on for touch devices
+  // only (the old behavior), Always on, or Always off.
+  useEffect(() => {
+    if (mobileControlsStartEnabled()) {
+      setShowControls(true); // eslint-disable-line react-hooks/set-state-in-effect
+    }
+  }, []);
+
+  // Multiplayer state - track remote players by socketId
+  const [remotePlayers, setRemotePlayers] = useState<RemotePlayerData[]>([]);
+  const remotePlayersRef = useRef<Map<string, RemotePlayerData>>(new Map());
+  // 1.0.1 MULTIPLAYER LAG FIX: movement updates (game:playerMoved, ~15Hz per
+  // player) used to call setRemotePlayers on EVERY packet, re-rendering the
+  // ENTIRE GamePlayer tree (viewport + HUD + chat + hundreds of parts)
+  // 30-45x/second with just 2-3 players - "playing with people is a little
+  // laggy". Position/rotation/anim updates now flow through this subscriber
+  // registry straight into the remote characters' refs - ZERO React
+  // re-renders. The remotePlayers LIST state only changes on join/leave.
+  const remoteUpdateSubsRef = useRef<Map<string, (d: {
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"];
+  }) => void>>(new Map());
+  const subscribeRemoteUpdates = useCallback((socketId: string, cb: (d: {
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"];
+  }) => void) => {
+    remoteUpdateSubsRef.current.set(socketId, cb);
+    return () => { remoteUpdateSubsRef.current.delete(socketId); };
+  }, []);
+  // Track online player usernames
+  const [onlinePlayers, setOnlinePlayers] = useState<string[]>([user.username]);
+  // Chat bubbles for players (socketId -> last message, auto-fade)
+  const [chatBubbles, setChatBubbles] = useState<Record<string, string>>({});
+  const chatBubbleTimers = useRef<Record<string, NodeJS.Timeout>>({});
+  // Track our own sent messages to dedup server echoes
+  const sentMessageIds = useRef<Set<string>>(new Set());
+
+  // ─── Mini-server connection state ───
+  // Real games connect through the Main Server's placement endpoint
+  // (POST /instances/join), which finds or creates a mini-server
+  // instance for this game and hands us the game host's socket URL.
+  // We then connect DIRECTLY to that game host with our session ticket.
+  const [gameSocket, setGameSocket] = useState<Socket | null>(null);
+  const instanceRef = useRef<{ instanceId: string } | null>(null);
+  const [serverStatus, setServerStatus] = useState<"connecting" | "connected" | "offline" | "solo">("connecting");
+
+  // ─── Per-target pending action tracking ───
+  // Prevents spam-clicking in-game social buttons (Add Friend, Cancel,
+  // Remove, Block) from creating duplicate friend requests or corrupting
+  // both users' friend lists. Keyed by `${action}:${targetUsername}` so
+  // different actions on the same target are independent.
+  const [pendingSocial, setPendingSocial] = useState<Set<string>>(new Set());
+  const setSocialPending = (key: string) => setPendingSocial(prev => new Set(prev).add(key));
+  const clearSocialPending = (key: string) => setPendingSocial(prev => { const next = new Set(prev); next.delete(key); return next; });
+  const isSocialPending = (key: string) => pendingSocial.has(key);
+
+  // Auto-scroll chat to bottom
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages]);
+
+  const handleSendFriendRequest = async (to: string) => {
+    const key = `request:${to}`;
+    if (isSocialPending(key)) return;
+    setSocialPending(key);
+    try {
+      const data = await apiFetch("/friends", {
+        method: "POST",
+        body: JSON.stringify({ action: "request", from: user.username, to }),
+      });
+      if (data.success) {
+        toast({ title: "Friend request sent to " + to + "!" });
+        if (socket) socket.emit("friend:request", { from: user.username, to });
+      }
+    } catch {} finally { clearSocialPending(key); }
+  };
+
+  const handleInGameCancelRequest = async (to: string) => {
+    const key = `cancel:${to}`;
+    if (isSocialPending(key)) return;
+    setSocialPending(key);
+    try {
+      const data = await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "cancel", from: user.username, to }) });
+      if (data.success) toast({ title: "Friend request cancelled" });
+    } catch {} finally { clearSocialPending(key); }
+  };
+
+  // 1.0.1: accept an incoming friend request from the in-game profile modal
+  // (previously only Cancel/Remove/Block existed in-game - a request you
+  // received showed an "Add Friend" button that errored with "Already
+  // requested" because the direction was treated backwards).
+  const handleInGameAcceptRequest = async (from: string) => {
+    const key = `accept:${from}`;
+    if (isSocialPending(key)) return;
+    setSocialPending(key);
+    try {
+      const data = await apiFetch("/friends", {
+        method: "POST",
+        body: JSON.stringify({ action: "accept", username: user.username, friend: from }),
+      });
+      if (data.success) {
+        toast({ title: `You and ${from} are now friends!` });
+        if (socket) socket.emit("friend:accepted", { username: user.username, friend: from });
+      }
+    } catch {} finally { clearSocialPending(key); }
+  };
+
+  const handleInGameRemoveFriend = async (friend: string) => {
+    const key = `remove:${friend}`;
+    if (isSocialPending(key)) return;
+    setSocialPending(key);
+    try {
+      await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "remove", from: user.username, friend }) });
+      toast({ title: "Friend removed" });
+    } catch {} finally { clearSocialPending(key); }
+  };
+
+  const handleInGameBlockUser = async (target: string) => {
+    const key = `block:${target}`;
+    if (isSocialPending(key)) return;
+    setSocialPending(key);
+    try {
+      await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "block", from: user.username, target }) });
+      toast({ title: "User blocked" });
+    } catch {} finally { clearSocialPending(key); }
+  };
+
+  const showChatBubble = useCallback((socketId: string, message: string) => {
+    setChatBubbles(prev => ({ ...prev, [socketId]: message }));
+    // Clear previous timer
+    if (chatBubbleTimers.current[socketId]) {
+      clearTimeout(chatBubbleTimers.current[socketId]);
+    }
+    // Auto-remove bubble after 4 seconds
+    chatBubbleTimers.current[socketId] = setTimeout(() => {
+      setChatBubbles(prev => {
+        const next = { ...prev };
+        delete next[socketId];
+        return next;
+      });
+    }, 4000);
+  }, []);
+
+  const sendMessage = () => {
+    if (!chatInput.trim()) return;
+    const raw = chatInput.trim();
+    // Round 7: chat commands start with "/" — they are handled locally and
+    // NEVER broadcast to the room (a "/ban X reason" must not leak to chat).
+    if (raw.startsWith("/")) {
+      handleChatCommand(raw);
+      setChatInput("");
+      return;
+    }
+    // v13.10: bad words no longer block the message. The message is ALWAYS
+    // sent - banned words just become asterisks (same length: "fucking" ->
+    // "*******"). The sender gets a heads-up toast when masking kicked in,
+    // so it's clear why the chat shows stars instead of what they typed.
+    const moderated = moderateText(raw);
+    if (moderated !== raw) {
+      toast({ title: "Watch your language!", description: "Your message was sent, but some words were censored." });
+    }
+    const msgId = `${user.username}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    // Optimistic local display - add immediately
+    setChatMessages(prev => [...prev, { id: msgId, sender: user.username, content: moderated, timestamp: Date.now() }]);
+    // Mark as sent for dedup
+    sentMessageIds.current.add(msgId);
+    // Send to the game host (our mini server instance)
+    if (gameSocket && instanceRef.current) {
+      gameSocket.emit("game:chat", { instanceId: instanceRef.current.instanceId, gameId: game.id, username: user.username, message: moderated });
+    }
+    setChatInput("");
+  };
+
+  // Position update callback - called from the play viewport's useFrame.
+  // 1.0.1: now also carries the ANIMATION STATE (walking/jumping/dying/
+  // sprint) so other players see the same body animations - the old payload
+  // was position+rotation only, which made remote characters teleport
+  // upwards on jumps and skip the death animation entirely.
+  const handlePositionUpdate = useCallback((pos: [number, number, number], rot: number, anim?: PlayerAnimState) => {
+    if (gameSocket && instanceRef.current) {
+      gameSocket.emit("game:move", {
+        instanceId: instanceRef.current.instanceId,
+        gameId: game.id,
+        position: [pos[0], pos[1], pos[2]],
+        rotation: [0, rot, 0],
+        anim: anim ? { walking: !!anim.walking, jumping: !!anim.jumping, dying: !!anim.dying, sprint: !!anim.sprint } : undefined,
+      });
+    }
+  }, [gameSocket, game.id]);
+
+  // ─── Multiplayer: placement on a game-host mini server ───
+  //
+  //  1. POST /instances/join on the Main Server → it picks an existing
+  //     instance of this game with room left (fullest first, Server 1
+  //     before Server 2) or spins up a fresh one, and returns
+  //     { instanceId, socketUrl, token }.
+  //  2. We connect DIRECTLY to that game host with our session ticket -
+  //     the host verifies the ticket locally (same AUTH_SECRET).
+  //
+  // Test Play skips all of this and stays fully local.
+  useEffect(() => {
+    if (isTestPlay) { setServerStatus("solo"); return; }
+
+    let cancelled = false;
+    let s: Socket | null = null;
+    let attempts = 0;
+
+    const join = async () => {
+      try {
+        setServerStatus("connecting");
+        // 1. Ask the Main Server where this game is running
+        const placement = await apiFetch("/instances/join", {
+          method: "POST",
+          body: JSON.stringify({ gameId: game.id }),
+        });
+        if (cancelled) return;
+        const { instanceId, socketUrl, token } = placement as { instanceId: string; socketUrl: string; token?: string };
+        instanceRef.current = { instanceId };
+
+        // 2. Connect straight to that game host with our ticket
+        s = io(socketUrl, {
+          transports: ["websocket", "polling"],
+          auth: token ? { token } : undefined,
+          reconnection: true,
+          reconnectionAttempts: 20,
+          reconnectionDelay: 1000,
+          reconnectionDelayMax: 10000,
+          timeout: 30000, // v13.11: a waking free-tier host can take 30s+ to answer the handshake
+        });
+        if (cancelled) { s.close(); return; }
+        setGameSocket(s);
+        // v13.11 HONEST STATUS: "offline" used to flash on the very FIRST
+        // connect_error — but during a free-tier cold start the first
+        // handshake attempts are EXPECTED to fail while the host boots.
+        // Show "waking server…" (connecting) until the socket has either
+        // connected once, failed several times in a row, or given up.
+        let everConnected = false;
+        let initialErrors = 0;
+        s.on("connect", () => {
+          everConnected = true;
+          initialErrors = 0;
+          setServerStatus("connected");
+        });
+        s.on("disconnect", () => setServerStatus("connecting"));
+        s.on("connect_error", (err) => {
+          console.warn("[gamehost] connection error:", err.message);
+          if (everConnected || ++initialErrors >= 3) setServerStatus("offline");
+          // else: still the initial handshake (host may be cold-booting) —
+          // keep showing "waking server…" instead of scaring everyone.
+        });
+        s.io.on("reconnect_failed", () => setServerStatus("offline"));
+        // Mini server full or gone (e.g. it emptied and got deleted) →
+        // ask the Main Server for a fresh placement.
+        s.on("game:error", (err: { code?: string; message?: string }) => {
+          if ((err.code === "room_full" || err.code === "instance_not_found") && attempts < 3 && !cancelled) {
+            attempts++;
+            s?.close();
+            setGameSocket(null);
+            setTimeout(() => { if (!cancelled) void join(); }, 1000);
+          } else {
+            toast({ title: "Server issue", description: err.message || "Could not join the game server" });
+          }
+        });
+      } catch (e: any) {
+        if (cancelled) return;
+        console.warn("[gameplayer] placement failed:", e.message);
+        setServerStatus("offline");
+        // Free-tier game hosts can be waking up (cold start) - retry gently.
+        if (attempts < 2) {
+          attempts++;
+          setTimeout(() => { if (!cancelled) void join(); }, 3000);
+        } else {
+          // v13.11: after the retries are exhausted, SHOW the server's own
+          // message — v1.4.2 join errors name the exact fix (e.g. "No game
+          // hosts are registered... set MAIN_SERVER_URL..."), and that
+          // belongs in front of the user, not just the console.
+          toast({ title: "Could not reach the game server", description: e.message || "Please try again in a minute." });
+        }
+      }
+    };
+    void join();
+
+    return () => {
+      cancelled = true;
+      if (s) {
+        if (instanceRef.current) s.emit("game:leave", { instanceId: instanceRef.current.instanceId, gameId: game.id });
+        s.disconnect();
+      }
+      setGameSocket(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.id, isTestPlay]);
+
+  // Socket event handlers for multiplayer + chat - bound to the
+  // game-host socket once placement succeeded
+  useEffect(() => {
+    if (!gameSocket) return;
+    const instanceId = instanceRef.current?.instanceId;
+
+    // Join the mini server instance (also re-joins after reconnects)
+    const doJoin = () => {
+      gameSocket.emit("game:join", { instanceId, gameId: game.id, username: user.username, avatar: user.avatar });
+    };
+    if (gameSocket.connected) doJoin();
+    gameSocket.on("connect", doJoin);
+
+    // Receive current player list when joining
+    const handlePlayers = (data: any[]) => {
+      const players: string[] = [user.username];
+      const newRemoteMap = new Map<string, RemotePlayerData>();
+      for (const p of data) {
+        if (p.username !== user.username) {
+          players.push(p.username);
+          newRemoteMap.set(p.socketId, {
+            socketId: p.socketId,
+            username: p.username,
+            position: p.position || [0, 0, 0],
+            rotation: p.rotation || [0, 0, 0],
+            avatar: p.avatar || DEFAULT_AVATAR,
+            anim: p.anim,
+          });
+        }
+      }
+      remotePlayersRef.current = newRemoteMap;
+      setRemotePlayers(Array.from(newRemoteMap.values()));
+      setOnlinePlayers(players);
+    };
+
+    // Another player joined
+    const handlePlayerJoined = (data: any) => {
+      if (data.username === user.username) return;
+      const map = new Map(remotePlayersRef.current);
+      map.set(data.socketId, {
+        socketId: data.socketId,
+        username: data.username,
+        position: data.position || [0, 0, 0],
+        rotation: data.rotation || [0, 0, 0],
+        avatar: data.avatar || DEFAULT_AVATAR,
+        anim: data.anim,
+      });
+      remotePlayersRef.current = map;
+      setRemotePlayers(Array.from(map.values()));
+      setOnlinePlayers(prev => prev.includes(data.username) ? prev : [...prev, data.username]);
+    };
+
+    // A player moved (position + rotation + broadcast animation state)
+    // 1.0.1: NO setState here - the update is pushed straight to the
+    // remote character through the subscriber registry (see the lag-fix
+    // note above). The mutable ref copy keeps the LATEST data available
+    // for chat-bubble lookups and late-mounting characters.
+    const handlePlayerMoved = (data: any) => {
+      const map = remotePlayersRef.current;
+      const existing = map.get(data.socketId);
+      if (existing) {
+        map.set(data.socketId, {
+          ...existing,
+          position: data.position,
+          rotation: data.rotation,
+          // Keep the last anim state when this update doesn't carry one
+          // (older game hosts don't relay anim at all).
+          anim: data.anim ?? existing.anim,
+        });
+        // Fan out to the subscribed character component (no re-render)
+        remoteUpdateSubsRef.current.get(data.socketId)?.({
+          position: data.position,
+          rotation: data.rotation,
+          anim: data.anim ?? existing.anim,
+        });
+      }
+    };
+
+    // A player left
+    const handlePlayerLeft = (data: any) => {
+      const map = new Map(remotePlayersRef.current);
+      const leaving = map.get(data.socketId);
+      map.delete(data.socketId);
+      remotePlayersRef.current = map;
+      setRemotePlayers(Array.from(map.values()));
+      if (leaving) {
+        setOnlinePlayers(prev => prev.filter(p => p !== leaving.username));
+      }
+    };
+
+    // Chat message from server
+    const handleChat = (msg: any) => {
+      // Dedup: skip our own messages (we already added them optimistically)
+      if (msg.username === user.username || msg.sender === user.username) return;
+
+      const msgId = `server-${msg.username}-${msg.timestamp || Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const content = moderateText(msg.message || msg.content || "");
+      setChatMessages(prev => [...prev, { id: msgId, sender: msg.username || msg.sender, content, timestamp: Date.now() }]);
+
+      // Show chat bubble above the player who sent it
+      const rp = remotePlayersRef.current;
+      for (const [socketId, player] of rp) {
+        if (player.username === (msg.username || msg.sender)) {
+          showChatBubble(socketId, content);
+          break;
+        }
+      }
+    };
+
+    gameSocket.on("game:players", handlePlayers);
+    gameSocket.on("game:playerJoined", handlePlayerJoined);
+    gameSocket.on("game:playerMoved", handlePlayerMoved);
+    gameSocket.on("game:playerLeft", handlePlayerLeft);
+    gameSocket.on("game:chat", handleChat);
+
+    return () => {
+      gameSocket.emit("game:leave", { instanceId, gameId: game.id });
+      gameSocket.off("connect", doJoin);
+      gameSocket.off("game:players", handlePlayers);
+      gameSocket.off("game:playerJoined", handlePlayerJoined);
+      gameSocket.off("game:playerMoved", handlePlayerMoved);
+      gameSocket.off("game:playerLeft", handlePlayerLeft);
+      gameSocket.off("game:chat", handleChat);
+    };
+  }, [gameSocket, game.id, user.username, user.avatar, showChatBubble]);
+
+  const topColor = game.sky_color_top ? `rgb(${Math.round(game.sky_color_top[0]*255)}, ${Math.round(game.sky_color_top[1]*255)}, ${Math.round(game.sky_color_top[2]*255)})` : "#6699cc";
+  const bottomColor = game.sky_color_bottom ? `rgb(${Math.round(game.sky_color_bottom[0]*255)}, ${Math.round(game.sky_color_bottom[1]*255)}, ${Math.round(game.sky_color_bottom[2]*255)})` : "#aaccee";
+  const bpColor = game.baseplate_color ? `rgb(${Math.round(game.baseplate_color[0]*255)}, ${Math.round(game.baseplate_color[1]*255)}, ${Math.round(game.baseplate_color[2]*255)})` : "#3d6666";
+
+  // Generate a consistent color for each username
+  const getUsernameColor = (username: string) => {
+    const colors = ["#ff6b6b", "#ffd93d", "#6bcb77", "#4d96ff", "#ff6bb5", "#a78bfa", "#38bdf8", "#fb923c", "#34d399", "#f472b6"];
+    let hash = 0;
+    for (let i = 0; i < username.length; i++) hash = username.charCodeAt(i) + ((hash << 5) - hash);
+    return colors[Math.abs(hash) % colors.length];
+  };
+
+  return (
+    <div className="flex flex-col w-full overflow-hidden flex-1 min-h-0">
+      {isTestPlay && (
+        <div className="shrink-0 h-9 bg-amber-600/90 backdrop-blur-sm flex items-center px-3 gap-2 z-40 overflow-hidden whitespace-nowrap">
+          <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0">TEST PLAY</Badge>
+          <span className="text-xs text-white font-medium truncate max-w-[140px]">{moderateText(game.name)}</span>
+          <div className="flex-1" />
+          <Button variant="outline" size="sm" className="bg-white/10 border-white/20 text-white hover:bg-white/20 h-6 text-[11px] px-2 shrink-0"
+            onClick={onExit}>
+            <ArrowLeft className="w-3 h-3 mr-1" /> Back
+          </Button>
+        </div>
+      )}
+      <div className="relative flex-1 min-h-0">
+        {/* ═══════════════════════════════════════════════════════════════
+            THE GAME ENGINE - StudioPlayViewport
+            Renders the EXACT same scene the WeildCreate editor uses
+            (PhysicsSimulation, WeildCode engine, SkySystem, TerrainMesh,
+            PartMesh, etc.) for 1:1 compatibility - PLUS the old GameWorld
+            character controller + orbital follow-cam that you loved.
+            ═══════════════════════════════════════════════════════════════ */}
+        <StudioPlayViewport
+          remotePlayers={remotePlayers}
+          subscribeRemoteUpdates={subscribeRemoteUpdates}
+          chatBubbles={chatBubbles}
+          onPositionUpdate={handlePositionUpdate}
+          cameraZoomOverride={cameraZoom}
+          onCameraZoomChange={(z) => setCameraZoom(z)}
+          onHPChange={(hp, max) => { setGameWorldHP(hp); setGameWorldMaxHP(max); }}
+          gameVolume={gameVolume}
+          spawnPosition={[game.spawn_point?.[0] || 0, game.spawn_point?.[1] || 3, game.spawn_point?.[2] || 0]}
+          animationsEnabled={animationsEnabled}
+          loadingTitle={moderateText(game.name)}
+          loadingSubtitle={game.creator}
+          showCharacterHitboxes={showHitboxes}
+        />
+
+      {/* HUD - Game info top-left */}
+      <div className={`absolute left-3 right-3 flex justify-between items-start pointer-events-none z-30 ${isTestPlay ? 'top-1' : 'top-3'}`}>
+        <div className="pointer-events-auto">
+          <div className={`bg-slate-900/80 backdrop-blur-sm rounded-lg ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+            {!isTestPlay && <h3 className="text-sm font-bold text-white">{moderateText(game.name)}</h3>}
+            <p className={`text-slate-400 flex items-center gap-1 ${isTestPlay ? 'text-[10px]' : 'text-xs'}`}><Users className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3 h-3'}`} /> {onlinePlayers.length} playing
+              {!isTestPlay && serverStatus === "connecting" && <span className="text-amber-400">· waking server…</span>}
+              {!isTestPlay && serverStatus === "offline" && <span className="text-red-400">· server offline, retrying…</span>}
+            </p>
+            {/* HP Bar */}
+            <div className={`${isTestPlay ? 'mt-0.5' : 'mt-1'} flex items-center gap-2`}>
+              <Heart className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'} text-red-400`} />
+              <div className={`flex-1 bg-slate-700/80 rounded-full overflow-hidden ${isTestPlay ? 'h-1.5 min-w-[50px]' : 'h-2.5 min-w-[80px]'}`}>
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (gameWorldHP / gameWorldMaxHP) * 100))}%`,
+                    background: gameWorldHP > 60 ? '#22c55e' : gameWorldHP > 30 ? '#eab308' : '#ef4444',
+                  }}
+                />
+              </div>
+              <span className={`text-slate-400 ${isTestPlay ? 'text-[8px] min-w-[24px]' : 'text-[10px] min-w-[36px]'}`}>{gameWorldHP}/{gameWorldMaxHP}</span>
+            </div>
+          </div>
+        </div>
+        <div className="flex gap-2 pointer-events-auto">
+          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); }} data-testid="wb-players-btn" className={`bg-slate-900/80 backdrop-blur-sm rounded-lg text-slate-300 hover:text-white transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+            <Users className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
+          </button>
+          {/* Round 8: red admin commands button (admins only) — pops out the
+              collapsible list of chat commands with tiny explanations. */}
+          {isAdminUser && (
+            <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); }}
+              title="Admin commands"
+              data-testid="wb-admin-commands-btn"
+              className={`bg-red-600/90 hover:bg-red-500 text-white backdrop-blur-sm rounded-lg transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+              <SquareTerminal className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
+            </button>
+          )}
+          <button onClick={() => setShowMenu(!showMenu)} data-testid="wb-menu-btn" className={`bg-slate-900/80 backdrop-blur-sm rounded-lg text-slate-300 hover:text-white transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+            <Menu className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Controls (only visible when controls toggle is enabled) */}
+      {controlsEnabled && <MobileControls />}
+
+      {/* ==================== CONTROLS TOGGLE BUTTON ==================== */}
+      {/* Keyboard icon = controls OFF (click to enable), Phone icon = controls ON (click to disable) */}
+      <button
+        onClick={() => setShowControls(!showControls)}
+        className={`absolute right-3 pointer-events-auto z-30 group ${isTestPlay ? 'top-10' : 'top-14'}`}
+        title={controlsEnabled ? "Disable mobile controls" : "Enable mobile controls"}
+      >
+        <div className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 ${
+          controlsEnabled
+            ? "bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/30"
+            : "bg-slate-800/80 backdrop-blur-sm border border-slate-700/50 hover:border-slate-600/50"
+        }`}>
+          <AnimatePresence mode="wait">
+            {controlsEnabled ? (
+              <motion.div
+                key="phone"
+                initial={{ rotateY: 90, opacity: 0, scale: 0.5 }}
+                animate={{ rotateY: 0, opacity: 1, scale: 1 }}
+                exit={{ rotateY: -90, opacity: 0, scale: 0.5 }}
+                transition={{ duration: 0.25 }}
+              >
+                <Smartphone className="w-5 h-5 text-white" />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="keyboard"
+                initial={{ rotateY: -90, opacity: 0, scale: 0.5 }}
+                animate={{ rotateY: 0, opacity: 1, scale: 1 }}
+                exit={{ rotateY: 90, opacity: 0, scale: 0.5 }}
+                transition={{ duration: 0.25 }}
+              >
+                <Keyboard className="w-5 h-5 text-slate-300 group-hover:text-white transition-colors" />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          {/* Pulse ring when enabled */}
+          {controlsEnabled && (
+            <motion.div
+              className="absolute inset-0 rounded-2xl border-2 border-indigo-400/50"
+              animate={{ scale: [1, 1.15, 1], opacity: [0.6, 0, 0.6] }}
+              transition={{ duration: 2, repeat: Infinity }}
+            />
+          )}
+        </div>
+      </button>
+
+      {/* ==================== ZOOM BAR (mobile controls only) ==================== */}
+      {/* 1.0.2: back to being a mobile-only feature (user request). Desktop
+          players zoom with the mouse wheel / trackpad scroll; the bottom
+          slider only appears together with the on-screen controls. */}
+      <AnimatePresence>
+        {controlsEnabled && (
+          <motion.div
+            initial={{ y: 120, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 120, opacity: 0 }}
+            transition={{ type: "spring", damping: 22, stiffness: 260 }}
+            className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 pointer-events-auto z-30"
+          >
+            {/* 1.0.1: the bottom bar is a ZOOM-ONLY slider (user request:
+                "a better slider and only a slider for zooming - no other
+                buttons"). The old WASD/Arrows toggle was dead UI (arrow keys
+                ALWAYS work alongside WASD in the play engine), and the green
+                jump button duplicated Space / the mobile JUMP button. */}
+            <div className="bg-slate-900/90 backdrop-blur-xl rounded-full border border-indigo-500/20 pl-4 pr-5 py-2.5 flex items-center gap-3 shadow-xl shadow-black/30">
+              {/* zoom-out glyph (label, not a button) */}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                <circle cx="11" cy="11" r="7" /><path d="M8 11h6" /><path d="M21 21l-4.35-4.35" />
+              </svg>
+
+              <div className="flex flex-col items-center gap-1 w-[190px]">
+                <input
+                  data-testid="wb-zoom-slider"
+                  type="range"
+                  min={4}
+                  max={30}
+                  step={0.5}
+                  value={cameraZoom}
+                  onChange={(e) => setCameraZoom(Number(e.target.value))}
+                  className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
+                  style={{
+                    background: `linear-gradient(to right, #6366f1 0%, #6366f1 ${((cameraZoom - 4) / 26) * 100}%, #334155 ${((cameraZoom - 4) / 26) * 100}%, #334155 100%)`,
+                  }}
+                />
+                <span className="text-[9px] font-semibold text-indigo-400 uppercase tracking-wider leading-none">
+                  Zoom {Math.round(cameraZoom)}
+                </span>
+              </div>
+
+              {/* zoom-in glyph (label, not a button) */}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                <circle cx="11" cy="11" r="7" /><path d="M8 11h6" /><path d="M11 8v6" /><path d="M21 21l-4.35-4.35" />
+              </svg>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* v13.7: the desktop controls hint ("WASD: Move • Space: Jump…") was
+          removed - the user found it noisy. The mobile controls panel and its
+          buttons remain available via the keyboard/phone toggle. */}
+
+      {/* ==================== CHAT ==================== */}
+      {/* Chat toggle button */}
+      <button onClick={() => setShowChat(!showChat)}
+        className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-3 bg-slate-900/80 backdrop-blur-sm rounded-lg px-3 py-2 text-slate-300 hover:text-white transition-colors z-30 pointer-events-auto">
+        <MessageCircle className="w-4 h-4" />
+      </button>
+
+      {/* Chat panel */}
+      <AnimatePresence>
+        {showChat && (
+          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
+            className="absolute bottom-[calc(3rem+env(safe-area-inset-bottom,0px))] right-3 w-80 max-w-[calc(100vw-1.5rem)] z-30 pointer-events-auto"
+          >
+            <div className="bg-black/50 backdrop-blur-md rounded-t-2xl border border-white/10 border-b-0">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
+                <span className="text-xs font-bold text-white/80 uppercase tracking-wider">Chat</span>
+                <div className="flex gap-1">
+                  <span className="text-[9px] bg-indigo-500/30 text-indigo-300 px-1.5 py-0.5 rounded font-medium">All</span>
+                </div>
+              </div>
+              <div className="max-h-56 overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-white/10">
+                {chatMessages.length === 0 && (
+                  <p className="text-xs text-white/30 text-center py-4">No messages yet. Say hello!</p>
+                )}
+                {chatMessages.map((m) => {
+                  const color = getUsernameColor(m.sender);
+                  // Round 7: system lines (admin-command feedback) render as
+                  // amber notes with a shield icon — clearly not a player.
+                  if (m.system) {
+                    return (
+                      <div key={m.id} className="flex items-start gap-1.5 py-0.5">
+                        <Shield className="w-3 h-3 text-amber-400 mt-0.5 shrink-0" />
+                        <span className="text-[11px] leading-snug text-amber-200/90 italic break-words">{m.content}</span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={m.id} className="group">
+                      <span className="text-xs font-bold" style={{ color }}>{m.sender}</span>
+                      <span className="text-xs text-white/60">: </span>
+                      <span className="text-xs text-white/90">{m.content}</span>
+                    </div>
+                  );
+                })}
+                {/* Round 8: the always-visible admin command hint moved to a
+                    dedicated red Commands button (top right) with a
+                    collapsible list + explanations. */}
+                <div ref={chatEndRef} />
+              </div>
+            </div>
+            {/* Chat input area */}
+            <div className="bg-black/70 backdrop-blur-md rounded-b-2xl border border-white/10 border-t-0 p-2">
+              <div className="flex gap-2 items-center">
+                <div className="flex-1 relative">
+                  <input
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Press Enter to chat..."
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendMessage(); } }}
+                    maxLength={200}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-white/30 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/30 transition-all"
+                  />
+                  <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[9px] ${chatInput.length > 180 ? 'text-amber-400' : 'text-white/20'}`}>{chatInput.length}/200</span>
+                </div>
+                <button
+                  onClick={sendMessage}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl px-3 py-1.5 transition-colors"
+                >
+                  <Send className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Menu overlay */}
+      <AnimatePresence>
+        {showMenu && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50"
+            onClick={() => setShowMenu(false)}>
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
+              onClick={(e) => e.stopPropagation()}>
+              <Card className="bg-slate-900 border-indigo-500/30 w-[300px]">
+                <CardHeader className="pb-2"><CardTitle className="text-lg text-white">Menu</CardTitle></CardHeader>
+                <CardContent className="space-y-2">
+                  <Button variant="outline" className="w-full border-slate-600 text-slate-300 justify-start" onClick={() => { setShowMenu(false); setShowPlayers(true); }}>
+                    <Users className="w-4 h-4 mr-2" /> Players
+                  </Button>
+                  <Button variant="outline" className="w-full border-slate-600 text-slate-300 justify-start" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
+                    <Settings className="w-4 h-4 mr-2" /> Settings
+                  </Button>
+                  <Separator className="bg-slate-700" />
+                  <Button className="w-full bg-red-600 hover:bg-red-500 text-white" onClick={onExit}>
+                    <ArrowLeft className="w-4 h-4 mr-2" /> Leave Game
+                  </Button>
+                </CardContent>
+              </Card>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Players panel */}
+      <AnimatePresence>
+        {showPlayers && (
+          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
+            className={`absolute right-3 w-56 bg-slate-900/90 backdrop-blur-xl rounded-xl border border-indigo-500/20 p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`}>
+            <h4 className="text-sm font-bold text-white mb-2 flex items-center gap-2"><Users className="w-4 h-4 text-indigo-400" /> Players ({onlinePlayers.length})</h4>
+            <div className="space-y-1">
+              {onlinePlayers.map((p) => {
+                const isMe = p === user.username;
+                const isFriend = user.friends?.includes(p);
+                return (
+                  <div key={p} className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-800/50">
+                    <AvatarIcon avatar={isMe ? user.avatar : (remotePlayers.find(rp => rp.username === p)?.avatar || DEFAULT_AVATAR)} size={20} />
+                    <span className="text-xs text-slate-200 flex-1 cursor-pointer hover:text-indigo-300 transition-colors" onClick={() => setViewingPlayerProfile(p)}>{moderateText(p)}{isMe && " (You)"}</span>
+                    {!isMe && (
+                      <button onClick={() => setViewingPlayerProfile(p)} className="text-slate-400 hover:text-indigo-300" title="View profile">
+                        <Eye className="w-3 h-3" />
+                      </button>
+                    )}
+                    {!isMe && !isFriend && (
+                      <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-indigo-400 hover:text-indigo-300 disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
+                        <UserPlus className="w-3 h-3" />
+                      </button>
+                    )}
+                    {/* Round 8: quick warn / quick ban for admins — opens the
+                        tiny reason box below the list, no command typing. */}
+                    {!isMe && isAdminUser && (
+                      <>
+                        <button onClick={() => { setModerating({ username: p, action: "warn" }); setModReason(""); }} className="text-amber-400 hover:text-amber-300" title="Quick warn" data-testid={`wb-quick-warn-${p}`}>
+                          <TriangleAlert className="w-3 h-3" />
+                        </button>
+                        <button onClick={() => { setModerating({ username: p, action: "ban" }); setModReason(""); }} className="text-red-400 hover:text-red-300" title="Quick ban" data-testid={`wb-quick-ban-${p}`}>
+                          <Ban className="w-3 h-3" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {/* Round 8: the quick-moderate reason box (admin only) */}
+            {moderating && isAdminUser && (
+              <div className="mt-2 p-2 rounded-lg border border-white/10 bg-slate-800/70 space-y-1.5" data-testid="wb-quick-moderate-box">
+                <p className="text-[10px] font-semibold text-white/80 flex items-center gap-1 break-words">
+                  {moderating.action === "ban"
+                    ? <><Ban className="w-3 h-3 text-red-400 shrink-0" /> Ban {moderateText(moderating.username)}</>
+                    : <><TriangleAlert className="w-3 h-3 text-amber-400 shrink-0" /> Warn {moderateText(moderating.username)}</>}
+                </p>
+                <input
+                  autoFocus
+                  value={modReason}
+                  onChange={(e) => setModReason(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); confirmModerate(); }
+                    if (e.key === "Escape") { e.preventDefault(); setModerating(null); }
+                  }}
+                  placeholder="Reason..."
+                  maxLength={200}
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white placeholder-white/30 focus:outline-none focus:border-red-500/50"
+                />
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={confirmModerate}
+                    disabled={!modReason.trim() || commandBusyRef.current}
+                    className={`flex-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${moderating.action === "ban" ? "bg-red-600 hover:bg-red-500" : "bg-amber-600 hover:bg-amber-500"}`}
+                  >
+                    {moderating.action === "ban" ? "Ban" : "Warn"}
+                  </button>
+                  <button onClick={() => setModerating(null)} className="flex-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-slate-300 bg-slate-700 hover:bg-slate-600 transition-colors">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            <Button variant="ghost" size="sm" className="w-full text-slate-400 mt-2 text-xs" onClick={() => { setShowPlayers(false); setModerating(null); }}>Close</Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Round 8: admin commands panel — red button, tiny collapsible list
+          with a small explanation per command. Clicking a command drops it
+          into the chat input, ready to type arguments + Enter. */}
+      <AnimatePresence>
+        {showCommands && isAdminUser && (
+          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
+            className={`absolute right-3 w-60 bg-slate-900/90 backdrop-blur-xl rounded-xl border border-red-500/30 p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`}
+            data-testid="wb-admin-commands-panel">
+            <h4 className="text-sm font-bold text-white mb-2 flex items-center gap-2"><SquareTerminal className="w-4 h-4 text-red-400" /> Commands</h4>
+            <div className="space-y-1">
+              {([
+                { cmd: "/warn <username> <reason>", fill: "/warn ", desc: "Send warnings to people" },
+                { cmd: "/ban <username> <reason>", fill: "/ban ", desc: "Ban a player" },
+                { cmd: "/show char-hitbox", fill: "/show char-hitbox", desc: "Show hitboxes for characters" },
+              ] as const).map((c) => (
+                <button
+                  key={c.cmd}
+                  onClick={() => {
+                    setChatInput(c.fill);
+                    setShowChat(true);
+                    setShowCommands(false);
+                    // Focus the chat input so the user can type the
+                    // arguments and press Enter right away.
+                    setTimeout(() => {
+                      document.querySelector<HTMLInputElement>('input[placeholder*="Press Enter to chat"]')?.focus();
+                    }, 50);
+                  }}
+                  className="w-full text-left p-1.5 rounded-lg bg-slate-800/50 hover:bg-red-600/20 transition-colors"
+                >
+                  <span className="text-[11px] font-mono text-red-300">{c.cmd}</span>
+                  <span className="block text-[10px] text-slate-400">{c.desc}</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[9px] text-slate-500 mt-2">Click a command to type it in chat. Only admins can run them.</p>
+            <Button variant="ghost" size="sm" className="w-full text-slate-400 mt-1 text-xs" onClick={() => setShowCommands(false)}>Close</Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* In-Game Settings Panel */}
+      <AnimatePresence>
+        {showInGameSettings && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50"
+            onClick={() => setShowInGameSettings(false)}>
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} onClick={(e) => e.stopPropagation()}>
+              <Card className="bg-slate-900 border-indigo-500/30 w-[300px]">
+                <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Settings className="w-5 h-5 text-indigo-400" /> Game Settings</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <div>
+                    <div className="flex items-center justify-between mb-1"><span className="text-sm text-slate-300">Volume</span><span className="text-xs text-slate-400">{gameVolume}%</span></div>
+                    <input type="range" min={0} max={100} value={gameVolume} onChange={(e) => setGameVolume(Number(e.target.value))} className="w-full accent-indigo-500" />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-sm text-slate-300">Mobile Controls</span>
+                      <span className="text-[10px] text-slate-500">applies instantly</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => { setMobileControls("joystick"); saveVisualSettings({ mobile_controls: "joystick" }); }}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${mobileControls === "joystick" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}
+                      >
+                        Joystick
+                      </button>
+                      <button
+                        onClick={() => { setMobileControls("dpad"); saveVisualSettings({ mobile_controls: "dpad" }); }}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${mobileControls === "dpad" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}
+                      >
+                        D-Pad
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-1">Style for the on-screen controls (turn them on with the phone icon). Also in main Settings.</p>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-slate-300">Animations</span>
+                      <button
+                        onClick={() => setAnimationsEnabled(!animationsEnabled)}
+                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${animationsEnabled ? "bg-gradient-to-r from-indigo-500 to-violet-500" : "bg-slate-700"}`}
+                      >
+                        <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${animationsEnabled ? "left-6" : "left-0.5"}`} />
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-1">Camera shake, squash &amp; stretch, FOV kick, head bob</p>
+                  </div>
+                  <Button variant="outline" className="w-full border-slate-600 text-slate-300" onClick={() => setShowInGameSettings(false)}>Close</Button>
+                </CardContent>
+              </Card>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* In-Game View Profile Modal */}
+      <AnimatePresence>
+        {viewingPlayerProfile && (
+          <ViewProfileModal
+            targetUsername={viewingPlayerProfile}
+            currentUser={user}
+            onClose={() => setViewingPlayerProfile(null)}
+            onSendRequest={handleSendFriendRequest}
+            onCancelRequest={handleInGameCancelRequest}
+            onAcceptRequest={handleInGameAcceptRequest}
+            onRemoveFriend={handleInGameRemoveFriend}
+            onBlockUser={handleInGameBlockUser}
+            sentRequests={new Set()}
+            pendingActions={pendingSocial}
+          />
+        )}
+      </AnimatePresence>
+      </div>{/* end relative flex-1 min-h-0 wrapper */}
+    </div>
+  );
+}

@@ -1,0 +1,101 @@
+# Build Desktop Apps: Windows installer (exe) + Android debug apk
+# Runs on demand (Actions tab > Run workflow) and on version tags (v*).
+# Artifacts land on the workflow run page; tag pushes also get a DRAFT
+# GitHub Release with the exe attached.
+#
+# Zero secrets needed. GITHUB_TOKEN is provided automatically.
+
+name: Build Desktop Apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # --bundles nsis: the setup.exe installer. Drop it to also build
+      # the .msi (slower, needs WiX).
+      - name: Build the Windows installer
+        run: npm run desktop:build -- --bundles nsis
+
+      - name: Upload installer as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeildBuild-windows-exe
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+      - name: Attach installer to a draft GitHub Release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: src-tauri/target/release/bundle/nsis/*.exe
+
+  # Experimental first run: debug-signed apk (installs on any phone that
+  # allows "install unknown apps"). See BUILD-AND-SHARE.md for proper
+  # release signing with your own keystore.
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install NDK
+        run: sdkmanager --install "ndk;27.0.12077973" >/dev/null
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Init the Android project (first run generates gen/android)
+        run: npx tauri android init
+
+      - name: Build debug apk
+        run: npx tauri android build --apk --debug
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+
+      - name: Upload apk as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeildBuild-android-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

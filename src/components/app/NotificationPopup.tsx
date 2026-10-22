@@ -1,0 +1,181 @@
+"use client";
+
+// ═══════════════════════════════════════════════════════════
+// WeildBuild - Tiny notification pop-up (messages & friends)
+// ═══════════════════════════════════════════════════════════
+// A SMALL pop-up (deliberately not a full-screen one and not a
+// toast) that appears for a few seconds whenever a notification
+// arrives - new DMs, friend requests, friend acceptances - no
+// matter where you are, INCLUDING inside a running game. It:
+//
+//   • stacks up to 3 cards in the top-right corner
+//   • auto-dismisses after 5 seconds (each card on its own timer)
+//   • closes instantly on click (and jumps to the relevant view)
+//   • fires the matching SYSTEM notification (OS-level toast) at
+//     the same time, so minimized/unfocused windows still notify
+//   • offers a one-tap "Turn on desktop notifications" the first
+//     time a message arrives while the browser permission is still
+//     undecided (the desktop exe already has it built in)
+//
+// Lives in the root layout so it works on every screen. The z-index
+// sits BELOW the moderation/connection pop-ups (z-[110]) on purpose:
+// a warning/ban always wins the screen.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Bell, BellRing, MessageCircle, UserPlus, Heart, Info, X } from "lucide-react";
+import {
+  WB_NOTIFY_EVENT,
+  type AppNotification,
+  maybeShowWebNotification,
+  webNotificationsSupported,
+  requestWebNotificationPermission,
+} from "@/lib/notifications";
+import { playCue } from "@/lib/sounds";
+
+/** Window event asking the app to switch views (fired when a card is clicked). */
+export const NAVIGATE_EVENT = "wb:navigate";
+
+const VISIBLE_MS = 5000;
+const MAX_STACK = 3;
+
+const KIND_ICON = {
+  dm: MessageCircle,
+  friend_request: UserPlus,
+  friend_accepted: Heart,
+  info: Info,
+} as const;
+
+const KIND_COLOR = {
+  dm: "bg-indigo-500/15 text-indigo-300",
+  friend_request: "bg-violet-500/15 text-violet-300",
+  friend_accepted: "bg-pink-500/15 text-pink-300",
+  info: "bg-slate-500/15 text-slate-300",
+} as const;
+
+interface Card extends AppNotification {
+  key: number;
+}
+
+let nextKey = 1;
+
+export function NotificationPopup() {
+  const [cards, setCards] = useState<Card[]>([]);
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
+  const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    if (webNotificationsSupported()) setPermission(Notification.permission);
+  }, []);
+
+  const dismiss = useCallback((key: number) => {
+    const t = timers.current.get(key);
+    if (t) { clearTimeout(t); timers.current.delete(key); }
+    setCards((cs) => cs.filter((c) => c.key !== key));
+  }, []);
+
+  // Cleanup all timers on unmount
+  useEffect(() => {
+    const map = timers.current;
+    return () => { map.forEach((t) => clearTimeout(t)); map.clear(); };
+  }, []);
+
+  useEffect(() => {
+    const onNotify = (e: Event) => {
+      const n = (e as CustomEvent<AppNotification>).detail;
+      if (!n) return;
+
+      // 1. The tiny pop-up card (stack capped, oldest dropped)
+      const card: Card = { ...n, key: nextKey++ };
+      setCards((cs) => [...cs.slice(-(MAX_STACK - 1)), card]);
+      const timer = setTimeout(() => dismiss(card.key), VISIBLE_MS);
+      timers.current.set(card.key, timer);
+
+      // 2. The OS-level notification (if the user allowed it)
+      maybeShowWebNotification(n.title, n.body || "", `wb-${n.kind}-${n.from || ""}`);
+      if (webNotificationsSupported()) setPermission(Notification.permission);
+
+      // 3. A soft chime - the game already has a synthesized cue system
+      try { playCue("chime", 0.2); } catch {}
+    };
+    window.addEventListener(WB_NOTIFY_EVENT, onNotify);
+    return () => window.removeEventListener(WB_NOTIFY_EVENT, onNotify);
+  }, [dismiss]);
+
+  const enableDesktopNotifications = useCallback(async () => {
+    const result = await requestWebNotificationPermission();
+    setPermission(result);
+  }, []);
+
+  const onCardClick = useCallback((card: Card) => {
+    if (card.view) {
+      window.dispatchEvent(new CustomEvent<string>(NAVIGATE_EVENT, { detail: card.view }));
+    }
+    dismiss(card.key);
+  }, [dismiss]);
+
+  const showPermissionNudge =
+    permission === "default" && webNotificationsSupported();
+
+  return (
+    <div className="fixed top-3 right-3 z-[100] flex flex-col gap-2 items-end pointer-events-none select-none wb-notify-stack">
+      <AnimatePresence>
+        {cards.map((card) => {
+          const Icon = KIND_ICON[card.kind] ?? Bell;
+          const color = KIND_COLOR[card.kind] ?? "bg-slate-500/15 text-slate-300";
+          return (
+            <motion.div
+              key={card.key}
+              initial={{ opacity: 0, x: 40, scale: 0.95 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 40, scale: 0.95 }}
+              transition={{ type: "spring", stiffness: 400, damping: 30 }}
+              className="pointer-events-auto cursor-pointer w-[280px] rounded-xl border border-slate-700/80 bg-slate-900/95 backdrop-blur-md shadow-xl shadow-black/40 p-3 wb-notify-card"
+              onClick={() => onCardClick(card)}
+              role="alert"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${color}`}>
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold text-white leading-tight truncate">{card.title}</p>
+                  {card.body && <p className="text-xs text-slate-400 mt-0.5 line-clamp-2 leading-snug">{card.body}</p>}
+                </div>
+                <button
+                  className="text-slate-500 hover:text-slate-300 shrink-0 -mt-0.5 -mr-0.5 p-0.5"
+                  onClick={(e) => { e.stopPropagation(); dismiss(card.key); }}
+                  aria-label="Dismiss"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
+
+      {/* One-tap permission nudge: shows with the FIRST notification while
+          the browser permission is still undecided. The desktop exe and any
+          already-granted browser never see this. */}
+      <AnimatePresence>
+        {showPermissionNudge && cards.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="pointer-events-auto w-[280px] rounded-xl border border-indigo-500/40 bg-indigo-950/90 backdrop-blur-md shadow-lg p-2.5 flex items-center gap-2"
+          >
+            <BellRing className="w-4 h-4 text-indigo-300 shrink-0" />
+            <button
+              className="text-[11px] font-medium text-indigo-200 hover:text-white underline underline-offset-2 text-left"
+              onClick={enableDesktopNotifications}
+            >
+              Turn on desktop notifications
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

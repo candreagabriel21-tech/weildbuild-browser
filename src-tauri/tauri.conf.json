@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "WeildBuild",
+  "version": "1.0.0",
+  "identifier": "com.weildbuild.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "npm run build:desktop",
+    "frontendDist": "../out"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "WeildBuild Team",
+    "category": "Game",
+    "shortDescription": "Build Anything, Be Anything.",
+    "longDescription": "WeildBuild is a 3D game creation platform. Build worlds in the studio, publish them to the cloud, and play them with friends.",
+    "copyright": "Copyright © 2026 WeildBuild Team",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {}
+}
