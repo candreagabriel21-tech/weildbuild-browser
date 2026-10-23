@@ -79,7 +79,7 @@ through it. What it means and what you can do:
 The game folder deploys to Vercel AS-IS (it is a Next.js app; the
 official Render server URLs are baked-in defaults, and `vercel.json`
 is included). See **VERCEL-DEPLOY.md** for the three one-command deploy
-routes. Requires server v1.4.8+ (Vercel origins allowed). Share-link
+routes. Requires server v1.8.0+ (Vercel origins allowed). Share-link
 pages (`/USER-xxxx`) render server-side on Vercel.
 
 ## Icon regeneration (after changing the logo)

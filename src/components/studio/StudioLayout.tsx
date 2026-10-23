@@ -13,13 +13,16 @@ import { findStudioSpawn } from '@/lib/studio-project';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { Activity } from 'lucide-react';
 import { APP_VERSION_DISPLAY } from '@/lib/server-config';
+import { fpsTier } from '@/lib/fps-status';
 
 // ─── Performance HUD (v13.4) ───
 // Replaces the old "WeildCreate" logo + text in the top bar with something
-// actually useful while building: a live FPS counter (green = smooth,
-// yellow = playable, red = struggling). Doubles as a quick answer to
-// "why is it slow" - if FPS drops when you look at a dense area, it's
-// rendering; if it drops while physics runs, it's simulation.
+// actually useful while building: a live FPS counter. Round 10: the counter
+// reads "(fps) FPS - (status)" (e.g. "72 FPS - Perfect") and hovering it
+// shows just the status word — the old color-legend hover description is
+// gone. Still doubles as a quick answer to "why is it slow" - if FPS drops
+// when you look at a dense area, it's rendering; if it drops while physics
+// runs, it's simulation.
 function PerformanceHud() {
   const [fps, setFps] = useState(0);
   const framesRef = useRef(0);
@@ -42,18 +45,20 @@ function PerformanceHud() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const color = fps >= 50 ? 'text-emerald-400' : fps >= 30 ? 'text-amber-400' : 'text-red-400';
-  const dot = fps >= 50 ? 'bg-emerald-400' : fps >= 30 ? 'bg-amber-400' : 'bg-red-400';
+  const tier = fpsTier(fps);
 
   return (
     <div
       className="flex items-center gap-2 px-2.5 py-1 rounded-full border"
       style={{ background: 'var(--wb-bg-sidebar)', borderColor: 'var(--wb-border-subtle)' }}
-      title={`FPS: ${fps} — green 50+, yellow 30+, red below 30`}
+      title={tier.label}
+      data-testid="wb-fps-counter"
     >
-      <span className={`w-2 h-2 rounded-full ${dot} ${fps < 30 ? 'animate-pulse' : ''}`} />
+      <span className={`w-2 h-2 rounded-full ${tier.dot} ${fps < 30 ? 'animate-pulse' : ''}`} />
       <Activity className="w-3.5 h-3.5 text-white/40" />
-      <span className={`text-xs font-semibold tabular-nums ${color}`}>{fps} FPS</span>
+      <span className={`text-xs font-semibold tabular-nums ${tier.color}`}>
+        {fps} FPS - {tier.label}
+      </span>
     </div>
   );
 }

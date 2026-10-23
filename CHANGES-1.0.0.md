@@ -2,11 +2,62 @@
 
 Version 1.0.0. The exe and apk are now BUILT from this code (see Round 5).
 
+## Round 10 (r8 zip - the FPS counter status labels)
+
+Per your request no new exe/apk was built - this round ships as the
+runnable dev folder (`WeildBuild-dev-1.0.0-r8.zip`). The server is
+UNCHANGED (v1.8.0) - everything here is client-side.
+
+### 31. The studio FPS counter now tells you HOW it's doing
+The little counter in the editor's top bar used to read just "62 FPS"
+and hovering it explained the color legend ("green 50+, yellow 30+,
+red below 30"). Now the counter itself carries the verdict and the
+hover is down to one word:
+
+- The counter reads **"(fps) FPS - (status)"** - e.g. `72 FPS - Perfect`.
+- Hovering shows **just the status word** (the old color-legend
+  description is gone).
+
+Your scale, exactly (one note: your list said "40-59" twice - since
+50-59 is Good, Acceptable covers 40-49):
+
+| FPS | Status |
+|-----|--------|
+| 70+ | Perfect |
+| 60-69 | Awesome |
+| 50-59 | Good |
+| 40-49 | Acceptable |
+| 30-39 | Low |
+| 20-29 | Bad |
+| 10-19 | Choppy |
+| 1-9 | Nearly frozen |
+| 0 | Frozen |
+
+The dot next to the number still colors by health (green for Perfect/
+Awesome/Good, lime for Acceptable, yellow for Low, orange for Bad, red
+for Choppy and below - and it pulses when things get rough, below 30).
+The status logic lives in `src/lib/fps-status.ts` (one tiny table +
+lookup) so it's easy to tweak words or thresholds later. Verified with
+24 tier-boundary tests (every edge: 0/1, 9/10, 19/20 ... 69/70) plus a
+live studio run and a visual check.
+
+## Round 9 (server renumbered v1.8.0)
+
+You asked for the server version to be **1.8.0** instead of 1.4.8 - done.
+It is the SAME server code (Vercel web-app origins and everything since
+v1.4.6), just renumbered for the final release: `/health` on Main,
+Realtime and Game Host now reports `"version": "1.8.0"`, the zip is
+`weildbuild-server-v1.8.0.zip`, and SERVER-UPGRADE.md is updated. No
+migration, no seed, no env vars - deploy over v1.4.7 exactly like a
+normal Render update. The client is untouched (still 1.0.0; this r7 zip
+was re-cut with the doc references updated - no code changes).
+
 ## Round 8 (r7 zip - the pill hitbox + quick-moderation UI)
 
 Per your request no new exe/apk was built - this round ships as the
 runnable dev folder (`WeildBuild-dev-1.0.0-r7.zip`). The server is
-UNCHANGED (still v1.4.8) - everything here is client-side.
+UNCHANGED (the code staged as v1.4.8, renumbered **v1.8.0** in Round 9)
+- everything here is client-side.
 
 ### 27. The character's hitbox is now a PILL (your diagnosis was right!)
 You called it: the collider was TWO pieces - a sphere at the feet (which
@@ -69,7 +120,8 @@ site, then reload."
 
 Per your request no new exe/apk was built - this round ships as the
 runnable dev folder (`WeildBuild-dev-1.0.0-r6.zip`). The server is
-UNCHANGED (still v1.4.8 from Round 6) - everything here is client-side.
+UNCHANGED (same server as Round 6 - the code now released as v1.8.0) -
+everything here is client-side.
 
 ### 23. Admin commands in chat
 Three commands, usable in ANY game's chat (including Test Play). They
@@ -116,7 +168,8 @@ modern games that already carry their parts.
 
 ### 26. No server changes needed
 Everything above is client-side and works against the server you
-already have (v1.4.8). The ban/warn commands reuse the existing
+already have (v1.4.8, now released as v1.8.0). The ban/warn commands
+reuse the existing
 `/admin/moderate` endpoint and its instant realtime delivery - same
 rails as the Admin tab, just faster to reach.
 
@@ -124,7 +177,8 @@ rails as the Admin tab, just faster to reach.
 
 Per your request no new exe/apk was built - this round ships as the
 runnable dev folder (`WeildBuild-dev-1.0.0-r5.zip`) plus the server
-update (`weildbuild-server-v1.4.8.zip`). The icon fixes below are in the
+update (now `weildbuild-server-v1.8.0.zip` - renumbered from v1.4.8 in
+Round 9, same code). The icon fixes below are in the
 source and land in the NEXT installer build.
 
 ### 18. The website/webapp version (Vercel)
@@ -133,7 +187,7 @@ play WeildBuild in their browser with nothing to install. It's the exact
 same code as the exe/apk (accounts, studio, multiplayer, chat, shop, all
 of it), talking to the same Render servers. Full instructions in
 **VERCEL-DEPLOY.md** (CLI, GitHub or drag-and-drop - no env vars needed;
-`vercel.json` is included). Requires server v1.4.8 (below), which
+`vercel.json` is included). Requires server v1.8.0 (below), which
 allows `https://*.vercel.app` origins. Locally the web version is just
 `npm run dev`; share-link pages (`/USER-xxxx`) work on Vercel too.
 

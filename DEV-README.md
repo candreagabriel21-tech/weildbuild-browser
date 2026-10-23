@@ -1,15 +1,19 @@
-# WeildBuild 1.0.0 (r7) - Dev Folder
+# WeildBuild 1.0.0 (r8) - Dev Folder
 
 The full WeildBuild game source, version **1.0.0**, with all the latest
-fixes through Round 8 (see CHANGES-1.0.0.md, sections 27-30): the
-character hitbox is now a PILL/capsule (the edge-catch bug you
-diagnosed - fixed and verified with a 1,089-trajectory physics sweep),
-quick warn/ban buttons with a reason box in the players list, the red
-admin Commands button with a collapsible command list, and the
-notification wording tweaks - on top of everything from Round 7 (admin
-chat commands `/ban`, `/warn`, `/show char-hitbox`, 0.5s jump cooldown)
-and Round 6 (Vercel web version, message notifications, instant
-bans/warnings/sign-outs, icon fixes). The server is UNCHANGED (v1.4.8).
+fixes through Round 10 (see CHANGES-1.0.0.md): the studio FPS counter
+now reads "(fps) FPS - (status)" (e.g. `72 FPS - Perfect`) with a
+nine-step scale down to Frozen, and the hover is just the status word
+(Round 10); the character hitbox is a PILL/capsule (the edge-catch bug
+you diagnosed - fixed and verified with a 1,089-trajectory physics
+sweep), quick warn/ban buttons with a reason box in the players list,
+the red admin Commands button with a collapsible command list, and the
+notification wording tweaks (Round 8) - on top of admin chat commands
+`/ban`, `/warn`, `/show char-hitbox`, 0.5s jump cooldown (Round 7) and
+the Vercel web version, message notifications, instant
+bans/warnings/sign-outs, icon fixes (Round 6). The server zip that
+goes with this folder is **v1.8.0** (the renumbered final release of
+what was staged as v1.4.8 - same code).
 No exe/apk was rebuilt - this folder is for running the game locally so
 you can verify everything before telling me to ship an update.
 
@@ -47,7 +51,14 @@ Open http://localhost:3000. Same app, browser tab instead of a window.
 
 ## Things to know while testing
 
-- **Pill hitbox (new in r7)**: the character's collider is a capsule
+- **FPS counter with status labels (new in r8)**: the studio's top-bar
+  counter reads "(fps) FPS - (status)" - e.g. `72 FPS - Perfect` -
+  using the scale 70+ Perfect / 60-69 Awesome / 50-59 Good / 40-49
+  Acceptable / 30-39 Low / 20-29 Bad / 10-19 Choppy / 1-9 Nearly
+  frozen / 0 Frozen. Hovering shows just the status word (the old
+  color-legend tooltip is gone). The thresholds live in
+  `src/lib/fps-status.ts` if you ever want to tweak the words.
+- **Pill hitbox (r7)**: the character's collider is a capsule
   from feet to head (the edge-catch bug is fixed). Try jumping onto
   block edges, ledge corners at torso height, and sliding along edges -
   the character should roll off cleanly instead of getting pinned with
@@ -67,10 +78,10 @@ Open http://localhost:3000. Same app, browser tab instead of a window.
 - **"Update available" banner**: the server reports the latest released
   version; a dev build at 1.0.0 may show the dismissible banner. That is
   expected and harmless in dev.
-- **Server v1.4.8 zip goes with this folder** (Vercel web-app origins
+- **Server v1.8.0 zip goes with this folder** (Vercel web-app origins
   allowed; also carries everything since v1.4.6: honest /health
   versions, shop item description updates via `npm run seed`, game
-  thumbnail validation). No migration, no seed needed for v1.4.8 - just
+  thumbnail validation). No migration, no seed needed for v1.8.0 - just
   deploy Main + Realtime. The client handles both old and new servers
   gracefully.
 - **If friend buttons ever look dead**: that was the ghost-login bug -
@@ -96,7 +107,7 @@ Open http://localhost:3000. Same app, browser tab instead of a window.
   when allowed. Enable the system ones from Settings -> Notifications
   (in the desktop exe they're on by default).
 - **Web version**: this same folder deploys to Vercel - see
-  VERCEL-DEPLOY.md (needs server v1.4.8).
+  VERCEL-DEPLOY.md (needs server v1.8.0).
 - The client talks to the **official servers** by default. For a fully
   local stack, set `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_REALTIME_URL`
   before building (see src/lib/server-config.ts).

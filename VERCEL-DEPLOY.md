@@ -15,7 +15,7 @@ Those URLs are the **built-in defaults** (see `src/lib/server-config.ts`),
 so you do NOT need to set any environment variables for the web version.
 No database, no secrets — the site is a pure client.
 
-**Important:** the server side must be **v1.4.8 or newer** — that is the
+**Important:** the server side must be **v1.8.0 or newer** — that is the
 version that allows `https://*.vercel.app` origins (CORS + origin
 validation). With an older server the site will load but every login will
 be rejected. (See `SERVER-UPGRADE.md` in the server zip.)
