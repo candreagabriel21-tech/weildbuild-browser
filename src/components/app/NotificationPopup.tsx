@@ -5,14 +5,18 @@
 // ═══════════════════════════════════════════════════════════
 // A SMALL pop-up (deliberately not a full-screen one and not a
 // toast) that appears for a few seconds whenever a notification
-// arrives - new DMs, friend requests, friend acceptances - no
-// matter where you are, INCLUDING inside a running game. It:
+// arrives - new DMs, friend requests, friend acceptances,
+// WeildBuild Update letters - no matter where you are, INCLUDING
+// inside a running game. It:
 //
 //   • stacks up to 3 cards in the top-right corner
 //   • auto-dismisses after 5 seconds (each card on its own timer)
-//   • closes instantly on click (and jumps to the relevant view)
+//   • closes instantly on click (and REALLY takes you there now:
+//     DM cards open that exact conversation - even leaving a
+//     running game - and announcement cards open the letter)
 //   • fires the matching SYSTEM notification (OS-level toast) at
-//     the same time, so minimized/unfocused windows still notify
+//     the same time, so minimized/unfocused windows still notify;
+//     clicking the OS notification goes there too
 //   • offers a one-tap "Turn on desktop notifications" the first
 //     time a message arrives while the browser permission is still
 //     undecided (the desktop exe already has it built in)
@@ -23,18 +27,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bell, BellRing, MessageCircle, UserPlus, Heart, Info, X } from "lucide-react";
+import { Bell, BellRing, MessageCircle, UserPlus, Heart, Info, X, Mail } from "lucide-react";
 import {
   WB_NOTIFY_EVENT,
   type AppNotification,
   maybeShowWebNotification,
+  requestNavigation,
   webNotificationsSupported,
   requestWebNotificationPermission,
 } from "@/lib/notifications";
 import { playCue } from "@/lib/sounds";
-
-/** Window event asking the app to switch views (fired when a card is clicked). */
-export const NAVIGATE_EVENT = "wb:navigate";
 
 const VISIBLE_MS = 5000;
 const MAX_STACK = 3;
@@ -44,6 +46,7 @@ const KIND_ICON = {
   friend_request: UserPlus,
   friend_accepted: Heart,
   info: Info,
+  announcement: Mail,
 } as const;
 
 const KIND_COLOR = {
@@ -51,6 +54,7 @@ const KIND_COLOR = {
   friend_request: "bg-violet-500/15 text-violet-300",
   friend_accepted: "bg-pink-500/15 text-pink-300",
   info: "bg-slate-500/15 text-slate-300",
+  announcement: "bg-amber-500/15 text-amber-300",
 } as const;
 
 interface Card extends AppNotification {
@@ -91,8 +95,18 @@ export function NotificationPopup() {
       const timer = setTimeout(() => dismiss(card.key), VISIBLE_MS);
       timers.current.set(card.key, timer);
 
-      // 2. The OS-level notification (if the user allowed it)
-      maybeShowWebNotification(n.title, n.body || "", `wb-${n.kind}-${n.from || ""}`);
+      // 2. The OS-level notification (if the user allowed it). Clicking it
+      //    goes to the same place as clicking the card.
+      maybeShowWebNotification(
+        n.title,
+        n.body || "",
+        `wb-${n.kind}-${n.from || ""}`,
+        n.letter
+          ? { view: "notifications", letter: n.letter }
+          : n.view
+            ? { view: n.view, chatWith: n.chatWith }
+            : undefined,
+      );
       if (webNotificationsSupported()) setPermission(Notification.permission);
 
       // 3. A soft chime - the game already has a synthesized cue system
@@ -108,8 +122,12 @@ export function NotificationPopup() {
   }, []);
 
   const onCardClick = useCallback((card: Card) => {
-    if (card.view) {
-      window.dispatchEvent(new CustomEvent<string>(NAVIGATE_EVENT, { detail: card.view }));
+    // Announcement cards open the full letter; everything else navigates
+    // to where it points (the app shell handles leaving a running game).
+    if (card.letter) {
+      requestNavigation({ view: "notifications", letter: card.letter });
+    } else if (card.view) {
+      requestNavigation({ view: card.view, chatWith: card.chatWith });
     }
     dismiss(card.key);
   }, [dismiss]);
@@ -130,7 +148,11 @@ export function NotificationPopup() {
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 40, scale: 0.95 }}
               transition={{ type: "spring", stiffness: 400, damping: 30 }}
-              className="pointer-events-auto cursor-pointer w-[280px] rounded-xl border border-slate-700/80 bg-slate-900/95 backdrop-blur-md shadow-xl shadow-black/40 p-3 wb-notify-card"
+              className={`pointer-events-auto cursor-pointer w-[280px] rounded-xl border backdrop-blur-md shadow-xl shadow-black/40 p-3 wb-notify-card ${
+                card.kind === "announcement"
+                  ? "border-amber-500/50 bg-amber-950/90"
+                  : "border-slate-700/80 bg-slate-900/95"
+              }`}
               onClick={() => onCardClick(card)}
               role="alert"
             >
@@ -141,6 +163,7 @@ export function NotificationPopup() {
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold text-white leading-tight truncate">{card.title}</p>
                   {card.body && <p className="text-xs text-slate-400 mt-0.5 line-clamp-2 leading-snug">{card.body}</p>}
+                  {card.letter && <p className="text-[10px] text-amber-300/80 mt-1">Click to read the letter</p>}
                 </div>
                 <button
                   className="text-slate-500 hover:text-slate-300 shrink-0 -mt-0.5 -mr-0.5 p-0.5"

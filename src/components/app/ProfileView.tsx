@@ -25,6 +25,14 @@ export function ProfileView({ user, onNavigate, onUpdate }: { user: UserData; on
   const handleSaveDesc = async () => {
     if (savingDesc) return;
     if (!isTextClean(descText)) { toast({ title: "Inappropriate content", variant: "destructive" }); return; }
+    // v1.0: nothing typed / nothing changed? Then do NOT hit the server at
+    // all - just close the editor. (Before, pressing Save with an unchanged
+    // description still fired a full profile update request.)
+    if (descText === (user.description || "")) {
+      setEditingDesc(false);
+      toast({ title: "No changes to save" });
+      return;
+    }
     setSavingDesc(true);
     try {
       await onUpdate({ description: moderateText(descText) });

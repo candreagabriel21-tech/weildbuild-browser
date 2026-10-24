@@ -29,14 +29,67 @@
 //
 // The very first tick only LEARNS the existing notifications
 // (no pop-ups for things that were already there).
+//
+// v1.0 (this build):
+//   • the user's notification SETTINGS now actually gate the
+//     pop-ups: Friend Requests (notify_friends), WeildBuild
+//     Updates (notify_games) and the master Toast Messages
+//     switch (notify_toasts). Moderation warnings/bans always
+//     show (safety); everything muted still lands in the inbox.
+//   • "announcement" notifications (the top admin's WeildBuild
+//     Update letters) raise the announcement toast; clicking it
+//     opens the full letter.
+//   • refreshNotificationsNow(): the socket handlers in
+//     page.tsx call this instead of raising friend pop-ups
+//     themselves - ONE dispatch path, so a friend request can
+//     never double-pop (socket + heartbeat) again.
 
 import { useEffect, useRef } from "react";
-import { apiFetch, loadSessionToken, useNotifications, type NotificationData } from "@/lib/store";
+import { apiFetch, loadSessionToken, useAuth, useNotifications, type NotificationData, type UserData } from "@/lib/store";
 import { dispatchModeration, dispatchForceHome, checkBanStatus } from "@/lib/moderation";
 import { dispatchSessionExpired } from "@/components/app/SessionExpiredPopup";
 import { dispatchAppNotification } from "@/lib/notifications";
 
 const HEARTBEAT_INTERVAL_MS = 20000;
+
+/** The user's pop-up preferences (defaults ON for older servers). */
+interface NotifySettings {
+  friends: boolean;
+  updates: boolean;
+  toasts: boolean;
+}
+
+function notifySettingsOf(user: UserData | null | undefined): NotifySettings {
+  return {
+    friends: user ? user.notify_friends !== false : true,
+    updates: user ? user.notify_games !== false : true,
+    toasts: user ? user.notify_toasts !== false : true,
+  };
+}
+
+// ─── Module-level refresh hook (one dispatch path for pop-ups) ───
+// The heartbeat effect owns the "seen notifications" set; the socket
+// handlers in page.tsx need to feed fresh notifications through THE
+// SAME path (or friend events would double-pop). The active effect
+// registers its tick function here; refreshNotificationsNow() calls
+// it (debounced) from anywhere.
+
+let activeTick: (() => void) | null = null;
+let pendingRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Pull the notification list RIGHT NOW (debounced ~300ms so a burst of
+ * socket events = one fetch). Fresh rows raise their pop-ups through the
+ * heartbeat's settings-aware dispatcher - the single dispatch path.
+ */
+export function refreshNotificationsNow(): void {
+  if (typeof window === "undefined") return;
+  if (pendingRefreshTimer) clearTimeout(pendingRefreshTimer);
+  pendingRefreshTimer = setTimeout(() => {
+    pendingRefreshTimer = null;
+    try { activeTick?.(); } catch {}
+  }, 300);
+}
 
 export function useSessionHeartbeat(
   isLoggedIn: boolean,
@@ -50,6 +103,7 @@ export function useSessionHeartbeat(
   useEffect(() => {
     if (!isLoggedIn || !username) {
       seenIds.current = null;
+      activeTick = null;
       return;
     }
 
@@ -67,10 +121,15 @@ export function useSessionHeartbeat(
     const handleNewNotification = (n: NotificationData) => {
       const from = typeof (n as any).from === "string" ? (n as any).from : undefined;
       const message = typeof n.message === "string" ? n.message : "";
+      const title = typeof (n as any).title === "string" ? (n as any).title : "";
+      // Live settings: what the user has toggled in Settings right now.
+      const settings = notifySettingsOf(useAuth.getState().user);
+
       switch (n.type) {
         case "warning":
           // Old-server fallback for instant warnings: the notification the
           // admin action created IS the warning - raise the real pop-up.
+          // (Moderation ALWAYS shows, regardless of notification settings.)
           dispatchModeration({ kind: "warning", message, from, username });
           break;
         case "banned":
@@ -81,6 +140,7 @@ export function useSessionHeartbeat(
           logout();
           break;
         case "unbanned":
+          if (!settings.toasts) break;
           dispatchAppNotification({
             kind: "info",
             title: "Welcome back!",
@@ -89,6 +149,9 @@ export function useSessionHeartbeat(
           });
           break;
         case "friend_request":
+          // Muted when Friend Requests is off OR Toast Messages (master) is
+          // off. The request itself still sits in the inbox + friends list.
+          if (!settings.friends || !settings.toasts) break;
           dispatchAppNotification({
             kind: "friend_request",
             title: from ? `${from} wants to be your friend` : "New friend request",
@@ -98,6 +161,7 @@ export function useSessionHeartbeat(
           });
           break;
         case "friend_accepted":
+          if (!settings.friends || !settings.toasts) break;
           dispatchAppNotification({
             kind: "friend_accepted",
             title: from ? `You and ${from} are now friends` : "Friend request accepted",
@@ -106,7 +170,38 @@ export function useSessionHeartbeat(
             view: "friends",
           });
           break;
+        case "announcement":
+          // A WeildBuild Update letter. The pop-up respects the
+          // WeildBuild Updates toggle (+ master toast switch); the letter
+          // itself always stays available from the inbox.
+          if (!settings.updates || !settings.toasts) break;
+          dispatchAppNotification({
+            kind: "announcement",
+            title: title || "WeildBuild Update",
+            body: "Tap to read the letter.",
+            from,
+            letter: {
+              title: title || "WeildBuild Update",
+              message,
+              from: from || "WeildBuild Team",
+              timestamp: n.timestamp,
+            },
+          });
+          break;
+        case "admin_role":
+          // You were promoted/demoted - always worth a pop-up. Also refresh
+          // the user object so the Admin panel appears/disappears in the
+          // sidebar WITHOUT a re-login.
+          dispatchAppNotification({
+            kind: "info",
+            title: "Admin update",
+            body: message,
+            view: "notifications",
+          });
+          useAuth.getState().refreshUser().catch(() => {});
+          break;
         default:
+          if (!settings.toasts) break;
           dispatchAppNotification({
             kind: "info",
             title: "New notification",
@@ -173,12 +268,17 @@ export function useSessionHeartbeat(
       }
     };
 
+    // Expose the tick for refreshNotificationsNow() (single dispatch path).
+    const tickFn = () => { void tick(); };
+    activeTick = tickFn;
+
     // Run one tick shortly after login/boot, then on the interval.
     const first = setTimeout(tick, 4000);
     const interval = setInterval(tick, HEARTBEAT_INTERVAL_MS);
 
     return () => {
       dead.current = true;
+      if (activeTick === tickFn) activeTick = null;
       clearTimeout(first);
       clearInterval(interval);
     };

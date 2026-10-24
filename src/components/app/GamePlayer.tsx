@@ -60,15 +60,22 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // ─── Round 7: admin chat commands ───
-  // /ban <username> <reason>  — ban a player (server pushes the instant
-  //                           ban pop-up + kicks their sessions)
-  // /warn <username> <reason> — warn a player (instant warning pop-up)
-  // /show char-hitbox         — toggle the collider debug view
+  // /ban <username> <reason>   — ban a player (server pushes the instant
+  //                              ban pop-up + kicks their sessions)
+  // /warn <username> <reason>  — warn a player (instant warning pop-up)
+  // /show char-hitbox          — toggle the collider debug view
+  // v1.0 (TOP ADMIN ONLY):
+  // /admin <username>          — make that player an admin
+  // /removeadmin <username>    — remove their admin role
+  //                              (both also work as "/remove admin <user>")
+  // /removeban <username>      — remove a ban (unban)
+  //                              (also works as "/remove ban <user>")
   // Commands are parsed client-side and NEVER broadcast to the room (a
   // "/ban X reason" must not leak into chat). The REAL permission check
   // happens server-side on /admin/moderate — the client-side check is UX
   // so non-admins get a clean message instead of a raw 403.
   const isAdminUser = user.admin_role === "admin" || user.admin_role === "top_admin";
+  const isTopAdminUser = user.admin_role === "top_admin";
   const [showHitboxes, setShowHitboxes] = useState(false);
   const commandBusyRef = useRef(false);
 
@@ -91,17 +98,20 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     }]);
   }, []);
 
-  const runModerationCommand = useCallback(async (action: "warn" | "ban", username: string, reason: string) => {
+  const runModerationCommand = useCallback(async (action: "warn" | "ban" | "unban" | "make_admin" | "remove_admin", username: string, reason: string) => {
     if (commandBusyRef.current) return;
     commandBusyRef.current = true;
     try {
       const body: Record<string, string> = { action, username };
       if (action === "warn") body.message = reason;
-      else body.reason = reason;
+      else if (action === "ban") body.reason = reason;
       const result = await apiFetch("/admin/moderate", { method: "POST", body: JSON.stringify(body) }) as any;
       if (result?.success) {
         if (action === "warn") addSystemMessage(`Warning sent to ${username}: "${reason}"`);
-        else addSystemMessage(`${username} has been banned — reason: ${reason}`);
+        else if (action === "ban") addSystemMessage(`${username} has been banned — reason: ${reason}`);
+        else if (action === "unban") addSystemMessage(`${username}'s ban has been removed. They can log in again.`);
+        else if (action === "make_admin") addSystemMessage(`${username} is now an admin! They got the Admin panel + a notification.`);
+        else if (action === "remove_admin") addSystemMessage(`${username}'s admin role has been removed. They are a regular player again.`);
       } else {
         addSystemMessage(`Command failed: ${result?.error || "unknown error"}`);
       }
@@ -132,6 +142,37 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       return;
     }
 
+    // ─── v1.0: top-admin commands ───
+    // "/remove admin <user>" / "/remove ban <user>" arrive as TWO words;
+    // normalize them into their single-word forms, then handle everything
+    // in one place. All three are TOP ADMIN ONLY (the server enforces it
+    // too - this is just the friendly UX check).
+    let topCmd = cmd;
+    let topArgs = args;
+    if (cmd === "remove" && args[0]) {
+      const sub = args[0].toLowerCase();
+      if (sub === "admin") { topCmd = "removeadmin"; topArgs = args.slice(1); }
+      else if (sub === "ban") { topCmd = "removeban"; topArgs = args.slice(1); }
+    }
+    if (topCmd === "admin" || topCmd === "removeadmin" || topCmd === "removeban") {
+      if (!isAdminUser) {
+        addSystemMessage("You don't have permission to use admin commands.");
+        return;
+      }
+      if (!isTopAdminUser) {
+        addSystemMessage("Only the top admin can use this command.");
+        return;
+      }
+      const username = topArgs[0];
+      if (!username) {
+        addSystemMessage(`Usage: /${topCmd} <username>`);
+        return;
+      }
+      const action = topCmd === "admin" ? "make_admin" : topCmd === "removeadmin" ? "remove_admin" : "unban";
+      void runModerationCommand(action, username, "");
+      return;
+    }
+
     if (cmd === "show" && args[0]?.toLowerCase() === "char-hitbox") {
       if (!isAdminUser) {
         addSystemMessage("You don't have permission to use admin commands.");
@@ -151,7 +192,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (isAdminUser) {
       addSystemMessage("Open the red commands button (top right) for the list of admin commands.");
     }
-  }, [isAdminUser, runModerationCommand, addSystemMessage]);
+  }, [isAdminUser, isTopAdminUser, runModerationCommand, addSystemMessage]);
 
   // Round 8: confirm the players-panel quick-moderate box (ban/warn with a
   // typed reason — same pipeline as the chat commands).
@@ -1089,11 +1130,21 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             data-testid="wb-admin-commands-panel">
             <h4 className="text-sm font-bold text-white mb-2 flex items-center gap-2"><SquareTerminal className="w-4 h-4 text-red-400" /> Commands</h4>
             <div className="space-y-1">
-              {([
-                { cmd: "/warn <username> <reason>", fill: "/warn ", desc: "Send warnings to people" },
-                { cmd: "/ban <username> <reason>", fill: "/ban ", desc: "Ban a player" },
-                { cmd: "/show char-hitbox", fill: "/show char-hitbox", desc: "Show hitboxes for characters" },
-              ] as const).map((c) => (
+              {((): { cmd: string; fill: string; desc: string }[] => {
+                const base: { cmd: string; fill: string; desc: string }[] = [
+                  { cmd: "/warn <username> <reason>", fill: "/warn ", desc: "Send warnings to people" },
+                  { cmd: "/ban <username> <reason>", fill: "/ban ", desc: "Ban a player" },
+                ];
+                if (isTopAdminUser) {
+                  base.push(
+                    { cmd: "/admin <username>", fill: "/admin ", desc: "Make that player an admin" },
+                    { cmd: "/removeadmin <username>", fill: "/removeadmin ", desc: "Remove someone's admin role" },
+                    { cmd: "/removeban <username>", fill: "/removeban ", desc: "Remove a ban (unban)" },
+                  );
+                }
+                base.push({ cmd: "/show char-hitbox", fill: "/show char-hitbox", desc: "Show hitboxes for characters" });
+                return base;
+              })().map((c) => (
                 <button
                   key={c.cmd}
                   onClick={() => {

@@ -30,7 +30,13 @@ import {
 export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onUpdate: (updates: Partial<UserData>) => Promise<void>; onLogout: () => void }) {
   const [profileVisible, setProfileVisible] = useState(user.profile_visible !== false);
   const [notifyFriends, setNotifyFriends] = useState(user.notify_friends !== false);
-  const [notifyPurchases, setNotifyPurchases] = useState(user.notify_purchases !== false);
+  // v1.0: "Toast Messages" replaces the old dead "Purchases" toggle.
+  // It is the MASTER switch for the small pop-up toasts (friend events,
+  // updates, info). DM pop-ups always show, and everything always lands
+  // in the inbox (the bell).
+  const [notifyToasts, setNotifyToasts] = useState(user.notify_toasts !== false);
+  // v1.0: renamed from "Game Updates" - these are the official
+  // WeildBuild Update letters the top admin sends from the Admin panel.
   const [notifyGames, setNotifyGames] = useState(user.notify_games !== false);
   const [description, setDescription] = useState(user.description || "");
   const vs = loadVisualSettings(user.visual_settings as any);
@@ -74,7 +80,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   const dirty =
     (user.profile_visible !== false) !== profileVisible ||
     (user.notify_friends !== false) !== notifyFriends ||
-    (user.notify_purchases !== false) !== notifyPurchases ||
+    (user.notify_toasts !== false) !== notifyToasts ||
     (user.notify_games !== false) !== notifyGames ||
     (user.description || "") !== description;
 
@@ -85,7 +91,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
       const updates: Partial<UserData> & Record<string, unknown> = {};
       if ((user.profile_visible !== false) !== profileVisible) updates.profile_visible = profileVisible;
       if ((user.notify_friends !== false) !== notifyFriends) updates.notify_friends = notifyFriends;
-      if ((user.notify_purchases !== false) !== notifyPurchases) updates.notify_purchases = notifyPurchases;
+      if ((user.notify_toasts !== false) !== notifyToasts) updates.notify_toasts = notifyToasts;
       if ((user.notify_games !== false) !== notifyGames) updates.notify_games = notifyGames;
       if ((user.description || "") !== description) updates.description = moderateText(description);
       await onUpdate(updates as Partial<UserData>);
@@ -100,7 +106,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
 
   useEffect(() => { setProfileVisible(user.profile_visible !== false); }, [user.profile_visible]); // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => { setNotifyFriends(user.notify_friends !== false); }, [user.notify_friends]); // eslint-disable-line react-hooks/set-state-in-effect
-  useEffect(() => { setNotifyPurchases(user.notify_purchases !== false); }, [user.notify_purchases]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { setNotifyToasts(user.notify_toasts !== false); }, [user.notify_toasts]); // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => { setNotifyGames(user.notify_games !== false); }, [user.notify_games]); // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => { setDescription(user.description || ""); }, [user.description]); // eslint-disable-line react-hooks/set-state-in-effect
 
@@ -203,23 +209,30 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
       <Card className="bg-slate-800/50 border-slate-700/50">
         <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Bell className="w-5 h-5 text-amber-400" /> Notifications</CardTitle></CardHeader>
         <CardContent className="space-y-3">
+          {/* v1.0: all three toggles below actually DO something now.
+              They gate the small pop-up toasts (and the OS notification
+              that goes with them) - the inbox always receives everything,
+              and DM pop-ups always show. */}
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
-            <div><p className="text-sm text-white">Friend Requests</p><p className="text-xs text-slate-400">Get notified about friend activity</p></div>
+            <div><p className="text-sm text-white">Friend Requests</p><p className="text-xs text-slate-400">Pop-up when you get friend requests and acceptances</p></div>
             <button onClick={() => setNotifyFriends(!notifyFriends)}
+              data-testid="wb-notify-friends-toggle"
               className={`w-11 h-6 rounded-full transition-all ${notifyFriends ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyFriends ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
-            <div><p className="text-sm text-white">Purchases</p><p className="text-xs text-slate-400">Get notified about transactions</p></div>
-            <button onClick={() => setNotifyPurchases(!notifyPurchases)}
-              className={`w-11 h-6 rounded-full transition-all ${notifyPurchases ? "bg-indigo-500" : "bg-slate-600"}`}>
-              <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyPurchases ? "translateX(22px)" : "translateX(2px)" }} />
+            <div><p className="text-sm text-white">Toast Messages</p><p className="text-xs text-slate-400">The small pop-up toasts for events (new DMs always show)</p></div>
+            <button onClick={() => setNotifyToasts(!notifyToasts)}
+              data-testid="wb-notify-toasts-toggle"
+              className={`w-11 h-6 rounded-full transition-all ${notifyToasts ? "bg-indigo-500" : "bg-slate-600"}`}>
+              <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyToasts ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
-            <div><p className="text-sm text-white">Game Updates</p><p className="text-xs text-slate-400">Get notified about game activity</p></div>
+            <div><p className="text-sm text-white">WeildBuild Updates</p><p className="text-xs text-slate-400">Official news and announcements from the team</p></div>
             <button onClick={() => setNotifyGames(!notifyGames)}
+              data-testid="wb-notify-games-toggle"
               className={`w-11 h-6 rounded-full transition-all ${notifyGames ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyGames ? "translateX(22px)" : "translateX(2px)" }} />
             </button>

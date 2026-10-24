@@ -3837,7 +3837,7 @@ function PlacementGhost() {
           borderRadius: '6px', fontSize: '11px', whiteSpace: 'nowrap', userSelect: 'none',
           fontFamily: 'Inter, sans-serif', border: '1px solid rgba(255,255,255,0.12)',
         }}>
-          Click to place {pendingPlacement} · Esc to cancel
+          Click to place ({pendingPlacement}). Esc to cancel
         </div>
       </Html>
     </group>

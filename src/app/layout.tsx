@@ -6,6 +6,7 @@ import { ServerConnectionPopup } from "@/components/app/ServerConnectionPopup";
 import { ModerationPopup } from "@/components/app/ModerationPopup";
 import { SessionExpiredPopup } from "@/components/app/SessionExpiredPopup";
 import { NotificationPopup } from "@/components/app/NotificationPopup";
+import { AnnouncementLetter } from "@/components/app/AnnouncementLetter";
 import { GlobalContextMenuGuard } from "@/components/app/GlobalContextMenuGuard";
 import { NativeLaunchSplash } from "@/components/app/NativeLaunchSplash";
 
@@ -70,6 +71,9 @@ export default function RootLayout({
             anywhere - including inside a running game - and fire the
             OS-level notification at the same time */}
         <NotificationPopup />
+        {/* Announcement letters ("WeildBuild Updates"): opened by clicking a
+            toast card or an inbox row; readable on every screen, mid-game too */}
+        <AnnouncementLetter />
       </body>
     </html>
   );

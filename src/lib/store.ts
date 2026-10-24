@@ -45,6 +45,8 @@ export interface UserData {
   notify_friends?: boolean;
   notify_purchases?: boolean;
   notify_games?: boolean;
+  /** v1.0: "Toast Messages" - master switch for the small pop-up toasts. */
+  notify_toasts?: boolean;
   blocked_users?: string[];
   language?: string;
   visual_settings?: VisualSettings;
@@ -143,7 +145,9 @@ export interface ChatMessage {
 
 export interface NotificationData {
   id: string;
-  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned";
+  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned" | "announcement" | "admin_role";
+  /** Optional headline (announcement letters use it as the subject). */
+  title?: string;
   message: string;
   from?: string;
   read: boolean;

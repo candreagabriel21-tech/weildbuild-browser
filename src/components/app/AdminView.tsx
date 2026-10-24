@@ -15,12 +15,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, type UserData } from "@/lib/store";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { openLetter } from "@/lib/notifications";
 import {
   Shield, Search, RefreshCw, TriangleAlert, Ban, ShieldCheck, ChevronDown, ChevronRight, Loader2, Trash2,
+  Mail, Send, Plus, X, Megaphone,
 } from "lucide-react";
 
 interface AdminUserRow {
@@ -46,6 +48,65 @@ export function AdminView({ user }: { user: UserData }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const isTopAdmin = user.admin_role === "top_admin";
+
+  // ─── v1.0: Announcements (WeildBuild Updates) - TOP ADMIN ONLY ───
+  // Write a message, pick who receives it (one, several or ALL players),
+  // send it as a letter: online players get a small toast they can click
+  // to read the whole thing; everyone finds it in their notification inbox.
+  const [annTitle, setAnnTitle] = useState("");
+  const [annMessage, setAnnMessage] = useState("");
+  const [annToAll, setAnnToAll] = useState(true);
+  const [annRecipients, setAnnRecipients] = useState<string[]>([]);
+  const [annInput, setAnnInput] = useState("");
+  const [annSending, setAnnSending] = useState(false);
+
+  const addAnnRecipient = () => {
+    const name = annInput.trim();
+    if (!name) return;
+    if (!annRecipients.some((r) => r.toLowerCase() === name.toLowerCase())) {
+      setAnnRecipients((prev) => [...prev, name]);
+    }
+    setAnnInput("");
+  };
+
+  const removeAnnRecipient = (name: string) => {
+    setAnnRecipients((prev) => prev.filter((r) => r !== name));
+  };
+
+  const sendAnnouncement = async () => {
+    const message = annMessage.trim();
+    if (!message || annSending) return;
+    if (!annToAll && annRecipients.length === 0) {
+      toast({ title: "Pick at least one recipient", description: "Add usernames, or switch to All players.", variant: "destructive" });
+      return;
+    }
+    setAnnSending(true);
+    try {
+      const result = await apiFetch("/admin/announce", {
+        method: "POST",
+        body: JSON.stringify({
+          title: annTitle.trim(),
+          message,
+          recipients: annToAll ? "all" : annRecipients,
+        }),
+      }) as any;
+      if (result?.success) {
+        const skipped = Array.isArray(result.skippedUnknown) && result.skippedUnknown.length
+          ? ` (unknown skipped: ${result.skippedUnknown.join(", ")})` : "";
+        toast({
+          title: `Announcement sent to ${result.recipientCount} player${result.recipientCount === 1 ? "" : "s"}`,
+          description: `"${result.title}" is on its way as a WeildBuild Update.${skipped}`,
+        });
+        setAnnTitle("");
+        setAnnMessage("");
+        setAnnRecipients([]);
+      }
+    } catch (e: any) {
+      toast({ title: "Could not send the announcement", description: e?.message, variant: "destructive" });
+    } finally {
+      setAnnSending(false);
+    }
+  };
 
   const loadUsers = useCallback(async (search?: string) => {
     setLoading(true);
@@ -141,6 +202,129 @@ export function AdminView({ user }: { user: UserData }) {
         Moderate players: send warnings, ban or unban accounts. Bans kick every active session
         immediately and block future logins with the reason shown to the player.
       </p>
+
+      {/* ─── v1.0: Announcements card (WeildBuild Updates) - top admin only ───
+          Write a letter to one, several, or all players. Online players get a
+          small toast they can click to read the whole letter; everyone gets a
+          copy in their notification inbox (clickable there too). */}
+      {isTopAdmin && (
+        <Card className="bg-slate-800/50 border-amber-500/30" data-testid="wb-announcements-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg text-white flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-amber-400" /> Announcements
+              <Badge variant="outline" className="border-amber-500/50 text-amber-400 text-[10px] ml-1">WeildBuild Updates</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div>
+              <label className="text-xs font-medium text-slate-400 mb-1 block">Title (optional)</label>
+              <Input
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="e.g. Winter update is live!"
+                maxLength={100}
+                className="bg-slate-900/60 border-slate-700 text-white placeholder:text-slate-600"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-400 mb-1 block">Message</label>
+              <textarea
+                value={annMessage}
+                onChange={(e) => setAnnMessage(e.target.value)}
+                placeholder="Write the letter your players will read..."
+                maxLength={2000}
+                rows={5}
+                className="w-full bg-slate-900/60 border border-slate-700 text-white placeholder:text-slate-600 p-3 rounded-lg text-sm resize-y focus:border-amber-500/60 focus:outline-none"
+              />
+              <p className={`text-[11px] mt-0.5 text-right ${annMessage.length > 1800 ? "text-amber-400" : "text-slate-500"}`}>{annMessage.length}/2000</p>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-400 mb-1.5 block">Recipients</label>
+              <div className="flex gap-2 mb-2">
+                <button
+                  onClick={() => setAnnToAll(true)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${annToAll ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}
+                >
+                  All players
+                </button>
+                <button
+                  onClick={() => setAnnToAll(false)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${!annToAll ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}
+                >
+                  Selected players
+                </button>
+              </div>
+              {!annToAll && (
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <Input
+                      value={annInput}
+                      onChange={(e) => setAnnInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAnnRecipient(); } }}
+                      placeholder="Type a username and press Enter"
+                      maxLength={30}
+                      className="bg-slate-900/60 border-slate-700 text-white placeholder:text-slate-600 h-9"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-slate-600 text-slate-300 hover:bg-slate-700 shrink-0"
+                      onClick={addAnnRecipient}
+                      disabled={!annInput.trim()}
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1" /> Add
+                    </Button>
+                  </div>
+                  {annRecipients.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {annRecipients.map((name) => (
+                        <span key={name} className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-xs text-amber-200">
+                          {name}
+                          <button onClick={() => removeAnnRecipient(name)} className="text-amber-400/70 hover:text-amber-200" aria-label={`Remove ${name}`}>
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
+              <p className="text-[11px] text-slate-500 max-w-[300px]">
+                Online players see a small toast and can open the full letter. Everyone gets a copy in their inbox.
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-slate-600 text-slate-300 hover:bg-slate-700"
+                  disabled={!annMessage.trim()}
+                  onClick={() => openLetter({
+                    title: annTitle.trim() || "WeildBuild Update",
+                    message: annMessage.trim() || "(write your message to preview it here)",
+                    from: user.username,
+                  })}
+                  title="See exactly how the letter will look"
+                >
+                  <Mail className="w-3.5 h-3.5 mr-1" /> Preview letter
+                </Button>
+                <Button
+                  size="sm"
+                  className="bg-amber-600 hover:bg-amber-500 text-white"
+                  loading={annSending}
+                  disabled={annSending || !annMessage.trim() || (!annToAll && annRecipients.length === 0)}
+                  onClick={sendAnnouncement}
+                  data-testid="wb-send-announcement"
+                >
+                  {annSending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Send className="w-3.5 h-3.5 mr-1" />}
+                  {annSending ? "Sending..." : `Send to ${annToAll ? "all players" : `${annRecipients.length} player${annRecipients.length === 1 ? "" : "s"}`}`}
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Search bar */}
       <div className="flex gap-2">

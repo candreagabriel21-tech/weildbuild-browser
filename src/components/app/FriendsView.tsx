@@ -7,6 +7,7 @@ import type { UserData } from "@/lib/store";
 import { useFriends, apiFetch } from "@/lib/store";
 import { moderateText, DEFAULT_AVATAR, getItemColor } from "./shared";
 import { AvatarIcon, AvatarIcon3D, UserAvatarIcon, FacePreview } from "./AvatarComponents";
+import { setActiveDmChat } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,15 @@ import {
 } from "lucide-react";
 
 // ==================== FRIENDS VIEW ====================
-export function FriendsView({ user, socket, onUpdate }: { user: UserData; socket: Socket | null; onUpdate: (updates: Partial<UserData>) => Promise<void> }) {
+export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened }: {
+  user: UserData;
+  socket: Socket | null;
+  onUpdate: (updates: Partial<UserData>) => Promise<void>;
+  /** v1.0: a DM notification click asked to open this conversation. */
+  openChatWith?: string | null;
+  /** Called after openChatWith was consumed (so it can be re-requested). */
+  onChatOpened?: () => void;
+}) {
   const [friendTab, setFriendTab] = useState<"friends" | "requests" | "search" | "chat" | "blocked">("friends");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<any[]>([]);
@@ -194,6 +203,25 @@ export function FriendsView({ user, socket, onUpdate }: { user: UserData; socket
     socket.on("dm:new", handleDm);
     return () => { socket.off("dm:new", handleDm); };
   }, [socket, chatWith, user.username]);
+
+  // v1.0 (a): tell the notification system which conversation is on screen
+  // right now. While this chat is active, new DMs from that person refresh
+  // the thread silently instead of popping up ("no pop-up while I'm already
+  // texting them"). Covers tab switches; clears when FriendsView unmounts.
+  useEffect(() => {
+    const active = friendTab === "chat" && chatWith ? chatWith : null;
+    setActiveDmChat(active);
+    return () => { setActiveDmChat(null); };
+  }, [friendTab, chatWith]);
+
+  // v1.0 (b): a DM notification was clicked - open that exact conversation.
+  useEffect(() => {
+    if (!openChatWith) return;
+    setFriendTab("chat");
+    void loadDMs(openChatWith);
+    onChatOpened?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openChatWith]);
 
   const sendDM = async () => {
     if (!dmInput.trim() || !chatWith) return;

@@ -574,14 +574,15 @@ export default function WeildCreateStudio({
         e.preventDefault();
         handleSave();
       }
-      if (e.key === 'Escape' && !typing) {
-        if (onExit) onExit();
-      }
+      // v1.0: Esc NO LONGER exits the editor. Esc is reserved for the studio
+      // tools (canceling block placement, closing popups, leaving group
+      // mode) - it conflicted with "Esc to cancel" while placing a part.
+      // Leave the editor with the Exit button instead.
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onExit, handleSave]);
+  }, [handleSave]);
 
   return (
     <div className="w-full h-full relative">
@@ -619,7 +620,7 @@ export default function WeildCreateStudio({
           <button
             onClick={onExit}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-purple-700/60 text-purple-100 border border-purple-500/40 hover:bg-purple-700/80 hover:text-white transition-colors text-xs font-medium"
-            title="Exit to lobby (Esc)"
+            title="Exit to lobby"
           >
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

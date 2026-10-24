@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart, GlobalTimer } from '@/lib/studio-store';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
@@ -2217,28 +2216,11 @@ export function RibbonToolbar() {
   }, [activePopup, closePopup]);
 
   // ─── v13.7: Esc exits the editor ───
-  // Esc during Test Play / Simulation stops it first. Esc in the editor
-  // (after placement/group/popup Esc duties) opens the exit confirmation -
-  // the user asked for Esc to leave the editor completely.
-  const [showExitConfirm, setShowExitConfirm] = useState(false);
-  const router = useRouter();
-  const exitEditor = useCallback(() => {
-    setShowExitConfirm(false);
-    // Stop anything running, then leave the studio for the home page.
-    if (useStudioStore.getState().playState.isPlaying || useStudioStore.getState().simulationState.isSimulating) {
-      weildCodeEngine.stop();
-      useStudioStore.getState().stopPlayMode();
-      useStudioStore.getState().stopSimulationMode();
-    }
-    // v13.11 BASEPLATE FIX: leaving the studio clears the project. The global
-    // studio store used to keep the last scene forever — so if that scene had
-    // no baseplate (deleted while testing, or a published game opened with
-    // Edit), every later studio open skipped addBaseplate() ("the baseplate
-    // doesn't spawn anymore"). The exit dialog already warns that unsaved
-    // changes are lost — now the store actually honors that.
-    useStudioStore.getState().clearProject();
-    router.push('/');
-  }, [router]);
+  // v1.0: the Esc-exits-the-editor confirmation dialog was removed - Esc
+  // is now reserved for the studio tools (canceling block placement,
+  // closing popups, leaving group mode), so nothing opens that dialog
+  // anymore. Leaving the studio happens through the Exit button in the
+  // floating bar (WeildCreateStudio), which runs the same clean shutdown.
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -2305,8 +2287,9 @@ export function RibbonToolbar() {
       // Tool shortcuts (only when no modifier)
       if (!ctrl) {
         // Escape: first cancel placement mode + Group/Union multi-select
-        // modes, then close popups - and if nothing else wanted it, open the
-        // "exit the editor" confirmation (v13.7: Esc leaves the editor).
+        // modes, then close popups. v1.0: Esc NO LONGER exits the editor -
+        // it is reserved for the tools (the placement hint literally says
+        // "Esc to cancel"). Leaving the studio happens via the Exit button.
         if (e.key === 'Escape') {
           const s = useStudioStore.getState();
           if (s.pendingPlacement) {
@@ -2324,8 +2307,7 @@ export function RibbonToolbar() {
             closePopup();
             return;
           }
-          // Nothing to cancel - this Esc exits the editor.
-          setShowExitConfirm(true);
+          // Nothing to cancel - Esc simply does nothing now.
           return;
         }
         // Enter: confirm Group/Union multi-select modes
@@ -3294,40 +3276,6 @@ export function RibbonToolbar() {
       {/* Load Published dialog */}
       {activePopup === 'loadPublished' && <LoadPublishedDialog onClose={closePopup} />}
 
-      {/* v13.7: Esc exit-the-editor confirmation */}
-      {showExitConfirm && (
-        <div
-          className="fixed inset-0 z-[999] flex items-center justify-center"
-          style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(3px)' }}
-          onClick={() => setShowExitConfirm(false)}
-        >
-          <div
-            className="w-[340px] rounded-xl border p-5 shadow-2xl"
-            style={{ background: 'var(--wb-bg-card-solid, #1a1d26)', borderColor: 'var(--wb-border-subtle, rgba(255,255,255,0.08))' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-sm font-semibold text-white mb-1.5">Exit the editor?</h3>
-            <p className="text-xs text-white/50 leading-relaxed mb-4">
-              You'll leave the studio and return to the home page. If you haven't
-              published or saved your project, your changes will be lost.
-            </p>
-            <div className="flex gap-2 justify-end">
-              <button
-                className="px-3 py-1.5 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/10 transition-colors"
-                onClick={() => setShowExitConfirm(false)}
-              >
-                Stay
-              </button>
-              <button
-                className="px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-red-500/90 hover:bg-red-500 transition-colors"
-                onClick={exitEditor}
-              >
-                Exit editor
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

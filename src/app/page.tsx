@@ -11,9 +11,8 @@ import { REALTIME_URL, API_URL, APP_VERSION, APP_VERSION_DISPLAY } from "@/lib/s
 import { loadVisualSettings, applyVisualSettings, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { classifyConnectionError, notifyConnectionFailure, checkMainServer } from "@/lib/connection";
 import { dispatchModeration, dispatchForceHome, FORCE_HOME_EVENT } from "@/lib/moderation";
-import { dispatchAppNotification } from "@/lib/notifications";
-import { NAVIGATE_EVENT } from "@/components/app/NotificationPopup";
-import { useSessionHeartbeat } from "@/hooks/use-session-heartbeat";
+import { dispatchAppNotification, NAVIGATE_EVENT, isDmChatActive, openLetter, type NavigateTarget, type LetterPayload } from "@/lib/notifications";
+import { useSessionHeartbeat, refreshNotificationsNow } from "@/hooks/use-session-heartbeat";
 import WeildCreateStudio from "@/components/WeildCreateStudio";
 import { AdminView } from "@/components/app/AdminView";
 import { useStudioStore } from "@/lib/studio-store";
@@ -58,6 +57,11 @@ export default function WeildBuildApp() {
   const [view, setView] = useState<View>("lobby");
   const [loading, setLoading] = useState(true);
   const [playingGame, setPlayingGame] = useState<GameData | null>(null);
+  // v1.0: clicking a DM notification asks to open that exact conversation.
+  // FriendsView consumes it (switches to the Chat tab + loads the DMs),
+  // then reports back so the value resets and the same chat can be
+  // requested again later.
+  const [pendingChatWith, setPendingChatWith] = useState<string | null>(null);
   // ─── v13.11-style full-screen Test Play ───
   // 1.0.1: Test Play is a FULL-SCREEN game session again (the user asked for
   // "the old one (the full screen one)" back). testPlayEditorState saves the
@@ -191,16 +195,44 @@ export default function WeildBuildApp() {
   // servers). See hooks/use-session-heartbeat.ts.
   useSessionHeartbeat(isLoggedIn, user?.username, logout);
 
-  // Tiny notification cards are clickable - they ask for a view switch here
-  // (they live in the layout and can't reach this state themselves).
+  // v1.0: a notification asked to go somewhere. The target can be a plain
+  // view name (old shape) or { view, chatWith?, letter? }:
+  //   • letter        -> open the announcement letter (no navigation)
+  //   • chatWith      -> open that friend's DM conversation in FriendsView
+  //   • while playing -> leave the game first (Test Play returns to the
+  //     studio, a published game exits to the lobby), THEN switch views.
+  // Before this fix, clicking a notification mid-game did NOTHING - now it
+  // really brings you there.
   useEffect(() => {
     const onNavigate = (e: Event) => {
-      const target = (e as CustomEvent<string>).detail as View | undefined;
-      if (target) setView(target);
+      const detail = (e as CustomEvent<NavigateTarget | string>).detail;
+      if (!detail) return;
+      if (typeof detail !== "string") {
+        if (detail.letter) { openLetter(detail.letter); return; }
+        if (detail.chatWith) setPendingChatWith(detail.chatWith);
+        if (detail.view) setView(detail.view as View);
+      } else {
+        setView(detail as View);
+      }
     };
     window.addEventListener(NAVIGATE_EVENT, onNavigate);
     return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate);
   }, []);
+
+  // Leaving a game because a notification was clicked: same exits the
+  // Leave button uses, so nothing is left in a weird state.
+  useEffect(() => {
+    if (!pendingChatWith) return;
+    if (playingGame) {
+      if (isTestPlay) {
+        setPlayingGame(null);
+        setIsTestPlay(false);
+        setView("create");
+      } else {
+        setPlayingGame(null);
+      }
+    }
+  }, [pendingChatWith, playingGame, isTestPlay]);
 
   useEffect(() => {
     if (isLoggedIn && !socketInstanceRef.current) {
@@ -243,48 +275,78 @@ export default function WeildBuildApp() {
 
   useEffect(() => {
     if (!socket || !user) return;
-    // v13.12: every one of these now ALSO raises the tiny notification
-    // pop-up (+ the OS-level notification) - "get notifications when
-    // someone messages you", anywhere in the app including mid-game.
-    socket.on("friend:request", (payload: { from?: string } | undefined) => {
-      dispatchAppNotification({
-        kind: "friend_request",
-        title: payload?.from ? `${payload.from} wants to be your friend` : "New friend request",
-        body: "Tap to open your friends list.",
-        from: payload?.from,
-        view: "friends",
-      });
-      fetchNotifications(user.username);
+    // v1.0 notification rework:
+    //   • friend events do NOT raise their pop-ups here anymore. They feed
+    //     the heartbeat's refresh (refreshNotificationsNow) so there is ONE
+    //     settings-aware dispatch path - before, the socket handler AND the
+    //     heartbeat BOTH popped the same friend request (double pop-up).
+    //   • DM pop-ups are raised here (DMs create no notification rows) but
+    //     are SUPPRESSED while you are actively reading that person's chat -
+    //     the conversation just refreshes in place (FriendsView handles it).
+    //     DM pop-ups ignore the Toast Messages switch on purpose (the user
+    //     wants DMs to always pop); everything else can be muted in Settings.
+    //   • announcement:new is the instant WeildBuild Update push (server
+    //     v1.9+): small toast + clickable letter, gated by the user's
+    //     WeildBuild Updates + Toast Messages settings. The inbox copy
+    //     always lands regardless.
+    socket.on("friend:request", (_payload: { from?: string } | undefined) => {
+      refreshNotificationsNow();
       refreshUser();
     });
-    socket.on("friend:accepted", (payload: { username?: string; friend?: string } | undefined) => {
-      dispatchAppNotification({
-        kind: "friend_accepted",
-        title: payload?.friend ? `You and ${payload.friend} are now friends` : "Friend request accepted",
-        body: "Tap to open your friends list.",
-        from: payload?.friend || payload?.username,
-        view: "friends",
-      });
-      fetchNotifications(user.username);
+    socket.on("friend:accepted", (_payload: { username?: string; friend?: string } | undefined) => {
+      refreshNotificationsNow();
       refreshUser();
     });
     // New DM: the sender's client emits dm:new after the HTTP send; the
-    // recipient gets the tiny pop-up + OS notification here. FriendsView
-    // separately refreshes the conversation if that chat is open.
+    // recipient gets the tiny pop-up + OS notification here (unless they
+    // are reading that very chat). FriendsView separately refreshes the
+    // conversation if that chat is open.
     socket.on("dm:new", (payload: { from?: string; to?: string } | undefined) => {
+      if (payload?.from && isDmChatActive(payload.from)) {
+        // Actively texting this person: no pop-up, the chat itself updates.
+        return;
+      }
       dispatchAppNotification({
         kind: "dm",
         title: payload?.from ? `New message from ${payload.from}` : "New message",
         body: "Tap to open chat and reply.",
         from: payload?.from,
         view: "friends",
+        chatWith: payload?.from,
       });
+    });
+    // WeildBuild Update letter (instant push; the inbox row arrives with
+    // the same content). Muting here only hides the pop-up - the letter is
+    // still in the inbox.
+    socket.on("announcement:new", (payload: { title?: string; message?: string; from?: string } | undefined) => {
       fetchNotifications(user.username);
+      const message = typeof payload?.message === "string" ? payload.message : "";
+      if (!message) return;
+      const settings = {
+        updates: user.notify_games !== false,
+        toasts: user.notify_toasts !== false,
+      };
+      if (!settings.updates || !settings.toasts) return;
+      const title = payload?.title || "WeildBuild Update";
+      const letter: LetterPayload = {
+        title,
+        message,
+        from: payload?.from || "WeildBuild Team",
+        timestamp: new Date().toISOString(),
+      };
+      dispatchAppNotification({
+        kind: "announcement",
+        title,
+        body: "Tap to read the letter.",
+        from: payload?.from,
+        letter,
+      });
     });
     return () => {
       socket.off("friend:request");
       socket.off("friend:accepted");
       socket.off("dm:new");
+      socket.off("announcement:new");
     };
   }, [socket, user, refreshUser, fetchNotifications]);
 
@@ -632,7 +694,7 @@ export default function WeildBuildApp() {
                 {view === "profile" && <ProfileView user={user!} onNavigate={setView} onUpdate={updateUser} />}
                 {view === "avatar" && <AvatarView user={user!} items={items} onUpdate={async (u) => { await updateUser(u); toast({ title: "Avatar updated!" }); }} />}
                 {view === "notifications" && <NotificationsView user={user!} notifications={notifications} unreadCount={unreadCount} onMarkRead={() => markRead(user!.username)} />}
-                {view === "friends" && <FriendsView user={user!} socket={socket} onUpdate={async (u) => { await updateUser(u); }} />}
+                {view === "friends" && <FriendsView user={user!} socket={socket} onUpdate={async (u) => { await updateUser(u); }} openChatWith={pendingChatWith} onChatOpened={() => setPendingChatWith(null)} />}
                 {view === "shop" && <ShopView user={user!} items={items} onBuy={async (itemId) => {
                   const result = await buyItem(itemId);
                   if (result.success) { toast({ title: "Item purchased!", description: "Check your inventory" }); await refreshUser(); }
