@@ -2,6 +2,64 @@
 
 Version 1.0.0. The exe and apk are now BUILT from this code (see Round 5).
 
+## Round 11 (r9 zip - the clothing catalog rework)
+
+Per your request no new exe/apk was built - this round ships as the
+runnable dev folder (`WeildBuild-dev-1.0.0-r9.zip`), together with a
+SERVER update (**v1.8.1**) that pushes the new catalog to the live
+database automatically on deploy.
+
+### 32. Shirts & pants: new names, descriptions, colors - everything 5 WeBuy
+
+Your rework of the clothing catalog, exactly as requested:
+
+| Item | Was | Now | Description | Price |
+|------|-----|-----|-------------|-------|
+| SHIRT-7 | Blossom | **Strawberry Shirt** | Strawberry milkshake! | 5 |
+| SHIRT-6 | Midnight | **Dark Blue** | Blue in the sky | 5 |
+| SHIRT-2 | Flame | Flame (recolored) | Burn bright | 5 |
+| SHIRT-5 | Gold Rush | **24K Golden Torso** | Midas Touch oh no! | 5 |
+| PANTS-5 | Cloud White | Cloud White | Soft as a cloud! | 5 |
+| PANTS-2 | Midnight | **Void** | Or they could be dark jeans | 5 |
+| PANTS-6 | Nebula | **Purple** | You'll be either blend in or be in style with the platform | 5 |
+| PANTS-4 | Crimson | **Tomato Red** | June and July are sisters | 5 |
+
+Plus **every other shirt and pants is also 5 WeBuy now** (Classic Red,
+Forest, Royal Purple, Ocean, Denim Blue, Camo). Faces are untouched.
+
+- **Flame is now orange `#FF9B0F`** (was red-orange #FF4500), visible in
+  the shop preview, the avatar, and the studio.
+- **Tomato Red is a true tomato `#FF6347`** (was crimson #CC0000) so the
+  color matches its new name - say the word if you'd rather keep the old
+  crimson and I'll flip it back.
+- The two colors live in the client's item color maps (3 copies kept in
+  sync) + the server's shared `src/shared/item-colors.ts`.
+
+### 33. Server v1.8.1: the catalog now updates itself on deploy
+
+The reason this round NEEDS a server zip: the old boot-time setup only
+seeded items into a COMPLETELY EMPTY database - your live Render database
+already had the old names/prices, so JSON edits alone would never show
+up. v1.8.1 adds an official-item re-sync that runs a few seconds after
+EVERY boot and upserts the catalog from `data/items/*.json`. Deploy =
+done - no SQL, no shell, no seed command (full notes in SERVER-UPGRADE.md
+inside the server zip).
+
+What it never touches: accounts, WeBuy balances, owned items, sessions,
+and any item whose ID isn't in the official catalog (community items).
+Players who own renamed items keep them - ownership is by ID.
+
+### Verification (Round 11)
+
+- Server: tsc clean; a full upgrade-path test against a real embedded
+  Postgres (old production-like data -> boot v1.8.1 -> 46/46 checks:
+  every rename, description, price and color correct; community item,
+  faces, and user balances untouched).
+- Client: tsc clean; an 11/11 E2E in a real browser (register, shop,
+  both tabs: all new names, 7x/5x "Buy: 5 WeBuy", detail popups with
+  the new descriptions, zero console errors) + VLM visual checks (Flame
+  orange, Tomato Red tomato).
+
 ## Round 10 (r8 zip - the FPS counter status labels)
 
 Per your request no new exe/apk was built - this round ships as the

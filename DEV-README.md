@@ -1,9 +1,12 @@
-# WeildBuild 1.0.0 (r8) - Dev Folder
+# WeildBuild 1.0.0 (r9) - Dev Folder
 
 The full WeildBuild game source, version **1.0.0**, with all the latest
-fixes through Round 10 (see CHANGES-1.0.0.md): the studio FPS counter
-now reads "(fps) FPS - (status)" (e.g. `72 FPS - Perfect`) with a
-nine-step scale down to Frozen, and the hover is just the status word
+fixes through Round 11 (see CHANGES-1.0.0.md): the clothing catalog
+rework - Strawberry Shirt, Dark Blue, 24K Golden Torso, Void, Purple,
+Tomato Red, the new descriptions, orange Flame (#FF9B0F), true-tomato
+Tomato Red (#FF6347), and every shirt+pants at 5 WeBuy (Round 11); the
+studio FPS counter reads "(fps) FPS - (status)" (e.g. `72 FPS -
+Perfect`) with a nine-step scale down to Frozen, hover = status word
 (Round 10); the character hitbox is a PILL/capsule (the edge-catch bug
 you diagnosed - fixed and verified with a 1,089-trajectory physics
 sweep), quick warn/ban buttons with a reason box in the players list,
@@ -12,8 +15,9 @@ notification wording tweaks (Round 8) - on top of admin chat commands
 `/ban`, `/warn`, `/show char-hitbox`, 0.5s jump cooldown (Round 7) and
 the Vercel web version, message notifications, instant
 bans/warnings/sign-outs, icon fixes (Round 6). The server zip that
-goes with this folder is **v1.8.0** (the renumbered final release of
-what was staged as v1.4.8 - same code).
+goes with this folder is **v1.8.1** (the catalog re-sync release -
+deploying it is what pushes the new item names/prices to the live
+database).
 No exe/apk was rebuilt - this folder is for running the game locally so
 you can verify everything before telling me to ship an update.
 
@@ -78,10 +82,11 @@ Open http://localhost:3000. Same app, browser tab instead of a window.
 - **"Update available" banner**: the server reports the latest released
   version; a dev build at 1.0.0 may show the dismissible banner. That is
   expected and harmless in dev.
-- **Server v1.8.0 zip goes with this folder** (Vercel web-app origins
+- **Server v1.8.1 zip goes with this folder** (Vercel web-app origins
   allowed; also carries everything since v1.4.6: honest /health
   versions, shop item description updates via `npm run seed`, game
-  thumbnail validation). No migration, no seed needed for v1.8.0 - just
+  thumbnail validation + the v1.8.1 catalog re-sync). No migration,
+  no seed needed for v1.8.1 - just
   deploy Main + Realtime. The client handles both old and new servers
   gracefully.
 - **If friend buttons ever look dead**: that was the ghost-login bug -
@@ -107,7 +112,7 @@ Open http://localhost:3000. Same app, browser tab instead of a window.
   when allowed. Enable the system ones from Settings -> Notifications
   (in the desktop exe they're on by default).
 - **Web version**: this same folder deploys to Vercel - see
-  VERCEL-DEPLOY.md (needs server v1.8.0).
+  VERCEL-DEPLOY.md (needs server v1.8.0+).
 - The client talks to the **official servers** by default. For a fully
   local stack, set `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_REALTIME_URL`
   before building (see src/lib/server-config.ts).
