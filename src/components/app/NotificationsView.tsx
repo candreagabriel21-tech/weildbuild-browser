@@ -63,7 +63,11 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
                   )}
                   <p className={`text-sm text-slate-200 ${isAnnouncement ? "line-clamp-2" : ""}`}>{moderateText(n.message)}</p>
                   {isAnnouncement && <p className="text-[11px] text-amber-300/80 mt-1">Click to read the letter</p>}
-                  <p className="text-xs text-slate-500 mt-1">{new Date(n.timestamp).toLocaleString()}</p>
+                  {/* Announcements show the date only - players in different
+                      time zones shouldn't be confused by a clock time. */}
+                  <p className="text-xs text-slate-500 mt-1">{isAnnouncement
+                    ? new Date(n.timestamp).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })
+                    : new Date(n.timestamp).toLocaleString()}</p>
                 </div>
                 {!n.read && <div className={`w-2 h-2 rounded-full mt-1.5 ${isModeration || isAnnouncement ? "bg-amber-500" : "bg-indigo-500"}`} />}
               </CardContent>

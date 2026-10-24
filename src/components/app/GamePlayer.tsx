@@ -30,10 +30,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings } from "@/lib/visual-settings";
+import { setActiveDmChat } from "@/lib/notifications";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
   Eye, UserPlus, Menu, Smartphone, Keyboard, Shield,
-  Ban, TriangleAlert, SquareTerminal,
+  Ban, TriangleAlert, SquareTerminal, X,
 } from "lucide-react";
 
 
@@ -50,6 +51,15 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const [showControls, setShowControls] = useState(false);
   const [cameraZoom, setCameraZoom] = useState(12);
   const [viewingPlayerProfile, setViewingPlayerProfile] = useState<string | null>(null);
+  // ─── v1.0.1: in-game DM chat pop-up ───
+  // Click a player in the Players panel and a TINY chat card opens on
+  // top of the game - text them without leaving. Uses the exact same DM
+  // pipeline as the friends view (GET/POST /friends), so the conversation
+  // continues seamlessly on both screens.
+  const [dmChatWith, setDmChatWith] = useState<string | null>(null);
+  const [dmMessages, setDmMessages] = useState<{ from?: string; sender?: string; to?: string; content: string; timestamp?: string }[]>([]);
+  const [dmInput, setDmInput] = useState("");
+  const dmScrollRef = useRef<HTMLDivElement>(null);
   const [gameVolume, setGameVolume] = useState(80);
   const [gameWorldHP, setGameWorldHP] = useState(100);
   const [gameWorldMaxHP, setGameWorldMaxHP] = useState(100);
@@ -379,6 +389,74 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
+
+  // ─── v1.0.1: in-game DM chat wiring ───
+  // Open/close helpers: the message list is cleared on OPEN (in the
+  // click handler) so the previous conversation never flashes while
+  // the new one loads - keeping every setState out of the effect body.
+  const openDmChat = useCallback((p: string) => {
+    setDmMessages([]);
+    setDmInput("");
+    setDmChatWith(p);
+    setShowPlayers(false);
+    setShowCommands(false);
+  }, []);
+  const closeDmChat = useCallback(() => setDmChatWith(null), []);
+
+  // Load the DM history when a conversation opens.
+  useEffect(() => {
+    if (!dmChatWith) return;
+    let cancelled = false;
+    apiFetch(`/friends?action=get_messages&user1=${encodeURIComponent(user.username)}&user2=${encodeURIComponent(dmChatWith)}`)
+      .then((d) => { if (!cancelled) setDmMessages(Array.isArray(d) ? d : []); })
+      .catch(() => { if (!cancelled) setDmMessages([]); });
+    return () => { cancelled = true; };
+  }, [dmChatWith, user.username]);
+
+  // Live refresh: when the other player replies, the realtime server
+  // pings dm:new and the open thread updates in place.
+  useEffect(() => {
+    if (!socket || !dmChatWith) return;
+    const handleDm = (data: { from: string; to: string }) => {
+      if (data.from === dmChatWith) {
+        apiFetch(`/friends?action=get_messages&user1=${encodeURIComponent(user.username)}&user2=${encodeURIComponent(dmChatWith)}`)
+          .then((d) => setDmMessages(Array.isArray(d) ? d : []))
+          .catch(() => {});
+      }
+    };
+    socket.on("dm:new", handleDm);
+    return () => { socket.off("dm:new", handleDm); };
+  }, [socket, dmChatWith, user.username]);
+
+  // While this conversation is on screen, new DMs from this player must
+  // NOT pop up (the r10 notification fix, extended to the in-game card).
+  useEffect(() => {
+    setActiveDmChat(dmChatWith);
+    return () => { setActiveDmChat(null); };
+  }, [dmChatWith]);
+
+  // Keep the little thread scrolled to the newest message.
+  useEffect(() => {
+    dmScrollRef.current?.scrollTo({ top: dmScrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [dmMessages]);
+
+  const sendDmInGame = async () => {
+    if (!dmInput.trim() || !dmChatWith) return;
+    // Same rule as the friends chat: the message always sends, bad words
+    // just become same-length asterisks.
+    const moderated = moderateText(dmInput.trim());
+    if (moderated !== dmInput.trim()) {
+      toast({ title: "Watch your language!", description: "Your message was sent, but some words were censored." });
+    }
+    const msg = { sender: user.username, from: user.username, to: dmChatWith, content: moderated, timestamp: new Date().toISOString() };
+    setDmMessages((prev) => [...prev, msg]);
+    setDmInput("");
+    try {
+      await apiFetch("/friends", { method: "POST",
+        body: JSON.stringify({ action: "send_message", from: user.username, to: dmChatWith, content: moderated }) });
+      if (socket) socket.emit("dm:new", { from: user.username, to: dmChatWith });
+    } catch { /* the optimistic copy stays; a refresh reconciles */ }
+  };
 
   const handleSendFriendRequest = async (to: string) => {
     const key = `request:${to}`;
@@ -813,13 +891,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           </div>
         </div>
         <div className="flex gap-2 pointer-events-auto">
-          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); }} data-testid="wb-players-btn" className={`bg-slate-900/80 backdrop-blur-sm rounded-lg text-slate-300 hover:text-white transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); setDmChatWith(null); }} data-testid="wb-players-btn" className={`bg-slate-900/80 backdrop-blur-sm rounded-lg text-slate-300 hover:text-white transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
             <Users className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
           {/* Round 8: red admin commands button (admins only) — pops out the
               collapsible list of chat commands with tiny explanations. */}
           {isAdminUser && (
-            <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); }}
+            <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); setDmChatWith(null); }}
               title="Admin commands"
               data-testid="wb-admin-commands-btn"
               className={`bg-red-600/90 hover:bg-red-500 text-white backdrop-blur-sm rounded-lg transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
@@ -1054,11 +1132,21 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 return (
                   <div key={p} className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-800/50">
                     <AvatarIcon avatar={isMe ? user.avatar : (remotePlayers.find(rp => rp.username === p)?.avatar || DEFAULT_AVATAR)} size={20} />
-                    <span className="text-xs text-slate-200 flex-1 cursor-pointer hover:text-indigo-300 transition-colors" onClick={() => setViewingPlayerProfile(p)}>{moderateText(p)}{isMe && " (You)"}</span>
+                    <span
+                      className={`text-xs flex-1 cursor-pointer transition-colors ${dmChatWith === p ? "text-indigo-300" : "text-slate-200 hover:text-indigo-300"}`}
+                      onClick={() => { if (!isMe) openDmChat(p); }}
+                      title={!isMe ? `Chat with ${p}` : undefined}
+                    >{moderateText(p)}{isMe && " (You)"}</span>
                     {!isMe && (
-                      <button onClick={() => setViewingPlayerProfile(p)} className="text-slate-400 hover:text-indigo-300" title="View profile">
-                        <Eye className="w-3 h-3" />
-                      </button>
+                      <>
+                        {/* v1.0.1: tiny DM chat card - text them without leaving the game */}
+                        <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-indigo-300" : "text-indigo-400 hover:text-indigo-300"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
+                          <MessageCircle className="w-3 h-3" />
+                        </button>
+                        <button onClick={() => setViewingPlayerProfile(p)} className="text-slate-400 hover:text-indigo-300" title="View profile">
+                          <Eye className="w-3 h-3" />
+                        </button>
+                      </>
                     )}
                     {!isMe && !isFriend && (
                       <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-indigo-400 hover:text-indigo-300 disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
@@ -1116,6 +1204,64 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               </div>
             )}
             <Button variant="ghost" size="sm" className="w-full text-slate-400 mt-2 text-xs" onClick={() => { setShowPlayers(false); setModerating(null); }}>Close</Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* v1.0.1: the tiny in-game DM chat card - opened by clicking a
+          player in the Players panel. Same conversation as the friends
+          view; you keep playing while you text. */}
+      <AnimatePresence>
+        {dmChatWith && (
+          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
+            className={`absolute right-3 w-72 max-w-[calc(100vw-1.5rem)] bg-slate-900/90 backdrop-blur-xl rounded-xl border border-indigo-500/30 z-40 overflow-hidden ${isTestPlay ? 'top-10' : 'top-14'}`}
+            data-testid="wb-ingame-dm-card">
+            {/* Header: who you are texting + view profile + close */}
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-white/10">
+              <AvatarIcon avatar={remotePlayers.find(rp => rp.username === dmChatWith)?.avatar || DEFAULT_AVATAR} size={20} />
+              <span className="text-xs font-bold text-white truncate flex-1">{moderateText(dmChatWith)}</span>
+              <button onClick={() => setViewingPlayerProfile(dmChatWith)} className="text-slate-400 hover:text-indigo-300" title="View profile">
+                <Eye className="w-3.5 h-3.5" />
+              </button>
+              <button onClick={closeDmChat} className="text-slate-400 hover:text-white" title="Close chat" data-testid="wb-ingame-dm-close">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {/* The messages */}
+            <div ref={dmScrollRef} className="max-h-44 overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-white/10">
+              {dmMessages.length === 0 && <p className="text-xs text-slate-500 text-center py-3">No messages yet. Say hi!</p>}
+              {dmMessages.map((m, i) => {
+                const isMine = (m.from ?? m.sender) === user.username;
+                return (
+                  <div key={i} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
+                    <div className={`max-w-[80%] px-2.5 py-1 rounded-lg text-[11px] break-words ${isMine ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-200"}`}>
+                      {moderateText(m.content)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {/* Input */}
+            <div className="p-2 border-t border-white/10">
+              <div className="flex gap-1.5">
+                <input
+                  value={dmInput}
+                  onChange={(e) => setDmInput(e.target.value)}
+                  placeholder="Type a message..."
+                  maxLength={500}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void sendDmInGame(); } }}
+                  className="flex-1 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-white placeholder-white/30 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/30 transition-all"
+                />
+                <button
+                  onClick={() => void sendDmInGame()}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg px-2.5 py-1.5 transition-colors"
+                  title="Send"
+                >
+                  <Send className="w-3 h-3" />
+                </button>
+              </div>
+              <p className="text-[9px] text-slate-500 mt-1">Private message · they see it instantly</p>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

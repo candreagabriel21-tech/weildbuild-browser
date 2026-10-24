@@ -29,7 +29,8 @@ import {
   CircleDot, Diamond, Hexagon, Zap, Pencil,
   Copy, Lock, Unlock, EyeOff, Layers, Scissors, Maximize2, FlipHorizontal, Square,
   Skull, Flag, TrendingUp, DoorOpen, Flame, Waves, Clock, Hand, Keyboard, Wifi, GitBranch,
-  Snowflake, CloudRain, CloudFog, Swords, Package, MapPin, Smartphone, ChevronDown, Download, Rocket
+  Snowflake, CloudRain, CloudFog, Swords, Package, MapPin, Smartphone, ChevronDown, Download, Rocket,
+  Vote
 } from "lucide-react";
 
 // ==================== EXTRACTED COMPONENTS ====================
@@ -46,6 +47,7 @@ import { FriendsView } from "@/components/app/FriendsView";
 import { ShopView } from "@/components/app/ShopView";
 import { InventoryView } from "@/components/app/InventoryView";
 import { SettingsView } from "@/components/app/SettingsView";
+import { VoteView } from "@/components/app/VoteView";
 import { GamePlayer } from "@/components/app/GamePlayer";
 
 // ==================== MAIN APP ====================
@@ -463,6 +465,9 @@ export default function WeildBuildApp() {
     { key: "inventory", icon: Package, label: "Inventory" },
     { key: "friends", icon: Users, label: "Friends" },
     { key: "settings", icon: Settings, label: "Settings" },
+    // v1.0.1: the Vote page - view and vote on admin update ideas
+    // (anonymous Yes/No thumbs). Sits right under Settings.
+    { key: "vote", icon: Vote, label: "Vote" },
     // v13.9: admin moderation panel — only for admins
     ...(user && (user.admin_role === "admin" || user.admin_role === "top_admin")
       ? [{ key: "admin" as View, icon: Shield, label: "Admin" }]
@@ -713,6 +718,7 @@ export default function WeildBuildApp() {
                   }} />}
                 {view === "admin" && <AdminView user={user!} />}
                 {view === "settings" && <SettingsView user={user!} onUpdate={async (u) => { try { await updateUser(u); toast({ title: "Settings saved!" }); } catch (e: any) { toast({ title: e.message || "Failed to save", variant: "destructive" }); } }} onLogout={logout} />}
+                {view === "vote" && <VoteView user={user!} />}
               </motion.div>
             </AnimatePresence>
           )}

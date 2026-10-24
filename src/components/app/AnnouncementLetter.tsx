@@ -6,9 +6,11 @@
 // The full-screen reading view for announcements. A top-admin
 // announcement arrives as a small toast card first; clicking it
 // (or clicking the row in the notification inbox) opens THIS
-// letter: the entire message on a sheet of stationery with the
-// title, the date, who sent it, and two buttons (Got it! /
-// Go to Inbox).
+// letter: the WeildBuild square logo, the "WeildBuild Update"
+// heading, a small "From: (user) on (date)" line (date only -
+// no time, players live in different time zones), the title in
+// big text, the message, and two buttons (Got it! / Go to
+// Inbox).
 //
 // Lives in the root layout so it opens on every screen, including
 // inside a running game (z-index sits above the tiny toast cards
@@ -17,7 +19,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Mail, X, Inbox, Stamp } from "lucide-react";
+import { Mail, X, Inbox } from "lucide-react";
 import { WB_LETTER_EVENT, type LetterPayload, requestNavigation } from "@/lib/notifications";
 
 export function AnnouncementLetter() {
@@ -49,11 +51,12 @@ export function AnnouncementLetter() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [letter, close]);
 
+  // Date only - no time. Players around the world live in different
+  // time zones, so a clock time would only confuse ("that was 3am?").
   const formatDate = (iso?: string) => {
     try {
-      return new Date(iso || Date.now()).toLocaleString(undefined, {
+      return new Date(iso || Date.now()).toLocaleDateString(undefined, {
         year: "numeric", month: "long", day: "numeric",
-        hour: "numeric", minute: "2-digit",
       });
     } catch {
       return "";
@@ -81,60 +84,61 @@ export function AnnouncementLetter() {
             className="w-full max-w-lg max-h-[85vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* The sheet of stationery */}
+            {/* The letter card - WeildBuild style (same dark slate +
+                indigo look as the rest of the app, not old parchment) */}
             <div
-              className="rounded-xl shadow-2xl shadow-black/50 overflow-hidden flex flex-col max-h-[85vh] border border-amber-900/20"
-              style={{
-                background: "linear-gradient(160deg, #fdf6e3 0%, #f7edd4 55%, #f2e5c6 100%)",
-                fontFamily: "Georgia, 'Times New Roman', serif",
-              }}
+              className="rounded-xl shadow-2xl shadow-indigo-950/50 overflow-hidden flex flex-col max-h-[85vh] border border-indigo-500/30 bg-slate-900/95 backdrop-blur-xl"
             >
-              {/* Letter head: wax-seal look + eyebrow + title */}
-              <div className="px-6 pt-6 pb-4 border-b border-amber-900/15" style={{ borderBottomStyle: "dashed" }}>
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 shadow-inner"
-                    style={{ background: "radial-gradient(circle at 35% 30%, #d9534f, #8f2b28)" }}>
-                    <Stamp className="w-5 h-5 text-amber-100/90" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-800/70">
-                      WeildBuild Update
-                    </p>
-                    <h2 className="text-xl font-bold text-stone-900 leading-snug mt-0.5 break-words">
-                      {letter.title}
-                    </h2>
-                    <p className="text-[11px] text-stone-600/80 mt-1">
-                      From {letter.from} &middot; {formatDate(letter.timestamp)}
-                    </p>
-                  </div>
-                  <button
-                    className="p-1 -m-1 rounded-full text-stone-500 hover:text-stone-800 hover:bg-stone-800/10 transition-colors shrink-0"
-                    onClick={close}
-                    aria-label="Close letter"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+              {/* Letter head: the WeildBuild square logo (the app icon),
+                  the "WeildBuild Update" heading and the From line */}
+              <div className="px-6 pt-6 pb-4 border-b border-indigo-500/20 relative">
+                <button
+                  className="absolute right-3 top-3 p-1.5 rounded-full text-slate-500 hover:text-white hover:bg-slate-800 transition-colors"
+                  onClick={close}
+                  aria-label="Close letter"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <div className="flex flex-col items-center text-center pt-1">
+                  {/* weildbuild_square_logo - the same square logo used
+                      for the app icon, OS notifications and the PWA */}
+                  <img
+                    src="/logos/icon-512.png"
+                    alt="WeildBuild"
+                    width={56}
+                    height={56}
+                    className="w-14 h-14 rounded-2xl object-contain shadow-lg shadow-indigo-950/40 ring-1 ring-indigo-400/30"
+                  />
+                  <h2 className="text-xl font-bold bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent mt-2.5">
+                    WeildBuild Update
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    From: <span className="text-slate-400 font-medium">{letter.from}</span>
+                    {formatDate(letter.timestamp) ? <> on {formatDate(letter.timestamp)}</> : null}
+                  </p>
                 </div>
               </div>
 
-              {/* The message, in full */}
+              {/* The subject in big text, then the message in full */}
               <div className="px-6 py-5 overflow-y-auto">
-                <p className="text-[15px] leading-relaxed text-stone-800 whitespace-pre-wrap break-words">
+                <h3 className="text-2xl font-bold text-white leading-snug mb-3 break-words">
+                  {letter.title}
+                </h3>
+                <p className="text-[15px] leading-relaxed text-slate-300 whitespace-pre-wrap break-words">
                   {letter.message}
                 </p>
               </div>
 
               {/* Buttons */}
-              <div className="px-6 py-4 border-t border-amber-900/15 flex items-center justify-end gap-2" style={{ borderTopStyle: "dashed" }}>
+              <div className="px-6 py-4 border-t border-indigo-500/20 flex items-center justify-end gap-2">
                 <button
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-stone-700 hover:text-stone-900 hover:bg-stone-900/5 border border-stone-700/20 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-600/50 transition-colors"
                   onClick={() => { close(); requestNavigation({ view: "notifications" }); }}
                 >
                   <Inbox className="w-3.5 h-3.5" /> Go to Inbox
                 </button>
                 <button
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-amber-50 shadow transition-transform hover:scale-[1.02] active:scale-[0.98]"
-                  style={{ background: "linear-gradient(160deg, #b45309, #92400e)" }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500"
                   onClick={close}
                   data-testid="wb-letter-got-it"
                 >

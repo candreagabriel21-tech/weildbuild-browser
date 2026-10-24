@@ -15,6 +15,7 @@ import { LogIn, UserPlus } from 'lucide-react';
 import { motion } from 'framer-motion';
 import NextImage from 'next/image';
 import { moderateText } from '@/components/app/shared';
+import { AgreementCheckbox } from '@/components/app/AgreementCheckbox';
 
 export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
   const [open, setOpen] = useState(false);
@@ -23,6 +24,9 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // The Terms/Rules/Privacy agreement box (Register tab only): the
+  // Create Account button stays disabled until it is ticked.
+  const [agreed, setAgreed] = useState(false);
   const { login, register, isLoggedIn } = useAuth();
   const lastSignalRef = useRef(openSignal);
 
@@ -46,6 +50,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
     // Moderation check (same as AuthScreen)
     const moderatedName = moderateText(username);
     if (moderatedName !== username) { setError("Username contains inappropriate content"); return; }
+    if (tab === 'register' && !agreed) { setError("Please agree to the Terms, Rules and Privacy Policy to continue"); return; }
 
     setError("");
     setLoading(true);
@@ -158,9 +163,10 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                     {error}
                   </motion.p>
                 )}
+                {tab === 'register' && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-dialog" />}
                 <Button
                   onClick={handleSubmit}
-                  disabled={loading || !username || !password}
+                  disabled={loading || !username || !password || (tab === 'register' && !agreed)}
                   className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11"
                 >
                   {loading ? (tab === 'login' ? "Logging in..." : "Creating account...") : (tab === 'login' ? "Login" : "Create Account")}

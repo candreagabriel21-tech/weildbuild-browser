@@ -4,6 +4,7 @@ import { useState } from "react";
 import NextImage from "next/image";
 import { motion } from "framer-motion";
 import { moderateText } from "./shared";
+import { AgreementCheckbox } from "./AgreementCheckbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,10 +17,14 @@ export function AuthScreen({ onLogin, onRegister }: { onLogin: (u: string, p: st
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // The Terms/Rules/Privacy agreement box (Register tab only): the
+  // Create Account button stays disabled until it is ticked.
+  const [agreed, setAgreed] = useState(false);
 
   const handleSubmit = async () => {
     const moderatedName = moderateText(username);
     if (moderatedName !== username) { setError("Username contains inappropriate content"); return; }
+    if (!isLogin && !agreed) { setError("Please agree to the Terms, Rules and Privacy Policy to continue"); return; }
     setError(""); setLoading(true);
     const result = isLogin ? await onLogin(username, password) : await onRegister(username, password);
     if (!result.success) setError(result.error || "Something went wrong");
@@ -62,7 +67,8 @@ export function AuthScreen({ onLogin, onRegister }: { onLogin: (u: string, p: st
               </div>
             </div>
             {error && <motion.p initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-red-400 text-sm text-center bg-red-500/10 py-2 px-3 rounded-lg">{error}</motion.p>}
-            <Button onClick={handleSubmit} disabled={loading || !username || !password} className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11">
+            {!isLogin && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-app" />}
+            <Button onClick={handleSubmit} disabled={loading || !username || !password || (!isLogin && !agreed)} className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11">
               {loading ? (isLogin ? "Logging in..." : "Creating account...") : (isLogin ? "Login" : "Create Account")}
             </Button>
           </CardContent>
