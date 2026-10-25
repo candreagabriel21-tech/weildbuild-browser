@@ -5,6 +5,7 @@ import NextImage from "next/image";
 import { motion } from "framer-motion";
 import { moderateText } from "./shared";
 import { AgreementCheckbox } from "./AgreementCheckbox";
+import { useAuth } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,9 +18,12 @@ export function AuthScreen({ onLogin, onRegister }: { onLogin: (u: string, p: st
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // v1.0 (r12): "Continue as Guest" in-flight state.
+  const [guestLoading, setGuestLoading] = useState(false);
   // The Terms/Rules/Privacy agreement box (Register tab only): the
   // Create Account button stays disabled until it is ticked.
   const [agreed, setAgreed] = useState(false);
+  const { loginAsGuest } = useAuth();
 
   const handleSubmit = async () => {
     const moderatedName = moderateText(username);
@@ -29,6 +33,15 @@ export function AuthScreen({ onLogin, onRegister }: { onLogin: (u: string, p: st
     const result = isLogin ? await onLogin(username, password) : await onRegister(username, password);
     if (!result.success) setError(result.error || "Something went wrong");
     setLoading(false);
+  };
+
+  // v1.0 (r12): "Continue as Guest" - server invents a Guest-NNNN account.
+  const handleGuest = async () => {
+    setError("");
+    setGuestLoading(true);
+    const result = await loginAsGuest();
+    setGuestLoading(false);
+    if (!result.success) setError(result.error || "Could not start a guest session");
   };
 
   return (
@@ -68,7 +81,26 @@ export function AuthScreen({ onLogin, onRegister }: { onLogin: (u: string, p: st
             </div>
             {error && <motion.p initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-red-400 text-sm text-center bg-red-500/10 py-2 px-3 rounded-lg">{error}</motion.p>}
             {!isLogin && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-app" />}
-            <Button onClick={handleSubmit} disabled={loading || !username || !password || (!isLogin && !agreed)} className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11">
+            {/* v1.0 (r12): green "Continue as Guest" ABOVE the main
+                Login / Create Account button, separated by a tiny "or". */}
+            <div className="pt-1">
+              <Button
+                onClick={handleGuest}
+                disabled={guestLoading || loading}
+                className="w-full bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-semibold h-11 border-0"
+                title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
+                data-testid="wb-continue-as-guest"
+              >
+                {guestLoading ? "Starting guest session..." : "Continue as Guest"}
+              </Button>
+              <p className="text-[11px] text-slate-500 text-center mt-1.5">No account needed. Signing out deletes the session.</p>
+              <div className="flex items-center gap-2 pt-2.5 pb-0.5" aria-hidden="true">
+                <span className="h-px flex-1 bg-slate-700/70" />
+                <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">or</span>
+                <span className="h-px flex-1 bg-slate-700/70" />
+              </div>
+            </div>
+            <Button onClick={handleSubmit} disabled={loading || guestLoading || !username || !password || (!isLogin && !agreed)} className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11">
               {loading ? (isLogin ? "Logging in..." : "Creating account...") : (isLogin ? "Login" : "Create Account")}
             </Button>
           </CardContent>

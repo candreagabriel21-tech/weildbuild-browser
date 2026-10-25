@@ -43,6 +43,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // Chat state - each message gets a unique id for dedup.
   // Round 7: `system` marks admin-command feedback lines (amber, no sender).
   const [chatMessages, setChatMessages] = useState<{ id: string; sender: string; content: string; timestamp: number; system?: boolean }[]>([]);
+  // v1.0 (r12): GUEST SESSIONS in-game. Guests can play, move, be seen and
+  // open profiles, but the in-game chat + DMs are real-account features:
+  // the chat panel/DM buttons are hidden and the functions no-op. The game
+  // host ALSO drops guest chat server-side (tampered clients).
+  const isGuest = !!user.is_guest;
   const [chatInput, setChatInput] = useState("");
   const [showMenu, setShowMenu] = useState(false);
   const [showChat, setShowChat] = useState(true);
@@ -395,12 +400,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // click handler) so the previous conversation never flashes while
   // the new one loads - keeping every setState out of the effect body.
   const openDmChat = useCallback((p: string) => {
+    if (isGuest) return; // v1.0 (r12): no DMs for guests
     setDmMessages([]);
     setDmInput("");
     setDmChatWith(p);
     setShowPlayers(false);
     setShowCommands(false);
-  }, []);
+  }, [isGuest]);
   const closeDmChat = useCallback(() => setDmChatWith(null), []);
 
   // Load the DM history when a conversation opens.
@@ -459,6 +465,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   };
 
   const handleSendFriendRequest = async (to: string) => {
+    if (isGuest) return; // v1.0 (r12): guests can't add friends
     const key = `request:${to}`;
     if (isSocialPending(key)) return;
     setSocialPending(key);
@@ -541,6 +548,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   }, []);
 
   const sendMessage = () => {
+    if (isGuest) return; // v1.0 (r12): guests can't chat in-game
     if (!chatInput.trim()) return;
     const raw = chatInput.trim();
     // Round 7: chat commands start with "/" — they are handled locally and
@@ -1016,15 +1024,19 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           buttons remain available via the keyboard/phone toggle. */}
 
       {/* ==================== CHAT ==================== */}
+      {/* v1.0 (r12): the whole chat UI is real-account only. Guests keep
+          the game HUD; the game host would drop their messages anyway. */}
       {/* Chat toggle button */}
+      {!isGuest && (
       <button onClick={() => setShowChat(!showChat)}
         className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-3 bg-slate-900/80 backdrop-blur-sm rounded-lg px-3 py-2 text-slate-300 hover:text-white transition-colors z-30 pointer-events-auto">
         <MessageCircle className="w-4 h-4" />
       </button>
+      )}
 
       {/* Chat panel */}
       <AnimatePresence>
-        {showChat && (
+        {showChat && !isGuest && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
             className="absolute bottom-[calc(3rem+env(safe-area-inset-bottom,0px))] right-3 w-80 max-w-[calc(100vw-1.5rem)] z-30 pointer-events-auto"
           >
@@ -1134,21 +1146,24 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     <AvatarIcon avatar={isMe ? user.avatar : (remotePlayers.find(rp => rp.username === p)?.avatar || DEFAULT_AVATAR)} size={20} />
                     <span
                       className={`text-xs flex-1 cursor-pointer transition-colors ${dmChatWith === p ? "text-indigo-300" : "text-slate-200 hover:text-indigo-300"}`}
-                      onClick={() => { if (!isMe) openDmChat(p); }}
-                      title={!isMe ? `Chat with ${p}` : undefined}
+                      onClick={() => { if (!isMe && !isGuest) openDmChat(p); }}
+                      title={!isMe && !isGuest ? `Chat with ${p}` : undefined}
                     >{moderateText(p)}{isMe && " (You)"}</span>
                     {!isMe && (
                       <>
-                        {/* v1.0.1: tiny DM chat card - text them without leaving the game */}
-                        <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-indigo-300" : "text-indigo-400 hover:text-indigo-300"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
-                          <MessageCircle className="w-3 h-3" />
-                        </button>
+                        {/* v1.0.1: tiny DM chat card - text them without leaving the game
+                            (v1.0 r12: hidden for guests - no DMs on guest sessions). */}
+                        {!isGuest && (
+                          <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-indigo-300" : "text-indigo-400 hover:text-indigo-300"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
+                            <MessageCircle className="w-3 h-3" />
+                          </button>
+                        )}
                         <button onClick={() => setViewingPlayerProfile(p)} className="text-slate-400 hover:text-indigo-300" title="View profile">
                           <Eye className="w-3 h-3" />
                         </button>
                       </>
                     )}
-                    {!isMe && !isFriend && (
+                    {!isMe && !isFriend && !isGuest && (
                       <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-indigo-400 hover:text-indigo-300 disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
                         <UserPlus className="w-3 h-3" />
                       </button>
@@ -1212,7 +1227,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           player in the Players panel. Same conversation as the friends
           view; you keep playing while you text. */}
       <AnimatePresence>
-        {dmChatWith && (
+        {dmChatWith && !isGuest && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
             className={`absolute right-3 w-72 max-w-[calc(100vw-1.5rem)] bg-slate-900/90 backdrop-blur-xl rounded-xl border border-indigo-500/30 z-40 overflow-hidden ${isTestPlay ? 'top-10' : 'top-14'}`}
             data-testid="wb-ingame-dm-card">

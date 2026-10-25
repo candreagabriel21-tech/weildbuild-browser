@@ -579,7 +579,12 @@ export default function WeildBuildApp() {
               <AvatarIcon avatar={user!.avatar} size={28} />
               {!sidebarCollapsed && (
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-200 truncate">{user?.username}</p>
+                  <p className="text-sm font-medium text-slate-200 truncate flex items-center gap-1.5">
+                    {user?.username}
+                    {user?.is_guest && (
+                      <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 text-[9px] px-1.5 py-0 shrink-0">Guest</Badge>
+                    )}
+                  </p>
                   <div className="flex items-center gap-1">
                     <Coins className="w-3 h-3 text-amber-400" />
                     <span className="text-xs text-amber-300">{user?.webuy ?? 0}</span>
@@ -627,6 +632,17 @@ export default function WeildBuildApp() {
                   </span>
                 )}
               </button>
+              {/* v1.0 (r12): one-click signup for guest sessions. Ends the
+                  guest session (deleted by design) and opens the register
+                  form on the landing page via the wb_open_signup flag. */}
+              {user?.is_guest && !playingGame && (
+                <Button size="sm" className="bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white border-0 h-8"
+                  onClick={() => { try { sessionStorage.setItem("wb_open_signup", "1"); } catch {} logout(); }}
+                  title="Ends your guest session (everything in it is deleted) and opens the signup form"
+                  data-testid="wb-guest-signup-btn">
+                  <UserPlus className="w-4 h-4 mr-1.5" /> Create Account
+                </Button>
+              )}
               {!playingGame && (
                 <Button variant="ghost" size="sm" onClick={logout} className="text-slate-400 hover:text-red-400 h-8 w-8 p-0">
                   <LogOut className="w-4 h-4" />

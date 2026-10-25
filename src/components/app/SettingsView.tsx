@@ -72,6 +72,11 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   const [portalReady, setPortalReady] = useState(false);
   useEffect(() => { setPortalReady(true); }, []);
   const { toast } = useToast();
+  // v1.0 (r12): guests keep the DEFAULT profile + notification settings -
+  // every toggle in the Profile / Notifications cards that syncs to the
+  // server is locked. Device settings (Visual, Volume, Mobile Controls,
+  // Desktop Notifications) stay fully working: they never leave the device.
+  const isGuest = !!user.is_guest;
 
   // 1.0: the Admin Tools / database-backup card was removed from Settings
   // (user request). Admin functionality lives in the dedicated Admin view.
@@ -193,13 +198,15 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           <div><label className="text-sm text-slate-400 mb-1 block">Username</label><Input value={user.username} disabled className="bg-slate-700/50 border-slate-600 text-slate-400" /></div>
           <div><label className="text-sm text-slate-400 mb-1 block">Description</label>
             <textarea value={description} onChange={(e) => { if (isTextClean(e.target.value)) setDescription(e.target.value); }} maxLength={200}
-              placeholder="Tell others about yourself..." className="w-full bg-slate-700 border border-slate-600 text-white p-3 rounded-lg text-sm resize-none h-20 focus:border-indigo-500 focus:outline-none" />
+              disabled={isGuest}
+              placeholder={isGuest ? "Create a free account to add a description" : "Tell others about yourself..."}
+              className="w-full bg-slate-700 border border-slate-600 text-white p-3 rounded-lg text-sm resize-none h-20 focus:border-indigo-500 focus:outline-none disabled:opacity-50" />
             <p className={`text-[11px] mt-0.5 text-right ${description.length > 180 ? 'text-amber-400' : 'text-slate-500'}`}>{description.length}/200</p>
           </div>
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
-            <div><p className="text-sm text-white">Profile Visible</p><p className="text-xs text-slate-400">Let others see your profile</p></div>
-            <button onClick={() => setProfileVisible(!profileVisible)}
-              className={`w-11 h-6 rounded-full transition-all ${profileVisible ? "bg-indigo-500" : "bg-slate-600"}`}>
+            <div><p className="text-sm text-white">Profile Visible</p><p className="text-xs text-slate-400">{isGuest ? "Locked for guest sessions" : "Let others see your profile"}</p></div>
+            <button onClick={() => setProfileVisible(!profileVisible)} disabled={isGuest}
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${profileVisible ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: profileVisible ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
@@ -215,25 +222,25 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               and DM pop-ups always show. */}
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Friend Requests</p><p className="text-xs text-slate-400">Pop-up when you get friend requests and acceptances</p></div>
-            <button onClick={() => setNotifyFriends(!notifyFriends)}
+            <button onClick={() => setNotifyFriends(!notifyFriends)} disabled={isGuest}
               data-testid="wb-notify-friends-toggle"
-              className={`w-11 h-6 rounded-full transition-all ${notifyFriends ? "bg-indigo-500" : "bg-slate-600"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyFriends ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyFriends ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Toast Messages</p><p className="text-xs text-slate-400">The small pop-up toasts for events (new DMs always show)</p></div>
-            <button onClick={() => setNotifyToasts(!notifyToasts)}
+            <button onClick={() => setNotifyToasts(!notifyToasts)} disabled={isGuest}
               data-testid="wb-notify-toasts-toggle"
-              className={`w-11 h-6 rounded-full transition-all ${notifyToasts ? "bg-indigo-500" : "bg-slate-600"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyToasts ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyToasts ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
           <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">WeildBuild Updates</p><p className="text-xs text-slate-400">Official news and announcements from the team</p></div>
-            <button onClick={() => setNotifyGames(!notifyGames)}
+            <button onClick={() => setNotifyGames(!notifyGames)} disabled={isGuest}
               data-testid="wb-notify-games-toggle"
-              className={`w-11 h-6 rounded-full transition-all ${notifyGames ? "bg-indigo-500" : "bg-slate-600"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyGames ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyGames ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
@@ -307,6 +314,9 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
         </CardContent>
       </Card>
 
+      {/* v1.0 (r12): guests have no password (their account is deleted on
+          sign out) - the Change Password card is real-account only. */}
+      {!isGuest && (
       <Card className="bg-slate-800/50 border-slate-700/50">
         <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Shield className="w-5 h-5 text-indigo-400" /> Change Password</CardTitle></CardHeader>
         <CardContent className="space-y-3">
@@ -323,6 +333,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           <Button onClick={handleChangePassword} loading={changingPassword} disabled={!oldPassword || !newPassword || !confirmPassword} className="w-full bg-indigo-600 hover:bg-indigo-500">{changingPassword ? "Changing..." : "Change Password"}</Button>
         </CardContent>
       </Card>
+      )}
 
       <Card className="bg-slate-800/50 border-slate-700/50">
         <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Smartphone className="w-5 h-5 text-sky-400" /> Mobile Controls</CardTitle></CardHeader>
@@ -366,6 +377,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
         </CardContent>
       </Card>
 
+      {isGuest && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3" data-testid="wb-guest-settings-banner">
+          <Info className="w-4 h-4 text-emerald-400 shrink-0" />
+          <p className="text-sm text-emerald-200">You are in a guest session. <span className="text-emerald-300/80">Signing out deletes the session and everything in it. Create a free account to keep your progress.</span></p>
+        </div>
+      )}
       <Button onClick={onLogout} variant="outline" className="w-full border-red-500/30 text-red-400 hover:bg-red-500/10 h-12"><LogOut className="w-5 h-5 mr-2" /> Sign Out</Button>
     </div>
   );

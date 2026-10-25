@@ -24,10 +24,12 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // v1.0 (r12): "Continue as Guest" in-flight state.
+  const [guestLoading, setGuestLoading] = useState(false);
   // The Terms/Rules/Privacy agreement box (Register tab only): the
   // Create Account button stays disabled until it is ticked.
   const [agreed, setAgreed] = useState(false);
-  const { login, register, isLoggedIn } = useAuth();
+  const { login, register, isLoggedIn, loginAsGuest } = useAuth();
   const lastSignalRef = useRef(openSignal);
 
   // When openSignal changes (incremented by parent), open the dialog in register mode
@@ -38,6 +40,22 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
       setOpen(true);
     }
   }, [openSignal]);
+
+  // v1.0 (r12): a guest clicked "Create Account" in the app's top bar. That
+  // logs the guest out (their session is deleted by design) and lands on the
+  // landing page; the flag left behind opens the register form immediately,
+  // so the conversion path is ONE click, not "log out, then find signup".
+  // (Same mount-once dialog pattern as the openSignal effect above - the
+  // setState calls are intentional and run once on mount.)
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('wb_open_signup') === '1') {
+        sessionStorage.removeItem('wb_open_signup');
+        setTab('register'); // eslint-disable-line react-hooks/set-state-in-effect
+        setOpen(true);
+      }
+    } catch {}
+  }, []);
 
   if (isLoggedIn && open) {
     setOpen(false);
@@ -63,6 +81,26 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
       setError('');
     } else {
       setError(result.error || 'Something went wrong');
+    }
+  };
+
+  // v1.0 (r12): "Continue as Guest". The server invents a Guest-NNNN
+  // account; on success we close the dialog like a normal login. Guests
+  // can build, play, join servers and view people - the restricted things
+  // (publish, shop, avatar, chat, friends, server settings, votes) show a
+  // friendly "create a free account" hint wherever they appear.
+  const handleGuest = async () => {
+    setError('');
+    setGuestLoading(true);
+    const result = await loginAsGuest();
+    setGuestLoading(false);
+    if (result.success) {
+      setOpen(false);
+      setUsername('');
+      setPassword('');
+      setError('');
+    } else {
+      setError(result.error || 'Could not start a guest session');
     }
   };
 
@@ -164,9 +202,28 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                   </motion.p>
                 )}
                 {tab === 'register' && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-dialog" />}
+                {/* v1.0 (r12): green "Continue as Guest" ABOVE the main
+                    Login / Create Account button, separated by a tiny "or". */}
+                <div className="pt-1">
+                  <Button
+                    onClick={handleGuest}
+                    disabled={guestLoading || loading}
+                    className="w-full bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-semibold h-11 border-0"
+                    title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
+                    data-testid="wb-continue-as-guest"
+                  >
+                    {guestLoading ? 'Starting guest session...' : 'Continue as Guest'}
+                  </Button>
+                  <p className="text-[11px] text-slate-500 text-center mt-1.5">No account needed. Signing out deletes the session.</p>
+                  <div className="flex items-center gap-2 pt-2.5 pb-0.5" aria-hidden="true">
+                    <span className="h-px flex-1 bg-slate-700/70" />
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">or</span>
+                    <span className="h-px flex-1 bg-slate-700/70" />
+                  </div>
+                </div>
                 <Button
                   onClick={handleSubmit}
-                  disabled={loading || !username || !password || (tab === 'register' && !agreed)}
+                  disabled={loading || guestLoading || !username || !password || (tab === 'register' && !agreed)}
                   className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11"
                 >
                   {loading ? (tab === 'login' ? "Logging in..." : "Creating account...") : (tab === 'login' ? "Login" : "Create Account")}

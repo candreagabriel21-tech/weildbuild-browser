@@ -17,10 +17,14 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
   const ownedItems = items.filter((i) => user.items_owned.includes(i.id));
+  // v1.0 (r12): guests can LOOK at the avatar editor, but changing the
+  // avatar is a server-profile change - real accounts only.
+  const isGuest = !!user.is_guest;
 
   const hasChanges = JSON.stringify(localAvatar) !== JSON.stringify(user.avatar);
 
   const equipItem = (itemId: string, slot: string) => {
+    if (isGuest) return; // v1.0 (r12): guests can't change avatars
     const updated = { ...localAvatar };
     if (slot === "face") updated.face = itemId;
     else if (slot === "shirt") updated.shirt = itemId;
@@ -45,15 +49,23 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold text-white flex items-center gap-2"><User className="w-6 h-6 text-indigo-400" /> Avatar Editor</h2>
-        <Button className="bg-indigo-600 hover:bg-indigo-500" onClick={handleSave} disabled={!hasChanges || saving}>
+        <Button className="bg-indigo-600 hover:bg-indigo-500" onClick={handleSave} disabled={isGuest || !hasChanges || saving}
+          title={isGuest ? "Create a free account to customize your avatar" : undefined}>
           {saving ? "Saving..." : "Save Changes"}
         </Button>
       </div>
+      {isGuest && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3" data-testid="wb-guest-avatar-banner">
+          <User className="w-4 h-4 text-emerald-400 shrink-0" />
+          <p className="text-sm text-emerald-200">You are browsing as a guest. <span className="text-emerald-300/80">Create a free account to customize your avatar.</span></p>
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Avatar3DEditor avatar={user.avatar} previewAvatar={localAvatar} />
         <div className="space-y-4">
-          <Card className="bg-slate-800/50 border-slate-700/50">
+          <Card className={`bg-slate-800/50 border-slate-700/50 ${isGuest ? "opacity-60 pointer-events-none" : ""}`}>
             <CardContent className="p-3">
+              {isGuest && <p className="text-[11px] text-emerald-300/80 mb-2">Preview only.</p>}
               <Tabs value={avatarTab} onValueChange={setAvatarTab}>
                 <TabsList className="bg-slate-800 w-full h-8">
                   <TabsTrigger value="skin" className="flex-1 data-[state=active]:bg-indigo-600 text-xs">Skin</TabsTrigger>

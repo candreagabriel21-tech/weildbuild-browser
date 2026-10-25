@@ -56,6 +56,9 @@ export function VoteView({ user }: { user: UserData }) {
 
   const isAdmin = user.admin_role === "admin" || user.admin_role === "top_admin";
   const isTopAdmin = user.admin_role === "top_admin";
+  // v1.0 (r12): guests can READ the ideas; voting needs a real account.
+  // The server enforces the same rule on POST /votes/vote.
+  const isGuest = !!user.is_guest;
 
   // ─── Admin compose card state ───
   const [ideaTitle, setIdeaTitle] = useState("");
@@ -98,6 +101,10 @@ export function VoteView({ user }: { user: UserData }) {
   // server's response so counts can't drift. ───
   const castVote = async (idea: VoteIdea, value: 1 | -1) => {
     if (votingBusy) return;
+    if (isGuest) {
+      toast({ title: "Guests can't vote", description: "Create a free account to vote on update ideas!" });
+      return;
+    }
     const next = idea.myVote === value ? 0 : value; // toggle off?
     setVotingBusy(idea.id);
     // Optimistic flip for a snappy feel
@@ -188,6 +195,13 @@ export function VoteView({ user }: { user: UserData }) {
         Update ideas from the team. Vote with the thumbs: click again to take your vote back.
         Votes are <span className="text-slate-200 font-medium">anonymous</span> and only the totals are shown.
       </p>
+
+      {isGuest && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3" data-testid="wb-guest-vote-banner">
+          <Vote className="w-4 h-4 text-emerald-400 shrink-0" />
+          <p className="text-sm text-emerald-200">You can read every idea as a guest. <span className="text-emerald-300/80">Create a free account to vote.</span></p>
+        </div>
+      )}
 
       {/* ─── Admin compose card ─── */}
       {isAdmin && (
@@ -284,28 +298,28 @@ export function VoteView({ user }: { user: UserData }) {
                     {/* YES */}
                     <button
                       onClick={() => void castVote(idea, 1)}
-                      disabled={votingBusy === idea.id}
+                      disabled={isGuest || votingBusy === idea.id}
                       data-testid={`wb-vote-yes-${idea.id}`}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-50 ${
                         idea.myVote === 1
                           ? "bg-green-600 text-white shadow shadow-green-500/30"
                           : "bg-slate-900/60 text-slate-300 hover:bg-green-600/20 hover:text-green-300 border border-slate-700"
                       }`}
-                      title={idea.myVote === 1 ? "Remove your Yes vote" : "Vote Yes"}
+                      title={isGuest ? "Create a free account to vote" : (idea.myVote === 1 ? "Remove your Yes vote" : "Vote Yes")}
                     >
                       <ThumbsUp className="w-3.5 h-3.5" /> Yes · {idea.yes}
                     </button>
                     {/* NO */}
                     <button
                       onClick={() => void castVote(idea, -1)}
-                      disabled={votingBusy === idea.id}
+                      disabled={isGuest || votingBusy === idea.id}
                       data-testid={`wb-vote-no-${idea.id}`}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-50 ${
                         idea.myVote === -1
                           ? "bg-red-600 text-white shadow shadow-red-500/30"
                           : "bg-slate-900/60 text-slate-300 hover:bg-red-600/20 hover:text-red-300 border border-slate-700"
                       }`}
-                      title={idea.myVote === -1 ? "Remove your No vote" : "Vote No"}
+                      title={isGuest ? "Create a free account to vote" : (idea.myVote === -1 ? "Remove your No vote" : "Vote No")}
                     >
                       <ThumbsDown className="w-3.5 h-3.5" /> No · {idea.no}
                     </button>
@@ -315,7 +329,7 @@ export function VoteView({ user }: { user: UserData }) {
                         Your vote: {idea.myVote === 1 ? "Yes" : "No"}
                       </Badge>
                     ) : (
-                      <span className="text-[10px] text-slate-500">Tap a thumb to vote</span>
+                      <span className="text-[10px] text-slate-500">{isGuest ? "Free accounts can vote" : "Tap a thumb to vote"}</span>
                     )}
                   </div>
                 </CardContent>

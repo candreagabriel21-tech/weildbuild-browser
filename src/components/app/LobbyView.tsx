@@ -26,6 +26,11 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   const [creating, setCreating] = useState(false);
   const [gameSearch, setGameSearch] = useState("");
   const [gameSort, setGameSort] = useState<string>("most_played");
+  // v1.0 (r12): mode filter (All / Multiplayer / Singleplayer) next to the
+  // sort dropdown. `multiplayer` is set at creation time: Quick Create's
+  // toggle, or derived from max players > 1 on studio publish. Legacy
+  // games saved without the field count as singleplayer.
+  const [gameFilter, setGameFilter] = useState<string>("all");
   const { toast } = useToast();
 
   // Filter & sort games
@@ -34,8 +39,13 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
     const q = gameSearch.toLowerCase();
     displayGames = displayGames.filter((g) => g.name.toLowerCase().includes(q) || (g.description || "").toLowerCase().includes(q));
   }
+  // v1.0 (r12): apply the mode filter BEFORE the sort + featured slice.
+  if (gameFilter === "multiplayer") displayGames = displayGames.filter((g) => g.multiplayer === true);
+  else if (gameFilter === "singleplayer") displayGames = displayGames.filter((g) => g.multiplayer !== true);
   if (gameSort === "most_played") displayGames = [...displayGames].sort((a, b) => (b.plays || 0) - (a.plays || 0));
   else if (gameSort === "newest") displayGames = [...displayGames].sort((a, b) => new Date(b.created || 0).getTime() - new Date(a.created || 0).getTime());
+  // v1.0 (r12): Oldest - the platform's very first games surface again.
+  else if (gameSort === "oldest") displayGames = [...displayGames].sort((a, b) => new Date(a.created || 0).getTime() - new Date(b.created || 0).getTime());
   else if (gameSort === "alpha") displayGames = [...displayGames].sort((a, b) => a.name.localeCompare(b.name));
   const featuredGames = displayGames.slice(0, 8);
   const myGames = games.filter((g) => g.creator === user.username);
@@ -144,13 +154,23 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-xl font-bold text-white flex items-center gap-2"><Star className="w-5 h-5 text-amber-400" /> Featured Games</h3>
         </div>
-        {/* Game Search & Sort */}
+        {/* Game Search, Sort + Mode filter */}
         <div className="flex gap-2 mb-4 flex-wrap">
           <div className="relative flex-1 min-w-[180px]">
             <Search className="absolute left-2.5 top-2.5 w-4 h-4 text-slate-400" />
             <Input placeholder="Search games..." value={gameSearch} onChange={(e) => setGameSearch(e.target.value)}
               className="bg-slate-800 border-slate-700 text-white text-sm h-9 pl-8" />
           </div>
+          <Select value={gameFilter} onValueChange={setGameFilter}>
+            <SelectTrigger className="bg-slate-800 border-slate-700 text-white text-sm h-9 w-[150px]" data-testid="wb-game-filter">
+              <SelectValue placeholder="All games" />
+            </SelectTrigger>
+            <SelectContent className="bg-slate-800 border-slate-700">
+              <SelectItem value="all">All Games</SelectItem>
+              <SelectItem value="multiplayer">Multiplayer</SelectItem>
+              <SelectItem value="singleplayer">Singleplayer</SelectItem>
+            </SelectContent>
+          </Select>
           <Select value={gameSort} onValueChange={setGameSort}>
             <SelectTrigger className="bg-slate-800 border-slate-700 text-white text-sm h-9 w-[160px]">
               <SelectValue placeholder="Sort by" />
@@ -158,13 +178,15 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
             <SelectContent className="bg-slate-800 border-slate-700">
               <SelectItem value="most_played">Most Played</SelectItem>
               <SelectItem value="newest">Newest</SelectItem>
+              <SelectItem value="oldest">Oldest</SelectItem>
               <SelectItem value="alpha">Alphabetical</SelectItem>
             </SelectContent>
           </Select>
         </div>
         {featuredGames.length === 0 ? (
           <Card className="bg-slate-800/30 border-slate-700/50"><CardContent className="p-8 text-center">
-            <Gamepad2 className="w-12 h-12 text-slate-600 mx-auto mb-3" /><p className="text-slate-400">No games yet! Create one to get started.</p>
+            <Gamepad2 className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+            <p className="text-slate-400">{games.length === 0 ? "No games yet! Create one to get started." : "No games match your search or filters."}</p>
           </CardContent></Card>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

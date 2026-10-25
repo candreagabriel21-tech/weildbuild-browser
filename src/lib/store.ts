@@ -52,6 +52,16 @@ export interface UserData {
   visual_settings?: VisualSettings;
   /** Key-Protocol: Random 8-char key (e.g., "01gT476g"). Full Object Key is `USER-{user_key}`. */
   user_key?: string | null;
+  /**
+   * v1.0 (r12): GUEST SESSIONS ("Continue as Guest"). True when this user is
+   * an ephemeral Guest-NNNN account created by the login card. Guests can
+   * build in the studio, play games, join servers and view people, but the
+   * server (and the UI, mirroring it) blocks: publishing games, buying
+   * items, changing avatars, chatting (in-game + DMs), adding friends,
+   * seeing messages from others, server-synced settings and voting.
+   * Signing out deletes the account and every trace of it server-side.
+   */
+  is_guest?: boolean;
 }
 
 /**
@@ -349,6 +359,9 @@ interface AuthState {
   isLoggedIn: boolean;
   login: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  /** v1.0 (r12): "Continue as Guest" - the server invents a Guest-NNNN
+   * account + session and we log into it like any other user. */
+  loginAsGuest: () => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   updateUser: (updates: Partial<UserData>) => Promise<void>;
@@ -399,6 +412,28 @@ export const useAuth = create<AuthState>((set, get) => ({
       return { success: false, error: result.error };
     } catch (e: any) {
       return { success: false, error: e.message || "Registration failed" };
+    }
+  },
+
+  loginAsGuest: async () => {
+    // v1.0 (r12): the server creates the account, picks the Guest-NNNN id
+    // and returns a normal session. Everything downstream (socket auth,
+    // game joins, profile views) works exactly like a real account; the
+    // restricted features key off user.is_guest instead.
+    try {
+      const result = await apiFetch("/auth", {
+        method: "POST",
+        body: JSON.stringify({ action: "guest" }),
+      });
+      if (result.success) {
+        saveUserToLocal(result.user);
+        if (result.sessionToken) saveSessionToken(result.sessionToken);
+        set({ user: result.user, isLoggedIn: true });
+        return { success: true };
+      }
+      return { success: false, error: result.error };
+    } catch (e: any) {
+      return { success: false, error: e.message || "Could not start a guest session" };
     }
   },
 
