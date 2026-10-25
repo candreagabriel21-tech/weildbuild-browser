@@ -229,12 +229,7 @@ export function studioStateToGameData(
     description,
     creator,
     public: true,
-    // v1.0 (r12): multiplayer is now DERIVED from the world's max players
-    // instead of a hardcoded false. The lobby's new Multiplayer/Singleplayer
-    // filters key off this flag, and a studio world with room for more than
-    // one player (the default is 10) IS a multiplayer world. Quick Create
-    // already did the same (its toggle sets max_players 10 vs 1).
-    multiplayer: (worldSettings.maxPlayers ?? 10) > 1,
+    multiplayer: false,
     primitives,
     spawn_point: spawnPoint,
     sky_color_top: hexToRgb01(worldSettings.skyColorTop),
@@ -409,14 +404,6 @@ export default function WeildCreateStudio({
 
   const handleSave = useCallback(async () => {
     if (saving) return;
-    // v1.0 (r12) GUEST GUARD: guests build + Test Play freely, but Save
-    // publishes to the platform - that needs a real account. The guard in
-    // handlePublishEvent covers the Publish dialog; this one covers the
-    // floating Save button and Ctrl+S. The server rejects the call anyway.
-    if (user.is_guest) {
-      useStudioStore.getState().addConsoleMessage('error', "Guests can't publish. Create a free account to save your worlds!");
-      return;
-    }
     setSaving(true);
     try {
       const state = useStudioStore.getState();
@@ -512,14 +499,6 @@ export default function WeildCreateStudio({
 
     const handlePublishEvent = async (e: Event) => {
       if (publishing) return;
-      // v1.0 (r12) GUEST GUARD: same rule as the Save button - publishing
-      // needs a real account. Guests keep building + Test Play + exporting
-      // .wbworld files (File > Export); only platform publishing is locked.
-      if (user.is_guest) {
-        useStudioStore.getState().addConsoleMessage('error', "Guests can't publish. Create a free account to publish your worlds!");
-        window.dispatchEvent(new CustomEvent('weildcreate-publish-done'));
-        return;
-      }
       setPublishing(true);
       const customEvent = e as CustomEvent;
       const { name, description, isPublic } = customEvent.detail || {};
@@ -622,9 +601,9 @@ export default function WeildCreateStudio({
         </button>
         <button
           onClick={handleSave}
-          disabled={saving || !!user.is_guest}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-500/20 text-violet-400 border border-violet-500/30 ${(saving || user.is_guest) ? 'opacity-60 cursor-not-allowed' : 'hover:bg-violet-500/30'} transition-colors text-xs font-medium`}
-          title={user.is_guest ? "Create a free account to publish (guests can still Export .wbworld files from the File tab)" : (saving ? "Saving..." : "Save game (Ctrl+S)")}
+          disabled={saving}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-500/20 text-violet-400 border border-violet-500/30 ${saving ? 'opacity-60 cursor-not-allowed' : 'hover:bg-violet-500/30'} transition-colors text-xs font-medium`}
+          title={saving ? "Saving..." : "Save game (Ctrl+S)"}
         >
           {saving ? (
             <svg className="w-3.5 h-3.5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">

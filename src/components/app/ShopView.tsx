@@ -21,10 +21,6 @@ export function ShopView({ user, items, onBuy }: { user: UserData; items: ItemDa
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOption, setSortOption] = useState<string>("default");
   const [detailItem, setDetailItem] = useState<ItemData | null>(null);
-  // v1.0 (r12): guests can BROWSE the whole shop, but buying is a real
-  // account feature. The server enforces the same rule (403 + message);
-  // this gate just stops the click before it ever leaves the page.
-  const isGuest = !!user.is_guest;
   // ─── Per-item purchase in-flight tracking ───
   // Prevents spam-clicking the Buy button from creating duplicate purchases
   // (which would double-charge WeBuy and grant the item multiple times).
@@ -56,12 +52,6 @@ export function ShopView({ user, items, onBuy }: { user: UserData; items: ItemDa
         <h2 className="text-2xl font-bold text-white flex items-center gap-2"><ShoppingBag className="w-6 h-6 text-indigo-400" /> Item Shop</h2>
         <WebuyDisplay amount={user.webuy} />
       </div>
-      {isGuest && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3" data-testid="wb-guest-shop-banner">
-          <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />
-          <p className="text-sm text-emerald-200">You are browsing as a guest. <span className="text-emerald-300/80">Create a free account to buy items and keep them.</span></p>
-        </div>
-      )}
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="bg-slate-800">
           <TabsTrigger value="face" className="data-[state=active]:bg-indigo-600">Faces</TabsTrigger>
@@ -106,9 +96,7 @@ export function ShopView({ user, items, onBuy }: { user: UserData; items: ItemDa
                         <Check className="w-3 h-3 mr-1" /> In Inventory
                       </Badge>
                     ) : (
-                      <Button size="sm" className="flex-1 bg-amber-600 hover:bg-amber-500 text-xs" loading={buyingItems.has(item.id)} onClick={() => handleBuy(item.id)}
-                        disabled={isGuest || user.webuy < item.price}
-                        title={isGuest ? "Create a free account to buy items" : undefined}>
+                      <Button size="sm" className="flex-1 bg-amber-600 hover:bg-amber-500 text-xs" loading={buyingItems.has(item.id)} onClick={() => handleBuy(item.id)} disabled={user.webuy < item.price}>
                         {item.price === 0 ? "Free" : <><Coins className="w-3 h-3 mr-1" /> Buy: {formatPrice(item.price)} WeBuy</>}
                       </Button>
                     )}
@@ -131,7 +119,7 @@ export function ShopView({ user, items, onBuy }: { user: UserData; items: ItemDa
         <ItemDetailPopup
           item={detailItem}
           onClose={() => setDetailItem(null)}
-          onBuy={isGuest ? undefined : handleBuy}
+          onBuy={handleBuy}
           owned={user.items_owned.includes(detailItem.id)}
           canAfford={user.webuy >= detailItem.price}
           buying={buyingItems.has(detailItem.id)}

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { API_URL } from "./server-config";
 import { classifyConnectionError, notifyConnectionFailure } from "./connection";
 import { dispatchModeration, checkBanStatus } from "./moderation";
+import { dispatchAppNotification } from "./notifications";
 
 // ==================== TYPES ====================
 export interface AvatarData {
@@ -52,16 +53,6 @@ export interface UserData {
   visual_settings?: VisualSettings;
   /** Key-Protocol: Random 8-char key (e.g., "01gT476g"). Full Object Key is `USER-{user_key}`. */
   user_key?: string | null;
-  /**
-   * v1.0 (r12): GUEST SESSIONS ("Continue as Guest"). True when this user is
-   * an ephemeral Guest-NNNN account created by the login card. Guests can
-   * build in the studio, play games, join servers and view people, but the
-   * server (and the UI, mirroring it) blocks: publishing games, buying
-   * items, changing avatars, chatting (in-game + DMs), adding friends,
-   * seeing messages from others, server-synced settings and voting.
-   * Signing out deletes the account and every trace of it server-side.
-   */
-  is_guest?: boolean;
 }
 
 /**
@@ -155,17 +146,40 @@ export interface ChatMessage {
 
 export interface NotificationData {
   id: string;
-  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned" | "announcement" | "admin_role";
-  /** Optional headline (announcement letters use it as the subject). */
+  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned" | "announcement" | "admin_role" | "welcome";
+  /** Optional headline (announcement + welcome letters use it as the subject). */
   title?: string;
+  /** v1.0 r12: the letter's KIND — the eyebrow line above the title
+   * ("WeildBuild Update", "Announcement", "Admin Message", "Message",
+   * any custom kind, or "Welcome Letter"). Older servers: undefined. */
+  kind?: string;
   message: string;
   from?: string;
   read: boolean;
   timestamp: string;
 }
 
+// ==================== IDEA DATA (r12: the Votes page) ====================
+export interface IdeaData {
+  id: string;
+  title: string;
+  description: string;
+  creator: string;
+  /** open | approved | considering | not_approved | already_planned */
+  status: string;
+  votes: number;
+  /** ISO date-time after which voting is closed (null = open forever). */
+  closesAt: string | null;
+  /** Server-computed: has the close date already passed? */
+  closed: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** Did I upvote this idea? (false for guests / other people's views) */
+  voted: boolean;
+}
+
 // ==================== VIEW TYPE ====================
-export type View = "lobby" | "avatar" | "notifications" | "friends" | "shop" | "inventory" | "settings" | "profile" | "create" | "admin" | "vote";
+export type View = "lobby" | "avatar" | "notifications" | "friends" | "shop" | "inventory" | "settings" | "profile" | "create" | "admin" | "votes";
 
 // ==================== SECURE API FETCH ====================
 // All requests go to the official WeildBuild Main Server (see
@@ -353,18 +367,70 @@ function clearLocalUser() {
   try { localStorage.removeItem("weildbuild_user"); } catch {}
 }
 
+// ─── r12: GUEST SESSION (local only — no server account) ───
+// "Continue as Guest" builds a session that lives entirely on this
+// device: a random Guest#### name, the default look, and NO server
+// calls that need an account. Guests can build in the studio, play
+// games and browse the lobby/shop/ideas; saving, publishing, buying,
+// friends, chat and voting ask them to create a free account instead.
+const GUEST_STORAGE_KEY = "weildbuild_guest";
+
+function saveGuestToLocal(name: string) {
+  if (typeof window === "undefined") return;
+  try { localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify({ username: name })); } catch {}
+}
+
+function loadGuestNameFromLocal(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(GUEST_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.username === "string" && parsed.username.startsWith("Guest") ? parsed.username : null;
+  } catch { return null; }
+}
+
+function clearLocalGuest() {
+  if (typeof window === "undefined") return;
+  try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch {}
+}
+
+function makeGuestUser(name: string): UserData {
+  const now = new Date().toISOString();
+  return {
+    username: name,
+    avatar: { shirt: "SHIRT-1", left_leg: "PANTS-1", right_leg: "PANTS-1", face: "FACE-1", skin: "#f8ff6d" },
+    webuy: 0,
+    items_owned: [],
+    friends: [],
+    friend_requests: [],
+    sent_requests: [],
+    description: "",
+    admin_role: "none",
+    banned: { is_banned: false, reason: "" },
+    created: now,
+    last_login: now,
+    notifications: [],
+  };
+}
+
 // ==================== AUTH STORE ====================
 interface AuthState {
   user: UserData | null;
   isLoggedIn: boolean;
+  /** r12: the local guest session (null unless playing as a guest). */
+  guestUser: UserData | null;
+  /** True while the app runs on the local guest session. */
+  isGuest: boolean;
   login: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  /** v1.0 (r12): "Continue as Guest" - the server invents a Guest-NNNN
-   * account + session and we log into it like any other user. */
-  loginAsGuest: () => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   updateUser: (updates: Partial<UserData>) => Promise<void>;
+  /** r12: enter the app without an account (local session). */
+  continueAsGuest: () => void;
+  /** r12: leave the guest session (back to the welcome screen). */
+  exitGuest: () => void;
 }
 
 export const useAuth = create<AuthState>((set, get) => ({
@@ -372,6 +438,24 @@ export const useAuth = create<AuthState>((set, get) => ({
   // This avoids hydration mismatches between server (no localStorage) and client
   user: null,
   isLoggedIn: false,
+  guestUser: null,
+  isGuest: false,
+
+  // r12: enter the app as a guest — a local-only session with a random
+  // Guest#### name. Survives page refreshes (stored locally) until the
+  // guest exits or creates/logs into a real account.
+  continueAsGuest: () => {
+    const existing = loadGuestNameFromLocal();
+    const name = existing || `Guest${Math.floor(1000 + Math.random() * 9000)}`;
+    saveGuestToLocal(name);
+    set({ guestUser: makeGuestUser(name), isGuest: true });
+  },
+
+  // r12: leave the guest session and forget the guest name.
+  exitGuest: () => {
+    clearLocalGuest();
+    set({ guestUser: null, isGuest: false });
+  },
 
   login: async (username, password) => {
     try {
@@ -382,7 +466,8 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (result.success) {
         saveUserToLocal(result.user);
         if (result.sessionToken) saveSessionToken(result.sessionToken);
-        set({ user: result.user, isLoggedIn: true });
+        clearLocalGuest(); // a guest logging in becomes a real player
+        set({ user: result.user, isLoggedIn: true, guestUser: null, isGuest: false });
         return { success: true };
       }
       return { success: false, error: result.error };
@@ -406,34 +491,36 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (result.success) {
         saveUserToLocal(result.user);
         if (result.sessionToken) saveSessionToken(result.sessionToken);
-        set({ user: result.user, isLoggedIn: true });
+        // A guest who just made an account is a real player now.
+        clearLocalGuest();
+        set({ user: result.user, isLoggedIn: true, guestUser: null, isGuest: false });
+        // r12: pop the pink Welcome Letter right away (server v1.11+ also
+        // puts a copy in the inbox — this toast is the instant greeting).
+        const w = result.welcome;
+        const welcome = w && typeof w.message === "string" ? w : {
+          title: "Welcome to WeildBuild!",
+          kind: "Welcome Letter",
+          message: `Hello, ${username}! Welcome to WeildBuild! Here's 20 WeBuy to get you started! Unlock new Badges to earn more and spend them in the Shop or other things! Have fun!`,
+          from: "WeildBuild Team",
+        };
+        dispatchAppNotification({
+          kind: "welcome",
+          title: welcome.title || "Welcome to WeildBuild!",
+          body: "Tap to read your Welcome Letter.",
+          from: welcome.from,
+          letter: {
+            title: welcome.title || "Welcome to WeildBuild!",
+            message: welcome.message,
+            from: welcome.from || "WeildBuild Team",
+            kind: "Welcome Letter",
+            timestamp: new Date().toISOString(),
+          },
+        });
         return { success: true };
       }
       return { success: false, error: result.error };
     } catch (e: any) {
       return { success: false, error: e.message || "Registration failed" };
-    }
-  },
-
-  loginAsGuest: async () => {
-    // v1.0 (r12): the server creates the account, picks the Guest-NNNN id
-    // and returns a normal session. Everything downstream (socket auth,
-    // game joins, profile views) works exactly like a real account; the
-    // restricted features key off user.is_guest instead.
-    try {
-      const result = await apiFetch("/auth", {
-        method: "POST",
-        body: JSON.stringify({ action: "guest" }),
-      });
-      if (result.success) {
-        saveUserToLocal(result.user);
-        if (result.sessionToken) saveSessionToken(result.sessionToken);
-        set({ user: result.user, isLoggedIn: true });
-        return { success: true };
-      }
-      return { success: false, error: result.error };
-    } catch (e: any) {
-      return { success: false, error: e.message || "Could not start a guest session" };
     }
   },
 
@@ -497,6 +584,15 @@ export const useAuth = create<AuthState>((set, get) => ({
       clearLocalUser();
       clearSessionToken();
       set({ user: null, isLoggedIn: false });
+
+      // r12: no real session — but a guest session saved on this device
+      // (someone who hit "Continue as Guest" and refreshed the page) stays
+      // active until they exit it or log in for real.
+      const guestName = loadGuestNameFromLocal();
+      if (guestName) {
+        set({ guestUser: makeGuestUser(guestName), isGuest: true });
+        return;
+      }
 
       // v1.4.7: was that a BAN? A banned player's sessions are deleted, so
       // from the app's point of view it looks like any expired session.
@@ -839,6 +935,108 @@ export const useNotifications = create<NotificationsState>((set) => ({
       }));
     } catch {
       // Silently fail - non-critical operation
+    }
+  },
+}));
+
+// ==================== IDEAS STORE (r12: the Votes page) ====================
+// Players post feature ideas and upvote each other's ideas; admins answer
+// with a status (Approved / Considering / Not Approved / Already Planned)
+// and may set a close date after which nobody can vote anymore. The list
+// is PUBLIC — guests browse ideas and only get prompted to sign up when
+// they try to post or vote.
+interface IdeasState {
+  ideas: IdeaData[];
+  loading: boolean;
+  error: string | null;
+  fetchIdeas: () => Promise<void>;
+  submitIdea: (title: string, description: string) => Promise<{ success: boolean; error?: string }>;
+  voteIdea: (ideaId: string) => Promise<{ success: boolean; error?: string }>;
+  /** Admin-only: set status and/or close date. */
+  updateIdea: (ideaId: string, updates: { status?: string; closesAt?: string | null }) => Promise<{ success: boolean; error?: string }>;
+  /** Admin-only: remove an idea (and its votes). */
+  removeIdea: (ideaId: string) => Promise<{ success: boolean; error?: string }>;
+}
+
+export const useIdeas = create<IdeasState>((set, get) => ({
+  ideas: [],
+  loading: false,
+  error: null,
+
+  fetchIdeas: async () => {
+    if (get().loading) return; // dedup
+    set({ loading: true, error: null });
+    try {
+      const result = await apiFetch("/ideas");
+      const ideas = Array.isArray(result) ? result : [];
+      set({ ideas, loading: false });
+    } catch (e: any) {
+      set({ ideas: [], loading: false, error: e?.message || "Could not load ideas" });
+    }
+  },
+
+  submitIdea: async (title, description) => {
+    try {
+      const result = await apiFetch("/ideas", {
+        method: "POST",
+        body: JSON.stringify({ title, description }),
+      });
+      if (result.id) {
+        set({ ideas: [result, ...get().ideas] });
+        return { success: true };
+      }
+      return { success: false, error: result.error || "Could not post the idea" };
+    } catch (e: any) {
+      return { success: false, error: e?.message || "Could not post the idea" };
+    }
+  },
+
+  voteIdea: async (ideaId) => {
+    try {
+      const result = await apiFetch("/ideas/vote", {
+        method: "POST",
+        body: JSON.stringify({ ideaId }),
+      });
+      if (result.id) {
+        // Swap the updated idea into the list, keeping the current order.
+        set({ ideas: get().ideas.map((i) => (i.id === ideaId ? result : i)) });
+        return { success: true };
+      }
+      return { success: false, error: result.error || "Could not vote" };
+    } catch (e: any) {
+      return { success: false, error: e?.message || "Could not vote" };
+    }
+  },
+
+  updateIdea: async (ideaId, updates) => {
+    try {
+      const result = await apiFetch("/ideas", {
+        method: "PATCH",
+        body: JSON.stringify({ ideaId, ...updates }),
+      });
+      if (result.id) {
+        set({ ideas: get().ideas.map((i) => (i.id === ideaId ? { ...i, ...result } : i)) });
+        return { success: true };
+      }
+      return { success: false, error: result.error || "Could not update the idea" };
+    } catch (e: any) {
+      return { success: false, error: e?.message || "Could not update the idea" };
+    }
+  },
+
+  removeIdea: async (ideaId) => {
+    try {
+      const result = await apiFetch("/ideas", {
+        method: "DELETE",
+        body: JSON.stringify({ ideaId }),
+      });
+      if (result.success) {
+        set({ ideas: get().ideas.filter((i) => i.id !== ideaId) });
+        return { success: true };
+      }
+      return { success: false, error: result.error || "Could not remove the idea" };
+    } catch (e: any) {
+      return { success: false, error: e?.message || "Could not remove the idea" };
     }
   },
 }));

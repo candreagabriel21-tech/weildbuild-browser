@@ -223,11 +223,6 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openChatWith]);
 
-  // v1.0 (r12): guests can SEARCH and VIEW people ("view people"), but
-  // can't add friends, chat or see messages. The Chat tab and every friend
-  // action button are hidden; the server blocks the calls anyway.
-  const isGuest = !!user.is_guest;
-
   const sendDM = async () => {
     if (!dmInput.trim() || !chatWith) return;
     // v13.10: same as in-game chat - the DM is ALWAYS sent, bad words just
@@ -253,12 +248,6 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
       <h2 className="text-2xl font-bold text-white flex items-center gap-2"><Users className="w-6 h-6 text-violet-400" /> Friends</h2>
-      {isGuest && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3" data-testid="wb-guest-friends-banner">
-          <Users className="w-4 h-4 text-emerald-400 shrink-0" />
-          <p className="text-sm text-emerald-200">You can find and view people as a guest. <span className="text-emerald-300/80">Create a free account to add friends and chat.</span></p>
-        </div>
-      )}
       <Tabs value={friendTab} onValueChange={(v) => setFriendTab(v as any)}>
         <TabsList className="bg-slate-800 w-full">
           <TabsTrigger value="friends" className="flex-1 data-[state=active]:bg-indigo-600">Friends ({user.friends.length})</TabsTrigger>
@@ -266,7 +255,7 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
             Requests {(user.friend_requests?.length || 0) > 0 && <Badge className="ml-1 bg-red-500 text-[10px]">{user.friend_requests.length}</Badge>}
           </TabsTrigger>
           <TabsTrigger value="search" className="flex-1 data-[state=active]:bg-indigo-600">Find</TabsTrigger>
-          {!isGuest && <TabsTrigger value="chat" className="flex-1 data-[state=active]:bg-indigo-600">Chat</TabsTrigger>}
+          <TabsTrigger value="chat" className="flex-1 data-[state=active]:bg-indigo-600">Chat</TabsTrigger>
           <TabsTrigger value="blocked" className="flex-1 data-[state=active]:bg-indigo-600">Blocked</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -368,7 +357,6 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
                        </div>
                      ) :
                      isSent ? <Button size="sm" variant="ghost" className="text-red-400 h-7 text-xs" loading={isPending(`cancel:${u.username}`)} onClick={() => handleCancelRequest(u.username)}><X className="w-3 h-3 mr-1" /> Cancel</Button> :
-                     isGuest ? <span className="text-[10px] text-emerald-300/80">Free accounts can add friends</span> :
                      <div className="flex gap-1">
                        <Button size="sm" className="bg-violet-600 hover:bg-violet-500 h-7 text-xs" loading={isPending(`request:${u.username}`)} onClick={() => handleSendRequest(u.username)}><UserPlus className="w-3 h-3 mr-1" /> Add</Button>
                        <Button size="sm" variant="ghost" className="text-slate-500 h-7 w-7 p-0" loading={isPending(`block:${u.username}`)} onClick={() => handleBlockUser(u.username)}><Ban className="w-3.5 h-3.5" /></Button>
@@ -504,9 +492,6 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
   const isMe = targetUsername === currentUser.username;
   const isFriend = currentUser.friends.includes(targetUsername);
   const isBlocked = (currentUser.blocked_users || []).includes(targetUsername);
-  // v1.0 (r12): the VIEWER is a guest - profile viewing is allowed, but
-  // every friend action button is replaced with a signup hint.
-  const isGuestViewer = !!currentUser.is_guest;
   // 1.0.1 direction fix (same as the search list):
   //   hasIncoming = they sent ME a request (their name is in MY friend_requests)
   //   isSent = I sent THEM one (my sent_requests, the optimistic set, or -
@@ -643,8 +628,6 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
                 <div className="flex flex-wrap gap-2 pt-1">
                   {isMe ? (
                     <Badge variant="outline" className="text-slate-500">This is you</Badge>
-                  ) : isGuestViewer ? (
-                    <span className="text-[11px] text-emerald-300/80">Create a free account to add friends.</span>
                   ) : (
                     <>
                       {isFriend && (

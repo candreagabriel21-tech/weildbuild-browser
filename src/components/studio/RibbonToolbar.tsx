@@ -3,10 +3,6 @@
 import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart, GlobalTimer } from '@/lib/studio-store';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
-import {
-  encryptWbworld, decryptWbworld, buildWbworldPayload, importWbworldPayload,
-  wbworldFileName, wbworldSizeInfo,
-} from '@/lib/wbworld';
 import { useAuth, apiFetch } from '@/lib/store';
 import {
   MousePointer2,
@@ -57,12 +53,12 @@ import {
   Bomb,
   Settings,
   Activity,
+  Save,
   FolderOpen,
   Download,
+  Upload,
   Globe,
   FilePlus,
-  FileDown,
-  FileUp,
   X,
   Trash2,
   Pencil,
@@ -84,6 +80,7 @@ import { createPortal } from 'react-dom';
 import {
   restoreStudioState,
   isValidStudioState,
+  snapshotStudioState,
   type StudioProjectState,
 } from '@/lib/studio-project';
 
@@ -2445,76 +2442,64 @@ export function RibbonToolbar() {
     }
   };
 
-  // v1.0 (r12): File > Export writes the current world as a TINY
-  // encrypted .wbworld file (WBWD1 header + deflateRaw + AES-256-GCM)
-  // instead of the old plain-text JSON. Same full studio state as the
-  // old Save to Computer - objects, joints, terrain, water, trees,
-  // WeildCode rules, variables, physics, sky - just compressed + sealed.
-  const handleExportWorld = async () => {
-    try {
-      const s = useStudioStore.getState();
-      const universeName = s.currentUniverseId
-        ? (s.universes.get(s.currentUniverseId)?.name || "")
-        : "";
-      // The edit-session label wins (it is what Save would publish
-      // under), then the current universe's name, then a generic default.
-      const name =
-        s.editingPublishedGame?.name || universeName || "My World";
-      const payload = buildWbworldPayload(name, s.editingPublishedGame?.description || "");
-      const bytes = await encryptWbworld(payload);
-      const blob = new Blob([bytes], { type: "application/octet-stream" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = wbworldFileName(name);
-      a.click();
-      URL.revokeObjectURL(url);
-      addConsoleMessage(
-        "success",
-        `Exported "${name}" as ${wbworldFileName(name)}: ${wbworldSizeInfo(bytes, payload)}. Import it on any device with File > Import.`,
-      );
-    } catch (err: any) {
-      addConsoleMessage("error", `Export failed: ${err?.message || err}`);
-    }
+  // ─── r12: .wbworld export ───
+  // The official world-file format: a small WBWORLD container around the
+  // full StudioProjectState (objects, terrain, rules, variables, physics,
+  // world settings — everything). The container makes the format
+  // self-describing and future-proof; the `world` payload is exactly what
+  // the editor restores 1:1.
+  const handleSaveToComputer = () => {
+    const world = snapshotStudioState();
+    const studioState = useStudioStore.getState();
+    const projectName = (studioState.editingPublishedGame?.name || '').trim() || 'Untitled World';
+    const container = {
+      magic: 'WBWORLD',
+      format: 1,
+      name: projectName,
+      created: new Date().toISOString(),
+      app: 'WeildBuild',
+      world,
+    };
+    const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'world';
+    const blob = new Blob([JSON.stringify(container, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.wbworld`;
+    a.click();
+    URL.revokeObjectURL(url);
+    addConsoleMessage('info', `World exported as ${slug}.wbworld (${world.objects.length} objects — full state: terrain, rules, variables)`);
   };
 
-  // v1.0 (r12): File > Import reads .wbworld files (the new encrypted
-  // binary format) AND legacy .json project files from the old Save to
-  // Computer - detected by extension, so nothing old breaks.
-  const handleImportWorld = () => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".wbworld,.json";
-    input.onchange = async (e: any) => {
+  // ─── r12: .wbworld import (legacy .json project files still load) ───
+  const handleLoadFromComputer = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.wbworld,.json';
+    input.onchange = (e: any) => {
       const file = e.target.files?.[0];
       if (!file) return;
-
-      // ── New format: .wbworld (encrypted binary) ──
-      if (file.name.toLowerCase().endsWith(".wbworld")) {
-        try {
-          const payload = await decryptWbworld(await file.arrayBuffer());
-          const meta = importWbworldPayload(payload);
-          addConsoleMessage(
-            "success",
-            `Imported world "${meta.name}" (${payload.studioState.objects.length} objects). Full state restored 1:1.`,
-          );
-        } catch (err: any) {
-          addConsoleMessage("error", `Import failed: ${err?.message || err}`);
-        }
-        return;
-      }
-
-      // ── Legacy .json project file (old Save to Computer) ──
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {
-          const data = JSON.parse(ev.target?.result as string);
+          let data = JSON.parse(ev.target?.result as string);
+          // .wbworld container: validate + unwrap the world payload.
+          if (data && data.magic === 'WBWORLD') {
+            if (!data.world || !isValidStudioState(data.world)) {
+              addConsoleMessage('error', 'Not a valid .wbworld file (missing or broken world data)');
+              return;
+            }
+            const name = typeof data.name === 'string' && data.name ? data.name : 'Imported world';
+            restoreStudioState(data.world as StudioProjectState);
+            addConsoleMessage('success', `Imported "${name}" from .wbworld (${data.world.objects.length} objects — full state restored)`);
+            return;
+          }
           if (isValidStudioState(data)) {
             // v13.4 full-fidelity project file: restores terrain, trees,
             // WeildCode variables, physics + world settings 1:1. Big maps
             // show the loading screen while parts mount in batches.
             restoreStudioState(data as StudioProjectState);
-            addConsoleMessage("success", `Loaded project: ${data.objects.length} objects (full state restored)`);
+            addConsoleMessage('success', `Loaded project: ${data.objects.length} objects (full state restored)`);
           } else if (data.objects) {
             // Legacy file (old Save to Computer format or exported map):
             // objects + joints only. Still loads fine.
@@ -2528,12 +2513,12 @@ export function RibbonToolbar() {
             if (data.terrainSettings) {
               useStudioStore.getState().setTerrainSettings(data.terrainSettings);
             }
-            addConsoleMessage("success", `Loaded project: ${data.objects.length} objects`);
+            addConsoleMessage('success', `Loaded project: ${data.objects.length} objects`);
           } else {
-            addConsoleMessage("error", "Unrecognized project file");
+            addConsoleMessage('error', 'Unrecognized project file');
           }
         } catch (err: any) {
-          addConsoleMessage("error", `Failed to load: ${err.message}`);
+          addConsoleMessage('error', `Failed to load: ${err.message}`);
         }
       };
       reader.readAsText(file);
@@ -2687,10 +2672,8 @@ export function RibbonToolbar() {
           <>
             <RibbonGroup label="Save">
               <ToolButton icon={<Globe className="w-4 h-4" />} label="Publish" onClick={() => openPopup('publish')} />
-              {/* v1.0 (r12): Save/Load to Computer are now Export/Import of
-                  tiny encrypted .wbworld files (legacy .json still imports). */}
-              <ToolButton icon={<FileDown className="w-4 h-4" />} label="Export" onClick={() => void handleExportWorld()} title="Export this world as a tiny encrypted .wbworld file" />
-              <ToolButton icon={<FileUp className="w-4 h-4" />} label="Import" onClick={handleImportWorld} title="Import a .wbworld world file (or a legacy .json project)" />
+              <ToolButton icon={<Save className="w-4 h-4" />} label="Export" onClick={handleSaveToComputer} title="Download this world as a .wbworld file (full state: objects, terrain, rules, variables)" />
+              <ToolButton icon={<Upload className="w-4 h-4" />} label="Import" onClick={handleLoadFromComputer} title="Load a .wbworld world file (or a legacy .json project) into the editor" />
             </RibbonGroup>
             <Separator />
             <RibbonGroup label="Project">

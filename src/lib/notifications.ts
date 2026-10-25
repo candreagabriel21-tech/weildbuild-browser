@@ -34,7 +34,8 @@ export type NotifyKind =
   | "friend_request"
   | "friend_accepted"
   | "info"
-  | "announcement";
+  | "announcement"
+  | "welcome";
 
 export interface AppNotification {
   kind: NotifyKind;
@@ -52,11 +53,18 @@ export interface AppNotification {
   letter?: LetterPayload;
 }
 
-/** An announcement ("WeildBuild Update") shown as a full letter. */
+/**
+ * An announcement letter shown in full. `kind` is the eyebrow line above
+ * the title ("WeildBuild Update", "Announcement", "Admin Message",
+ * "Message", a custom kind — or "Welcome Letter", which renders the
+ * letter in pink). Older servers don't send it: the letter falls back
+ * to "WeildBuild Update" (or the welcome default).
+ */
 export interface LetterPayload {
   title: string;
   message: string;
   from: string;
+  kind?: string;
   timestamp?: string;
 }
 
