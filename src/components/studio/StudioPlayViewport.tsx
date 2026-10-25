@@ -25,8 +25,9 @@
  *   • Air control at FULL ground speed with ground like acceleration
  *     (v1.9.4 user request: "make the walking speed when jumping the
  *     normal walking speed")
- *   • Releasing WASD mid air stops the character almost instantly, same
- *     snappy stop as on the ground (v1.9.5 user request)
+ *   • Releasing WASD mid air keeps a SOFT fading drift (tuned to about
+ *     half the old carry); releasing on the ground still stops almost
+ *     instantly (v1.9.6 user tuning)
  *   • Sprint (hold Shift) - 1.7× speed
  *   • Coyote time (100ms grace to jump after leaving a ledge)
  *   • Jump buffering (120ms - press jump early, it queues)
@@ -111,13 +112,20 @@ const JUMP_HORIZONTAL_KEEP = 0.7;  // keep 70% of horizontal speed at jump start
 // normal walking speed"): airborne walk input now steers at FULL ground
 // speed. The old 0.6 cap combined with the weak air acceleration is what
 // made "jump and then walk" barely move the character.
-// v1.9.5 (user report from a published game: "when you release WASD mid
-// jump the character keeps its trajectory"): releasing the keys mid air
-// now uses the SAME snappy stop as the ground. The old gentle 0.12 air
-// drift carried you through the whole jump - precise simple jumps were
-// almost impossible. HOLDING a direction still accelerates at the normal
-// ground rate (v1.9.4 air control is unchanged).
+// v1.9.6 (user tuning: "the drift probably did work but 0.12 was too
+// high"): releasing the keys mid air keeps a SOFT fading drift again
+// (v1.9.5's instant stop felt too strict), but weaker than the old 0.12
+// one. NOTE the number below is the FADE RATE of the drift, not its
+// strength: HIGHER = the drift dies faster = you carry less. The old 0.12
+// kept ~1.9 studs of carry through a full jump (user: too much); 0.05
+// would keep ~3.2 studs (MORE, not less - the number is not the drift
+// amount); 0.25 fades ~2x faster than 0.12 and keeps ~1 stud, landing
+// almost in place.
 const AIR_MOVE_FACTOR = 1.0;        // airborne walk input steers at full speed
+// v1.9.6: how fast the airborne release drift fades (see the note above:
+// higher = less carry). 0.25 = about half the old drift; 0 = never fade
+// (full floaty momentum); 3.5 = the v1.9.5 instant stop.
+const AIR_RELEASE_DECAY = 0.25;
 // (PlayerAnimState - the broadcast walk/jump/dying/sprint flags - lives in
 // components/app/shared.ts next to RemotePlayerData)
 
@@ -883,18 +891,17 @@ function GamePlayerCharacter({
     // v13.8: STOPPING is now ~12x snappier than accelerating on the ground.
     // The old symmetric 0.28 ramp made you glide ~2.5 studs after releasing
     // the keys - deadly on obby platforms ("you slip off!"). Acceleration
-    // keeps the responsive 0.28 ramp; releasing the keys on the ground
-    // stops you in ~0.1s.
+    // keeps the responsive 0.28 ramp; releasing the keys ON THE GROUND
+    // still stops you in ~0.1s.
     // v1.9.4: holding a direction in the air accelerates at the SAME rate
     // as on the ground (the old weak 0.12 ramp is why "jump then walk"
     // barely moved the character).
-    // v1.9.5 (user report from a published game: "when you release WASD mid
-    // jump the character keeps its trajectory"): the airborne release now
-    // uses the SAME snappy 3.5 stop as the ground instead of the gentle
-    // 0.12 drift, so letting go of the keys halts the character almost
-    // instantly, even mid air. Holding a direction still feels exactly
-    // like v1.9.4 (full speed air control, ground rate acceleration).
-    const accelLerp = isWalking ? 0.28 : 3.5;
+    // v1.9.5 made the airborne release an instant stop; v1.9.6 (user:
+    // "the drift probably did work but 0.12 was too high") brings back a
+    // SOFT fading drift at AIR_RELEASE_DECAY, tuned to about half the old
+    // carry. Releasing mid air glides ~1 stud and lands almost in place;
+    // releasing on the ground is still the snappy instant stop.
+    const accelLerp = isGrounded.current ? (isWalking ? 0.28 : 3.5) : (isWalking ? 0.28 : AIR_RELEASE_DECAY);
     const t = 1 - Math.exp(-accelLerp * 30 * dt); // frame-rate independent
     playerVelX.current += (inputX - playerVelX.current) * t;
     playerVelZ.current += (inputZ - playerVelZ.current) * t;
@@ -1049,10 +1056,10 @@ function GamePlayerCharacter({
       // Roblox-style stop - essential for obby platforms).
       // v1.9.4: airborne body steering matches the ground rate while a
       // direction is held (full speed air control).
-      // v1.9.5: releasing the keys mid air now chases zero at the same
-      // snappy 3.5 rate as the ground (was a gentle 0.12 drift that kept
-      // your trajectory through the whole jump).
-      const bodyLerp = (isWalking && !dying) ? 0.28 : 3.5;
+      // v1.9.6: airborne release follows AIR_RELEASE_DECAY (the soft fade,
+      // about half the old 0.12 carry). Ground release stays the crisp 3.5
+      // stop.
+      const bodyLerp = grounded ? ((!isWalking || dying) ? 3.5 : 0.28) : (isWalking && !dying ? 0.28 : AIR_RELEASE_DECAY);
       const tb = 1 - Math.exp(-bodyLerp * 30 * dt); // frame-rate independent
       // 1.0.1: while AIRBORNE the walk input steers toward AIR_MOVE_FACTOR of
       // ground speed. v1.9.4: that factor is now 1.0 (user request: normal
@@ -1064,10 +1071,11 @@ function GamePlayerCharacter({
       const targetVZ = playerVelZ.current * airTarget;
       body.velocity.x += (targetVX - body.velocity.x) * tb;
       body.velocity.z += (targetVZ - body.velocity.z) * tb;
-      // v1.9.5: this crisp hard stop now also applies while AIRBORNE, so
-      // releasing the keys mid jump kills the last bit of drift in the
-      // same frame instead of letting a tiny creep linger through the fall.
-      if (!dying && !isWalking) {
+      // v1.9.6: the hard stop is GROUNDED ONLY again - mid air the soft
+      // AIR_RELEASE_DECAY glide must fade on its own (a hard zero mid air
+      // would visibly hitch the fade); on landing this kills any residual
+      // creep in the first grounded frame.
+      if (grounded && !dying && !isWalking) {
         const hSpeed = Math.hypot(body.velocity.x, body.velocity.z);
         if (hSpeed < 0.75 && hSpeed > 0) {
           body.velocity.set(0, body.velocity.y, 0);
