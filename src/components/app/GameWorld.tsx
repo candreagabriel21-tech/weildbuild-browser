@@ -1381,9 +1381,14 @@ export function resolvePlayerPhysics(
       }
     }
 
-    // ─── Ceiling check (padded XZ) ───
-    if (cx + PR > px - hw && cx - PR < px + hw &&
-        cz + PR > pz - hd && cz - PR < pz + hd) {
+    // ─── Ceiling check (center only XZ) ───
+    // v1.9.4 FAIRER HEAD BONK: the old padded footprint (player radius
+    // added) killed the jump of anyone standing merely NEAR an overhead
+    // block edge, even with their head fully clear of it ("I jumped and it
+    // just cancelled out"). The ceiling now only stops you when your center
+    // is truly under the block, matching the center only ground check.
+    if (cx > px - hw && cx < px + hw &&
+        cz > pz - hd && cz < pz + hd) {
       const primBottom = py - hh;
       if (primBottom < cy + PH && primBottom > cy && velY > 0) {
         if (ceilHit === null || primBottom < ceilHit) {
@@ -1398,8 +1403,19 @@ export function resolvePlayerPhysics(
     // corner (hitbox overlapping the side, feet below the top) had their
     // whole per-frame step zeroed in BOTH directions: they could neither
     // climb up nor step back off - permanently "caught on the edge".
-    const movingAwayX = Math.abs(cx - px) > Math.abs(oldPos[0] - px) + 1e-9;
-    if (!blockedX && !movingAwayX &&
+    // v1.9.4 WALL SLIDE FIX (user report: "if you jump and walk it cancels
+    // out; if you jump and then walk the character barely moves"). The old
+    // test blocked ANY step that was not strictly moving AWAY from the
+    // block center, so a player hugging a wall or block (body within the
+    // padded footprint) had their ENTIRE step cancelled even while moving
+    // PARALLEL to it: walking along a wall froze you, and jumping next to a
+    // building while walking froze the whole jump. A step is now blocked
+    // only when it truly CLOSES the distance to the block, so:
+    //   • walking INTO a face still stops you (approaching gets blocked)
+    //   • sliding ALONG a wall finally works (distance stays constant)
+    //   • walking AWAY was and stays free
+    const approachingX = Math.abs(cx - px) < Math.abs(oldPos[0] - px) - 1e-4;
+    if (!blockedX && approachingX &&
         cx + PR > px - hw && cx - PR < px + hw &&
         oldPos[2] + PR > pz - hd && oldPos[2] - PR < pz + hd &&
         cy < py + hh && cy + PH > py - hh) {
@@ -1421,8 +1437,9 @@ export function resolvePlayerPhysics(
     if (!blockedZ) {
       const testX = blockedX ? oldPos[0] : cx;
       // v13.12: direction-aware, same as the X check (see above).
-      const movingAwayZ = Math.abs(cz - pz) > Math.abs(oldPos[2] - pz) + 1e-9;
-      if (!movingAwayZ &&
+      // v1.9.4 WALL SLIDE FIX: see the approachingX comment above.
+      const approachingZ = Math.abs(cz - pz) < Math.abs(oldPos[2] - pz) - 1e-4;
+      if (approachingZ &&
           testX + PR > px - hw && testX - PR < px + hw &&
           cz + PR > pz - hd && cz - PR < pz + hd &&
           cy < py + hh && cy + PH > py - hh) {
@@ -1542,10 +1559,13 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
   // Player HP tracking
   const [playerHP, setPlayerHP] = useState(100);
   const playerMaxHP = useRef(100);
-  // Shared AudioContext to prevent leaks
-  const sharedAudioContextRef = useRef<AudioContext | null>(null);
+  // v1.9.4: the old second AudioContext here was dead code (nothing ever
+  // used it since the sounds.ts shared context took over), so it is gone.
+  // Every sound on the platform now flows through the ONE shared context in
+  // lib/sounds.ts, whose master gain is the one true volume. Both volume
+  // sliders (Settings and in game) set that same gain.
   // Ref to track gameVolume for use in async callbacks
-  const gameVolumeRef = useRef(gameVolume ?? 80);
+  const gameVolumeRef = useRef(gameVolume ?? 100);
   // Track active animation intervals for cleanup
   const animationIntervalsRef = useRef<NodeJS.Timeout[]>([]);
 
@@ -1606,7 +1626,11 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
                 alert: 'scary_laugh',
               };
               const soundName = soundMap[p.sound as string] || 'used_tool';
-              playSound(soundName, (gameVolumeRef.current / 100) * 0.5);
+              // v1.9.4: no more per sound gameVolume scaling. The shared master
+              // gain (set by the volume sliders) IS the platform volume, so
+              // scaling the sound a second time by the same value made the
+              // slider feel like it barely did anything at the loud end.
+              playSound(soundName, 0.5);
             } catch {}
             break;
           case "teleport_player":
@@ -1998,8 +2022,8 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
 
   // Sync gameVolume prop to ref for use in async callbacks
   useEffect(() => {
-    gameVolumeRef.current = gameVolume ?? 80;
-    setMasterVolume(gameVolume ?? 80);
+    gameVolumeRef.current = gameVolume ?? 100;
+    setMasterVolume(gameVolume ?? 100);
   }, [gameVolume]);
 
   // Preload sound effects on mount
@@ -2007,24 +2031,12 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
     preloadSounds();
   }, []);
 
-  // Cleanup: clear animation intervals and close shared AudioContext on unmount
+  // Cleanup: clear animation intervals on unmount
   useEffect(() => {
     return () => {
       animationIntervalsRef.current.forEach(id => clearInterval(id));
       animationIntervalsRef.current = [];
-      if (sharedAudioContextRef.current && sharedAudioContextRef.current.state !== 'closed') {
-        sharedAudioContextRef.current.close();
-        sharedAudioContextRef.current = null;
-      }
     };
-  }, []);
-
-  // Helper to get or create shared AudioContext
-  const getSharedAudioContext = useCallback((): AudioContext => {
-    if (!sharedAudioContextRef.current || sharedAudioContextRef.current.state === 'closed') {
-      sharedAudioContextRef.current = new AudioContext();
-    }
-    return sharedAudioContextRef.current;
   }, []);
 
   const baseplateSize = game.baseplate_size || 50;

@@ -69,7 +69,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // the Settings volume left off (persisted on this device). It used to
   // hard start at 80 every game, which made the Settings slider look
   // broken: set 20% in Settings, join a game, get 80% again.
-  const [gameVolume, setGameVolume] = useState(() => (typeof window === "undefined" ? 80 : loadVisualSettings().volume));
+  // v1.9.4 (user request): the default volume is 100%, not 80%.
+  const [gameVolume, setGameVolume] = useState(() => (typeof window === "undefined" ? 100 : loadVisualSettings().volume));
   const [gameWorldHP, setGameWorldHP] = useState(100);
   const [gameWorldMaxHP, setGameWorldMaxHP] = useState(100);
   const gamePrimitives = game.primitives || [];
@@ -1347,7 +1348,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 <CardContent className="space-y-4">
                   <div>
                     <div className="flex items-center justify-between mb-1"><span className="text-sm text-slate-300">Volume</span><span className="text-xs text-slate-400">{gameVolume}%</span></div>
-                    <input type="range" min={0} max={100} value={gameVolume} onChange={(e) => setGameVolume(Number(e.target.value))} className="w-full accent-indigo-500" />
+                    {/* v1.9.4: the in-game slider now ALSO saves the volume to the
+                        device settings, so this slider and the Settings one are
+                        always the very same value. The shared master gain applies
+                        it to every sound on the platform, games included. */}
+                    <input type="range" min={0} max={100} value={gameVolume} onChange={(e) => { const v = Number(e.target.value); setGameVolume(v); saveVisualSettings({ volume: v }); }} className="w-full accent-indigo-500" />
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">

@@ -41,7 +41,8 @@ export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
   reduce_motion: false,
   sidebar_position: "right",
   ui_scale: 1,
-  volume: 80,
+  // v1.9.4 (user request): volume starts at 100%, not 80%.
+  volume: 100,
   mobile_controls: "joystick",
   mobile_controls_default: "auto",
 };
@@ -115,11 +116,11 @@ export function applyVisualSettings(s: VisualSettings): void {
   document.documentElement.style.setProperty("--ui-scale", String(s.ui_scale ?? 1));
   try {
     // remember volume for the sound system (same key the old slider used)
-    localStorage.setItem("wb-volume", String(s.volume ?? 80));
+    localStorage.setItem("wb-volume", String(s.volume ?? 100));
   } catch {}
   // v1.9.3 FIX (Volume setting): apply the volume to the shared audio
   // context RIGHT HERE, not only inside games. This runs on app mount
   // and on every settings change (the event listener in page.tsx), so
   // the slider now really holds everywhere: menu, studio and games.
-  setMasterVolume(s.volume ?? 80);
+  setMasterVolume(s.volume ?? 100);
 }

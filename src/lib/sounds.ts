@@ -27,7 +27,8 @@ function readStoredVolumePercent(): number {
     const v = Number(localStorage.getItem("wb-volume"));
     if (Number.isFinite(v)) return Math.max(0, Math.min(100, v));
   } catch {}
-  return 80; // same default as the visual settings
+  // v1.9.4 (user request): volume starts at 100%, not 80%.
+  return 100;
 }
 
 function getAudioContext(): { ctx: AudioContext; gain: GainNode } {

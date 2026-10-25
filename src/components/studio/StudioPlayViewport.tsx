@@ -22,7 +22,9 @@
  *
  *   ── Movement ──
  *   • Velocity-based horizontal movement with momentum (not instant stop)
- *   • Air control (35% of ground control - floaty but steerable jumps)
+ *   • Air control at FULL ground speed with ground like acceleration
+ *     (v1.9.4 user request: "make the walking speed when jumping the
+ *     normal walking speed")
  *   • Sprint (hold Shift) - 1.7× speed
  *   • Coyote time (100ms grace to jump after leaving a ledge)
  *   • Jump buffering (120ms - press jump early, it queues)
@@ -98,11 +100,18 @@ const JUMP_COOLDOWN_SECONDS = 0.5;
 // ~7 studs (~3.5 body heights!) - it felt like being launched. Now:
 //   • JUMP_HORIZONTAL_KEEP - the moment a jump starts, the current
 //     horizontal velocity is scaled down (a hop, not a leap)
-//   • AIR_MOVE_FACTOR - while airborne, the walk input can only steer
-//     toward a FRACTION of ground speed (still steerable, never a launch)
+//   • AIR_MOVE_FACTOR - while airborne, the walk input steers toward
+//     AIR_MOVE_FACTOR of ground speed (1.0 since v1.9.4: normal walking
+//     speed while jumping, per user request)
 // On landing the normal ground control takes over again at full speed.
 const JUMP_HORIZONTAL_KEEP = 0.7;  // keep 70% of horizontal speed at jump start
-const AIR_MOVE_FACTOR = 0.6;       // airborne walk input steers at 60% speed
+// v1.9.4 (user request: "make the walking speed when jumping to be the
+// normal walking speed"): airborne walk input now steers at FULL ground
+// speed. The old 0.6 cap combined with the weak air acceleration is what
+// made "jump and then walk" barely move the character. Releasing the keys
+// mid air still keeps your momentum (obby friendly); only HOLDING a
+// direction accelerates at the normal ground rate.
+const AIR_MOVE_FACTOR = 1.0;        // airborne walk input steers at full speed
 // (PlayerAnimState - the broadcast walk/jump/dying/sprint flags - lives in
 // components/app/shared.ts next to RemotePlayerData)
 
@@ -871,7 +880,11 @@ function GamePlayerCharacter({
     // keeps the responsive 0.28 ramp; releasing the keys on the ground
     // stops you in ~0.1s. In the air you KEEP momentum (classic obby jumps).
     const stopping = !isWalking && (Math.abs(playerVelX.current) > 0.01 || Math.abs(playerVelZ.current) > 0.01);
-    const accelLerp = isGrounded.current ? (stopping ? 3.5 : 0.28) : 0.12;
+    // v1.9.4: holding a direction in the air accelerates at the SAME rate as
+    // on the ground (the old weak 0.12 ramp is why "jump then walk" barely
+    // moved the character). Releasing the keys mid air keeps the gentle
+    // 0.12 momentum decay, so obby jumps keep their drift.
+    const accelLerp = isGrounded.current ? (stopping ? 3.5 : 0.28) : (isWalking ? 0.28 : 0.12);
     const t = 1 - Math.exp(-accelLerp * 30 * dt); // frame-rate independent
     playerVelX.current += (inputX - playerVelX.current) * t;
     playerVelZ.current += (inputZ - playerVelZ.current) * t;
@@ -1024,11 +1037,16 @@ function GamePlayerCharacter({
       // this second stage used to re-add a full 0.28 ramp of slide. A hard
       // stop below 0.75 u/s kills the last bit of creep completely (crisp
       // Roblox-style stop - essential for obby platforms).
-      const bodyLerp = grounded ? ((!isWalking || dying) ? 3.5 : 0.28) : 0.12;
+      // v1.9.4: airborne body steering matches the ground rate while a
+      // direction is held (full speed air control), and keeps the gentle
+      // momentum preserving decay when the keys are released mid air.
+      const bodyLerp = grounded ? ((!isWalking || dying) ? 3.5 : 0.28) : (isWalking && !dying ? 0.28 : 0.12);
       const tb = 1 - Math.exp(-bodyLerp * 30 * dt); // frame-rate independent
-      // 1.0.1: while AIRBORNE the walk input only steers toward a fraction of
-      // ground speed (AIR_MOVE_FACTOR) - jumping keeps your momentum but can
-      // never re-accelerate into a forward launch (user request).
+      // 1.0.1: while AIRBORNE the walk input steers toward AIR_MOVE_FACTOR of
+      // ground speed. v1.9.4: that factor is now 1.0 (user request: normal
+      // walking speed while jumping). A jump START still scales down the
+      // current horizontal velocity (JUMP_HORIZONTAL_KEEP), so a running jump
+      // stays a hop, never a launch.
       const airTarget = grounded ? 1 : AIR_MOVE_FACTOR;
       const targetVX = playerVelX.current * airTarget;
       const targetVZ = playerVelZ.current * airTarget;
