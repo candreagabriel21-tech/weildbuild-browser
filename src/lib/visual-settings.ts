@@ -29,6 +29,9 @@ export interface VisualSettings {
   mobile_controls_default: "auto" | "on" | "off";
 }
 
+// v1.9.3: applying the volume needs the shared audio context (sounds.ts).
+import { setMasterVolume } from "./sounds";
+
 const KEY = "wb-visual-settings";
 export const VISUAL_SETTINGS_CHANGED = "wb:visual-settings-changed";
 
@@ -114,4 +117,9 @@ export function applyVisualSettings(s: VisualSettings): void {
     // remember volume for the sound system (same key the old slider used)
     localStorage.setItem("wb-volume", String(s.volume ?? 80));
   } catch {}
+  // v1.9.3 FIX (Volume setting): apply the volume to the shared audio
+  // context RIGHT HERE, not only inside games. This runs on app mount
+  // and on every settings change (the event listener in page.tsx), so
+  // the slider now really holds everywhere: menu, studio and games.
+  setMasterVolume(s.volume ?? 80);
 }

@@ -5,7 +5,7 @@ import type { UserData, NotificationData } from "@/lib/store";
 import { moderateText } from "./shared";
 import { openLetter } from "@/lib/notifications";
 import { Card, CardContent } from "@/components/ui/card";
-import { Bell, UserPlus, Heart, ShoppingBag, Gamepad2, Info, TriangleAlert, Ban, ShieldCheck, Mail, Shield } from "lucide-react";
+import { Bell, UserPlus, Heart, ShoppingBag, Gamepad2, Info, TriangleAlert, Ban, ShieldCheck, Mail, Shield, Sparkles } from "lucide-react";
 
 // ==================== NOTIFICATIONS VIEW ====================
 // The inbox. v1.0: announcement rows ("WeildBuild Updates") carry the full
@@ -29,15 +29,22 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
             const isModeration = n.type === "warning" || n.type === "banned" || n.type === "unbanned";
             const isAnnouncement = n.type === "announcement";
             const isAdminRole = n.type === "admin_role";
+            // v1.9.3: the welcome keepsake new accounts receive.
+            const isWelcome = n.type === "welcome";
+            // v1.9.3: the category the admin picked (WeildBuild Update,
+            // Announcement, Notice, Admin Message, Important Message,
+            // custom text). Older letters fall back to the classic label.
+            const annCategory = (n.category || "WeildBuild Update").trim() || "WeildBuild Update";
             return (
             <Card
               key={n.id}
-              className={`bg-slate-800/50 border-slate-700/50 ${!n.read ? (isModeration ? "border-amber-500/50" : isAnnouncement ? "border-amber-500/40" : "border-indigo-500/30") : ""} ${n.type === "banned" ? "ring-1 ring-red-500/40" : ""} ${isAnnouncement ? "cursor-pointer hover:bg-slate-800/80 hover:border-amber-500/60 transition-colors" : ""}`}
+              className={`bg-slate-800/50 border-slate-700/50 ${!n.read ? (isModeration ? "border-amber-500/50" : isAnnouncement ? "border-amber-500/40" : isWelcome ? "border-indigo-500/50" : "border-indigo-500/30") : ""} ${n.type === "banned" ? "ring-1 ring-red-500/40" : ""} ${isAnnouncement ? "cursor-pointer hover:bg-slate-800/80 hover:border-amber-500/60 transition-colors" : ""}`}
               onClick={isAnnouncement ? () => openLetter({
                 title: n.title || "WeildBuild Update",
                 message: n.message,
                 from: n.from || "WeildBuild Team",
                 timestamp: n.timestamp,
+                category: n.category,
               }) : undefined}
               data-testid={isAnnouncement ? "wb-announcement-row" : undefined}
             >
@@ -52,20 +59,23 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
                 {n.type === "unbanned" && <ShieldCheck className="w-5 h-5 text-green-400 mt-0.5 shrink-0" />}
                 {n.type === "admin_role" && <Shield className="w-5 h-5 text-red-400 mt-0.5 shrink-0" />}
                 {isAnnouncement && <Mail className="w-5 h-5 text-amber-400 mt-0.5 shrink-0" />}
+                {isWelcome && <Sparkles className="w-5 h-5 text-indigo-400 mt-0.5 shrink-0" />}
                 <div className="flex-1 min-w-0">
                   {n.type === "warning" && <p className="text-[10px] font-bold uppercase tracking-wide text-amber-400 mb-0.5">Official warning</p>}
                   {n.type === "banned" && <p className="text-[10px] font-bold uppercase tracking-wide text-red-400 mb-0.5">Account banned</p>}
                   {n.type === "unbanned" && <p className="text-[10px] font-bold uppercase tracking-wide text-green-400 mb-0.5">Ban lifted</p>}
-                  {isAnnouncement && <p className="text-[10px] font-bold uppercase tracking-wide text-amber-400 mb-0.5">WeildBuild Update</p>}
+                  {isAnnouncement && <p className="text-[10px] font-bold uppercase tracking-wide text-amber-400 mb-0.5">{annCategory}</p>}
                   {isAdminRole && <p className="text-[10px] font-bold uppercase tracking-wide text-red-400 mb-0.5">Admin role</p>}
-                  {isAnnouncement && (n.title || "").trim() !== "" && (
+                  {isWelcome && <p className="text-[10px] font-bold uppercase tracking-wide text-indigo-400 mb-0.5">Welcome</p>}
+                  {(isAnnouncement || isWelcome) && (n.title || "").trim() !== "" && (
                     <p className="text-sm font-semibold text-white">{n.title}</p>
                   )}
                   <p className={`text-sm text-slate-200 ${isAnnouncement ? "line-clamp-2" : ""}`}>{moderateText(n.message)}</p>
                   {isAnnouncement && <p className="text-[11px] text-amber-300/80 mt-1">Click to read the letter</p>}
-                  {/* Announcements show the date only - players in different
-                      time zones shouldn't be confused by a clock time. */}
-                  <p className="text-xs text-slate-500 mt-1">{isAnnouncement
+                  {/* Announcements and the welcome keepsake show the date
+                      only - players in different time zones shouldn't be
+                      confused by a clock time. */}
+                  <p className="text-xs text-slate-500 mt-1">{isAnnouncement || isWelcome
                     ? new Date(n.timestamp).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })
                     : new Date(n.timestamp).toLocaleString()}</p>
                 </div>

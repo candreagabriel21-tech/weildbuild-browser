@@ -52,12 +52,16 @@ export interface AppNotification {
   letter?: LetterPayload;
 }
 
-/** An announcement ("WeildBuild Update") shown as a full letter. */
+/** An announcement ("WeildBuild Update" or any other category) shown as a full letter. */
 export interface LetterPayload {
   title: string;
   message: string;
   from: string;
   timestamp?: string;
+  /** v1.9.3: the category the admin picked when sending (WeildBuild
+   *  Update, Announcement, Notice, Admin Message, Important Message,
+   *  or custom text). Shown as the letter's heading. */
+  category?: string;
 }
 
 /** Window event carrying a notification to the tiny pop-up. */

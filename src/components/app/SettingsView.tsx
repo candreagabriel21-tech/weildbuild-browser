@@ -8,11 +8,12 @@ import { moderateText, isTextClean } from "./shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Shield, Bell, Moon, Info, LogOut, Save, Smartphone, BellRing } from "lucide-react";
+import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { APP_VERSION_DISPLAY } from "@/lib/server-config";
 import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
 import { setMasterVolume } from "@/lib/sounds";
+import { LogoutConfirmButton } from "./LogoutConfirmButton";
 import {
   webNotificationsSupported,
   webNotificationPermission,
@@ -383,7 +384,10 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           <p className="text-sm text-emerald-200">You are in a guest session. <span className="text-emerald-300/80">Signing out deletes the session and everything in it. Create a free account to keep your progress.</span></p>
         </div>
       )}
-      <Button onClick={onLogout} variant="outline" className="w-full border-red-500/30 text-red-400 hover:bg-red-500/10 h-12"><LogOut className="w-5 h-5 mr-2" /> Sign Out</Button>
+      {/* v1.9.3: Sign Out now asks for confirmation first (one accidental
+          tap used to end the session instantly). Guests get the stronger
+          warning: their whole session is deleted on sign out. */}
+      <LogoutConfirmButton isGuest={isGuest} onConfirm={onLogout} variant="full" />
     </div>
   );
 }

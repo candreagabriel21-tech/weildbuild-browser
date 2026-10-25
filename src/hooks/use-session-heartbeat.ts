@@ -171,9 +171,10 @@ export function useSessionHeartbeat(
           });
           break;
         case "announcement":
-          // A WeildBuild Update letter. The pop-up respects the
-          // WeildBuild Updates toggle (+ master toast switch); the letter
-          // itself always stays available from the inbox.
+          // A WeildBuild Update letter (or any other announcement category
+          // since v1.9.3: Notice, Admin Message, custom text, ...). The
+          // pop-up respects the WeildBuild Updates toggle (+ master toast
+          // switch); the letter itself always stays available from the inbox.
           if (!settings.updates || !settings.toasts) break;
           dispatchAppNotification({
             kind: "announcement",
@@ -185,8 +186,15 @@ export function useSessionHeartbeat(
               message,
               from: from || "WeildBuild Team",
               timestamp: n.timestamp,
+              // v1.9.3: the category (letter heading) the admin picked.
+              category: (n as any).category || undefined,
             },
           });
+          break;
+        case "welcome":
+          // v1.9.3: the welcome keepsake for brand new accounts. The big
+          // welcome popup already showed right at signup, so no second
+          // pop-up here: the row simply sits in the inbox forever.
           break;
         case "admin_role":
           // You were promoted/demoted - always worth a pop-up. Also refresh

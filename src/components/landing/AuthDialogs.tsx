@@ -154,7 +154,26 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                 <CardTitle className="text-3xl font-bold bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent sr-only">WeildBuild</CardTitle>
                 <p className="text-slate-400 text-sm mt-2">Let&apos;s start building!</p>
               </CardHeader>
-              <CardContent className="space-y-4 pt-4">
+              <CardContent className="space-y-4 pt-3">
+                {/* v1.9.3: "Continue as Guest" moved UP, right under "Let's
+                    start building!" (fills the empty space there), and made
+                    NARROWER: auto width, centered, same look. It used to be a
+                    full width button above the main action, so it read like
+                    THE thing to click. Now it is a quiet side door. */}
+                <div>
+                  <div className="flex justify-center">
+                    <Button
+                      onClick={handleGuest}
+                      disabled={guestLoading || loading}
+                      className="bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-semibold h-11 border-0 px-10"
+                      title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
+                      data-testid="wb-continue-as-guest"
+                    >
+                      {guestLoading ? 'Starting guest session...' : 'Continue as Guest'}
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-slate-500 text-center mt-1.5">No account needed. Signing out deletes the session.</p>
+                </div>
                 <Tabs value={tab} onValueChange={(v) => { setTab(v as 'login' | 'register'); setError(''); }}>
                   <TabsList className="w-full bg-slate-800">
                     <TabsTrigger value="login" className="flex-1 data-[state=active]:bg-indigo-600">Login</TabsTrigger>
@@ -202,25 +221,6 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                   </motion.p>
                 )}
                 {tab === 'register' && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-dialog" />}
-                {/* v1.0 (r12): green "Continue as Guest" ABOVE the main
-                    Login / Create Account button, separated by a tiny "or". */}
-                <div className="pt-1">
-                  <Button
-                    onClick={handleGuest}
-                    disabled={guestLoading || loading}
-                    className="w-full bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-semibold h-11 border-0"
-                    title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
-                    data-testid="wb-continue-as-guest"
-                  >
-                    {guestLoading ? 'Starting guest session...' : 'Continue as Guest'}
-                  </Button>
-                  <p className="text-[11px] text-slate-500 text-center mt-1.5">No account needed. Signing out deletes the session.</p>
-                  <div className="flex items-center gap-2 pt-2.5 pb-0.5" aria-hidden="true">
-                    <span className="h-px flex-1 bg-slate-700/70" />
-                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">or</span>
-                    <span className="h-px flex-1 bg-slate-700/70" />
-                  </div>
-                </div>
                 <Button
                   onClick={handleSubmit}
                   disabled={loading || guestLoading || !username || !password || (tab === 'register' && !agreed)}

@@ -49,8 +49,10 @@ export function AdminView({ user }: { user: UserData }) {
 
   const isTopAdmin = user.admin_role === "top_admin";
 
-  // ─── v1.0: Announcements (WeildBuild Updates) - TOP ADMIN ONLY ───
+  // ─── v1.0: Announcements - TOP ADMIN ONLY ───
   // Write a message, pick who receives it (one, several or ALL players),
+  // pick the TYPE of announcement (v1.9.3: WeildBuild Update, Announcement,
+  // Notice, Admin Message, Important Message, or a custom label), then
   // send it as a letter: online players get a small toast they can click
   // to read the whole thing; everyone finds it in their notification inbox.
   const [annTitle, setAnnTitle] = useState("");
@@ -59,6 +61,16 @@ export function AdminView({ user }: { user: UserData }) {
   const [annRecipients, setAnnRecipients] = useState<string[]>([]);
   const [annInput, setAnnInput] = useState("");
   const [annSending, setAnnSending] = useState(false);
+  // v1.9.3: the announcement category. "custom" frees the label so the
+  // admin can type any type they need for the occasion.
+  const [annType, setAnnType] = useState("WeildBuild Update");
+  const [annCustomType, setAnnCustomType] = useState("");
+
+  // The fixed choices. "Custom..." unlocks the free text input.
+  const ANNOUNCEMENT_TYPES = ["WeildBuild Update", "Announcement", "Notice", "Admin Message", "Important Message", "Custom..."];
+
+  // The category that actually gets sent (custom text wins when picked).
+  const annCategory = (annType === "Custom..." ? annCustomType.trim() : annType) || "WeildBuild Update";
 
   const addAnnRecipient = () => {
     const name = annInput.trim();
@@ -80,6 +92,10 @@ export function AdminView({ user }: { user: UserData }) {
       toast({ title: "Pick at least one recipient", description: "Add usernames, or switch to All players.", variant: "destructive" });
       return;
     }
+    if (annType === "Custom..." && !annCustomType.trim()) {
+      toast({ title: "Name your custom type", description: "Write what kind of announcement this is.", variant: "destructive" });
+      return;
+    }
     setAnnSending(true);
     try {
       const result = await apiFetch("/admin/announce", {
@@ -87,6 +103,7 @@ export function AdminView({ user }: { user: UserData }) {
         body: JSON.stringify({
           title: annTitle.trim(),
           message,
+          category: annCategory,
           recipients: annToAll ? "all" : annRecipients,
         }),
       }) as any;
@@ -95,11 +112,12 @@ export function AdminView({ user }: { user: UserData }) {
           ? ` (unknown skipped: ${result.skippedUnknown.join(", ")})` : "";
         toast({
           title: `Announcement sent to ${result.recipientCount} player${result.recipientCount === 1 ? "" : "s"}`,
-          description: `"${result.title}" is on its way as a WeildBuild Update.${skipped}`,
+          description: `"${result.title}" is on its way as a ${result.category || "WeildBuild Update"}.${skipped}`,
         });
         setAnnTitle("");
         setAnnMessage("");
         setAnnRecipients([]);
+        setAnnCustomType("");
       }
     } catch (e: any) {
       toast({ title: "Could not send the announcement", description: e?.message, variant: "destructive" });
@@ -212,10 +230,36 @@ export function AdminView({ user }: { user: UserData }) {
           <CardHeader className="pb-2">
             <CardTitle className="text-lg text-white flex items-center gap-2">
               <Megaphone className="w-5 h-5 text-amber-400" /> Announcements
-              <Badge variant="outline" className="border-amber-500/50 text-amber-400 text-[10px] ml-1">WeildBuild Updates</Badge>
+              <Badge variant="outline" className="border-amber-500/50 text-amber-400 text-[10px] ml-1">Letters to players</Badge>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            {/* v1.9.3: the announcement TYPE. It becomes the letter's heading,
+                so players immediately know what kind of message it is. */}
+            <div>
+              <label className="text-xs font-medium text-slate-400 mb-1.5 block">Type</label>
+              <div className="flex flex-wrap gap-1.5">
+                {ANNOUNCEMENT_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    onClick={() => setAnnType(type)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all ${annType === type ? "bg-amber-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}
+                  >
+                    {type === "Custom..." ? <span className="inline-flex items-center gap-1"><Plus className="w-3 h-3" /> Custom...</span> : type}
+                  </button>
+                ))}
+              </div>
+              {annType === "Custom..." && (
+                <Input
+                  value={annCustomType}
+                  onChange={(e) => setAnnCustomType(e.target.value)}
+                  placeholder="e.g. Event Reminder, Maintenance, Contest..."
+                  maxLength={40}
+                  className="bg-slate-900/60 border-slate-700 text-white placeholder:text-slate-600 h-9 mt-2"
+                  data-testid="wb-ann-custom-type"
+                />
+              )}
+            </div>
             <div>
               <label className="text-xs font-medium text-slate-400 mb-1 block">Title (optional)</label>
               <Input
@@ -299,11 +343,12 @@ export function AdminView({ user }: { user: UserData }) {
                   size="sm"
                   variant="outline"
                   className="border-slate-600 text-slate-300 hover:bg-slate-700"
-                  disabled={!annMessage.trim()}
+                  disabled={!annMessage.trim() || (annType === "Custom..." && !annCustomType.trim())}
                   onClick={() => openLetter({
                     title: annTitle.trim() || "WeildBuild Update",
                     message: annMessage.trim() || "(write your message to preview it here)",
                     from: user.username,
+                    category: annCategory,
                   })}
                   title="See exactly how the letter will look"
                 >

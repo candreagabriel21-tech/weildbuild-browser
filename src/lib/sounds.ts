@@ -13,12 +13,30 @@ const audioBufferCache = new Map<string, AudioBuffer>();
 let sharedContext: AudioContext | null = null;
 let masterGain: GainNode | null = null;
 
+/**
+ * v1.9.3 FIX (Volume setting): read the persisted master volume from
+ * localStorage (the same key applyVisualSettings writes: "wb-volume").
+ * Before, the AudioContext was ALWAYS created with a hard coded 0.5
+ * gain, so the Settings slider only held until the next reload (and
+ * never applied outside a running game). Now the stored value is the
+ * one true source: it seeds the context at creation and is re applied
+ * on every settings change.
+ */
+function readStoredVolumePercent(): number {
+  try {
+    const v = Number(localStorage.getItem("wb-volume"));
+    if (Number.isFinite(v)) return Math.max(0, Math.min(100, v));
+  } catch {}
+  return 80; // same default as the visual settings
+}
+
 function getAudioContext(): { ctx: AudioContext; gain: GainNode } {
   if (!sharedContext || sharedContext.state === 'closed') {
     sharedContext = new AudioContext();
     masterGain = sharedContext.createGain();
     masterGain.connect(sharedContext.destination);
-    masterGain.gain.value = 0.5;
+    // v1.9.3: start from the PERSISTED volume, not a hard coded 50%.
+    masterGain.gain.value = readStoredVolumePercent() / 100;
   }
   if (sharedContext.state === 'suspended') {
     sharedContext.resume();

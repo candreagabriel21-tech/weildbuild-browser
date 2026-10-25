@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Gamepad2, ShoppingBag, User, LogOut, Plus, Users, Play, Coins,
+  Gamepad2, ShoppingBag, User, Plus, Users, Play, Coins,
   Palette, Home, MessageCircle, Star, ChevronRight, Sparkles, Globe,
   Heart, Send, Eye, MousePointer2, Trash2, Box, Cylinder, Triangle,
   Move, RotateCcw, Settings, Bell, Search, UserPlus, UserMinus,
@@ -49,6 +49,8 @@ import { InventoryView } from "@/components/app/InventoryView";
 import { SettingsView } from "@/components/app/SettingsView";
 import { VoteView } from "@/components/app/VoteView";
 import { GamePlayer } from "@/components/app/GamePlayer";
+import { WelcomePopup } from "@/components/app/WelcomePopup";
+import { LogoutConfirmButton } from "@/components/app/LogoutConfirmButton";
 
 // ==================== MAIN APP ====================
 export default function WeildBuildApp() {
@@ -73,6 +75,16 @@ export default function WeildBuildApp() {
   const [isTestPlay, setIsTestPlay] = useState(false);
   const [testPlayKey, setTestPlayKey] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // v1.9.3 FIX (Sidebar Position setting): the layout used to read the
+  // position from user.visual_settings (the SERVER profile), but the
+  // Settings page saves it to device localStorage (v13.3 change), so the
+  // two never talked and the toggle did nothing. The position now comes
+  // from the device settings and updates LIVE through the same event the
+  // Settings page fires on every click.
+  const [sidebarPosition, setSidebarPosition] = useState<"right" | "left" | "top" | "bottom">("right");
+  // v1.9.3: the one time welcome popup for brand new accounts (shown
+  // right after signup, then never again on this device).
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
   // ─── v13.9: published-game editing session ───
   // editGameId holds the id of the published game being edited in the studio
   // (set by Inventory ▸ Edit). While set, the studio loads that game and its
@@ -162,11 +174,32 @@ export default function WeildBuildApp() {
     const apply = () => {
       const s = loadVisualSettings(user?.visual_settings as any);
       applyVisualSettings(s);
+      // v1.9.3: sidebar position from the DEVICE settings, updated live.
+      const pos = s.sidebar_position;
+      setSidebarPosition(pos === "left" || pos === "top" || pos === "bottom" ? pos : "right");
     };
     apply();
     window.addEventListener(VISUAL_SETTINGS_CHANGED, apply);
     return () => window.removeEventListener(VISUAL_SETTINGS_CHANGED, apply);
   }, [user?.visual_settings]);
+
+  // v1.9.3: the welcome popup fires ONCE, right after signup. The
+  // register flow left a flag in sessionStorage; consume it the first
+  // moment we have the logged in user (plus a device level "already
+  // welcomed" marker so a restored tab or a duplicated flag can never
+  // show it twice).
+  useEffect(() => {
+    if (!isLoggedIn || !user) return;
+    try {
+      const pending = sessionStorage.getItem("wb_welcome_pending");
+      if (pending !== user.username) return;
+      sessionStorage.removeItem("wb_welcome_pending");
+      const seenKey = `wb_welcomed_${user.username}`;
+      if (localStorage.getItem(seenKey) === "1") return;
+      localStorage.setItem(seenKey, "1");
+      setWelcomeOpen(true); // eslint-disable-line react-hooks/set-state-in-effect
+    } catch {}
+  }, [isLoggedIn, user?.username]);
 
   // Fetch games & items only after login
   useEffect(() => {
@@ -320,7 +353,7 @@ export default function WeildBuildApp() {
     // WeildBuild Update letter (instant push; the inbox row arrives with
     // the same content). Muting here only hides the pop-up - the letter is
     // still in the inbox.
-    socket.on("announcement:new", (payload: { title?: string; message?: string; from?: string } | undefined) => {
+    socket.on("announcement:new", (payload: { title?: string; message?: string; from?: string; category?: string } | undefined) => {
       fetchNotifications(user.username);
       const message = typeof payload?.message === "string" ? payload.message : "";
       if (!message) return;
@@ -335,6 +368,9 @@ export default function WeildBuildApp() {
         message,
         from: payload?.from || "WeildBuild Team",
         timestamp: new Date().toISOString(),
+        // v1.9.3: the category the admin picked (WeildBuild Update,
+        // Notice, custom text, ...). The letter shows it as its heading.
+        category: payload?.category,
       };
       dispatchAppNotification({
         kind: "announcement",
@@ -474,14 +510,13 @@ export default function WeildBuildApp() {
       : []),
   ];
 
-  const sidebarPosition = (user?.visual_settings?.sidebar_position || "right") as "right" | "left" | "top" | "bottom";
+  // 1.0.3: on phones (< md) the desktop sidebar is HIDDEN (see the
+  // aside below + .wb-chrome-pad in globals.css) - the bottom navigation bar
+  // takes over. Before, the fixed 224px sidebar rendered on 390px screens
+  // too, squeezing the content into an unusable ~160px column.
   const isHorizontalSidebar = sidebarPosition === "top" || sidebarPosition === "bottom";
   const sidebarW = sidebarCollapsed ? 64 : 224; // w-16 = 64px, w-56 = 224px
   const sidebarH = sidebarCollapsed ? 48 : 56; // h-12 = 48px, h-14 = 56px
-  // 1.0.3: on phones (< md) the desktop sidebar is HIDDEN (see the aside
-  // below + .wb-chrome-pad in globals.css) - the bottom navigation bar
-  // takes over. Before, the fixed 224px sidebar rendered on 390px screens
-  // too, squeezing the content into an unusable ~160px column.
   const showSidebarChrome = !playingGame && view !== "create";
 
   return (
@@ -643,10 +678,10 @@ export default function WeildBuildApp() {
                   <UserPlus className="w-4 h-4 mr-1.5" /> Create Account
                 </Button>
               )}
+              {/* v1.9.3: the top bar sign out button asks for confirmation
+                  first, exactly like the Settings one. */}
               {!playingGame && (
-                <Button variant="ghost" size="sm" onClick={logout} className="text-slate-400 hover:text-red-400 h-8 w-8 p-0">
-                  <LogOut className="w-4 h-4" />
-                </Button>
+                <LogoutConfirmButton isGuest={!!user?.is_guest} onConfirm={logout} variant="icon" />
               )}
             </div>
           </div>
@@ -760,6 +795,8 @@ export default function WeildBuildApp() {
             </div>
           </nav>
         )}
+        {/* v1.9.3: the one time welcome popup for brand new accounts */}
+        <WelcomePopup open={welcomeOpen} username={user?.username || ""} onClose={() => setWelcomeOpen(false)} />
       </div>
     </div>
   );

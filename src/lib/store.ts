@@ -155,9 +155,11 @@ export interface ChatMessage {
 
 export interface NotificationData {
   id: string;
-  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned" | "announcement" | "admin_role";
+  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned" | "announcement" | "admin_role" | "welcome";
   /** Optional headline (announcement letters use it as the subject). */
   title?: string;
+  /** v1.9.3: the announcement category (WeildBuild Update, Notice, custom text, ...). */
+  category?: string;
   message: string;
   from?: string;
   read: boolean;
@@ -407,6 +409,11 @@ export const useAuth = create<AuthState>((set, get) => ({
         saveUserToLocal(result.user);
         if (result.sessionToken) saveSessionToken(result.sessionToken);
         set({ user: result.user, isLoggedIn: true });
+        // v1.9.3: flag the one time welcome popup. The app root sees it
+        // as soon as the logged in view renders, shows the welcome
+        // screen, then clears the flag: it appears exactly once, right
+        // after signup (the inbox keeps the welcome letter forever).
+        try { sessionStorage.setItem("wb_welcome_pending", username); } catch {}
         return { success: true };
       }
       return { success: false, error: result.error };

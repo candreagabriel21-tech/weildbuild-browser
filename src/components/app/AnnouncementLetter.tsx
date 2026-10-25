@@ -109,8 +109,12 @@ export function AnnouncementLetter() {
                     height={56}
                     className="w-14 h-14 rounded-2xl object-contain shadow-lg shadow-indigo-950/40 ring-1 ring-indigo-400/30"
                   />
+                  {/* v1.9.3: the heading is the CATEGORY the admin picked
+                      when sending (WeildBuild Update, Announcement, Notice,
+                      Admin Message, Important Message, or custom text).
+                      Older letters without one keep the classic label. */}
                   <h2 className="text-xl font-bold bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent mt-2.5">
-                    WeildBuild Update
+                    {letter.category || "WeildBuild Update"}
                   </h2>
                   <p className="text-[11px] text-slate-500 mt-1">
                     From: <span className="text-slate-400 font-medium">{letter.from}</span>

@@ -29,7 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings } from "@/lib/visual-settings";
+import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings } from "@/lib/visual-settings";
 import { setActiveDmChat } from "@/lib/notifications";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
@@ -65,7 +65,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const [dmMessages, setDmMessages] = useState<{ from?: string; sender?: string; to?: string; content: string; timestamp?: string }[]>([]);
   const [dmInput, setDmInput] = useState("");
   const dmScrollRef = useRef<HTMLDivElement>(null);
-  const [gameVolume, setGameVolume] = useState(80);
+  // v1.9.3 FIX (Volume setting): the in-game volume slider starts where
+  // the Settings volume left off (persisted on this device). It used to
+  // hard start at 80 every game, which made the Settings slider look
+  // broken: set 20% in Settings, join a game, get 80% again.
+  const [gameVolume, setGameVolume] = useState(() => (typeof window === "undefined" ? 80 : loadVisualSettings().volume));
   const [gameWorldHP, setGameWorldHP] = useState(100);
   const [gameWorldMaxHP, setGameWorldMaxHP] = useState(100);
   const gamePrimitives = game.primitives || [];
