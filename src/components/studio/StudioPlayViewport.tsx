@@ -25,6 +25,8 @@
  *   • Air control at FULL ground speed with ground like acceleration
  *     (v1.9.4 user request: "make the walking speed when jumping the
  *     normal walking speed")
+ *   • Releasing WASD mid air stops the character almost instantly, same
+ *     snappy stop as on the ground (v1.9.5 user request)
  *   • Sprint (hold Shift) - 1.7× speed
  *   • Coyote time (100ms grace to jump after leaving a ledge)
  *   • Jump buffering (120ms - press jump early, it queues)
@@ -108,9 +110,13 @@ const JUMP_HORIZONTAL_KEEP = 0.7;  // keep 70% of horizontal speed at jump start
 // v1.9.4 (user request: "make the walking speed when jumping to be the
 // normal walking speed"): airborne walk input now steers at FULL ground
 // speed. The old 0.6 cap combined with the weak air acceleration is what
-// made "jump and then walk" barely move the character. Releasing the keys
-// mid air still keeps your momentum (obby friendly); only HOLDING a
-// direction accelerates at the normal ground rate.
+// made "jump and then walk" barely move the character.
+// v1.9.5 (user report from a published game: "when you release WASD mid
+// jump the character keeps its trajectory"): releasing the keys mid air
+// now uses the SAME snappy stop as the ground. The old gentle 0.12 air
+// drift carried you through the whole jump - precise simple jumps were
+// almost impossible. HOLDING a direction still accelerates at the normal
+// ground rate (v1.9.4 air control is unchanged).
 const AIR_MOVE_FACTOR = 1.0;        // airborne walk input steers at full speed
 // (PlayerAnimState - the broadcast walk/jump/dying/sprint flags - lives in
 // components/app/shared.ts next to RemotePlayerData)
@@ -878,13 +884,17 @@ function GamePlayerCharacter({
     // The old symmetric 0.28 ramp made you glide ~2.5 studs after releasing
     // the keys - deadly on obby platforms ("you slip off!"). Acceleration
     // keeps the responsive 0.28 ramp; releasing the keys on the ground
-    // stops you in ~0.1s. In the air you KEEP momentum (classic obby jumps).
-    const stopping = !isWalking && (Math.abs(playerVelX.current) > 0.01 || Math.abs(playerVelZ.current) > 0.01);
-    // v1.9.4: holding a direction in the air accelerates at the SAME rate as
-    // on the ground (the old weak 0.12 ramp is why "jump then walk" barely
-    // moved the character). Releasing the keys mid air keeps the gentle
-    // 0.12 momentum decay, so obby jumps keep their drift.
-    const accelLerp = isGrounded.current ? (stopping ? 3.5 : 0.28) : (isWalking ? 0.28 : 0.12);
+    // stops you in ~0.1s.
+    // v1.9.4: holding a direction in the air accelerates at the SAME rate
+    // as on the ground (the old weak 0.12 ramp is why "jump then walk"
+    // barely moved the character).
+    // v1.9.5 (user report from a published game: "when you release WASD mid
+    // jump the character keeps its trajectory"): the airborne release now
+    // uses the SAME snappy 3.5 stop as the ground instead of the gentle
+    // 0.12 drift, so letting go of the keys halts the character almost
+    // instantly, even mid air. Holding a direction still feels exactly
+    // like v1.9.4 (full speed air control, ground rate acceleration).
+    const accelLerp = isWalking ? 0.28 : 3.5;
     const t = 1 - Math.exp(-accelLerp * 30 * dt); // frame-rate independent
     playerVelX.current += (inputX - playerVelX.current) * t;
     playerVelZ.current += (inputZ - playerVelZ.current) * t;
@@ -1028,9 +1038,9 @@ function GamePlayerCharacter({
       }
 
       // Horizontal control: steer the REAL velocity toward the smoothed
-      // input (playerVelX/Z above). Responsive on the ground, floaty in the
-      // air - same feel as before, but the physics solver owns the outcome,
-      // so walls/ramps/pushing parts all behave physically.
+      // input (playerVelX/Z above). Responsive on the ground, full control
+      // in the air, but the physics solver owns the outcome, so
+      // walls/ramps/pushing parts all behave physically.
       // (While dying the input stays zeroed - see above.)
       // v13.8: when there's no walk input on the ground, chase the (rapidly
       // decaying) target FAST so the body actually stops with the input -
@@ -1038,9 +1048,11 @@ function GamePlayerCharacter({
       // stop below 0.75 u/s kills the last bit of creep completely (crisp
       // Roblox-style stop - essential for obby platforms).
       // v1.9.4: airborne body steering matches the ground rate while a
-      // direction is held (full speed air control), and keeps the gentle
-      // momentum preserving decay when the keys are released mid air.
-      const bodyLerp = grounded ? ((!isWalking || dying) ? 3.5 : 0.28) : (isWalking && !dying ? 0.28 : 0.12);
+      // direction is held (full speed air control).
+      // v1.9.5: releasing the keys mid air now chases zero at the same
+      // snappy 3.5 rate as the ground (was a gentle 0.12 drift that kept
+      // your trajectory through the whole jump).
+      const bodyLerp = (isWalking && !dying) ? 0.28 : 3.5;
       const tb = 1 - Math.exp(-bodyLerp * 30 * dt); // frame-rate independent
       // 1.0.1: while AIRBORNE the walk input steers toward AIR_MOVE_FACTOR of
       // ground speed. v1.9.4: that factor is now 1.0 (user request: normal
@@ -1052,7 +1064,10 @@ function GamePlayerCharacter({
       const targetVZ = playerVelZ.current * airTarget;
       body.velocity.x += (targetVX - body.velocity.x) * tb;
       body.velocity.z += (targetVZ - body.velocity.z) * tb;
-      if (grounded && !dying && !isWalking) {
+      // v1.9.5: this crisp hard stop now also applies while AIRBORNE, so
+      // releasing the keys mid jump kills the last bit of drift in the
+      // same frame instead of letting a tiny creep linger through the fall.
+      if (!dying && !isWalking) {
         const hSpeed = Math.hypot(body.velocity.x, body.velocity.z);
         if (hSpeed < 0.75 && hSpeed > 0) {
           body.velocity.set(0, body.velocity.y, 0);
