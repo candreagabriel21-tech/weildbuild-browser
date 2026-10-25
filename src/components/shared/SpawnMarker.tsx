@@ -117,7 +117,7 @@ export function SpawnMarker({ position = [0, 0, 0], team = 'Neutral', color, tra
 
 /**
  * Grid Lines - the baseplate's top texture, rendered directly on the surface.
- * Produces a Roblox-style grid with minor (every 1 stud) and major (every 10 studs) lines.
+ * Produces a classic game-style grid with minor (every 1 stud) and major (every 10 studs) lines.
  * Properly sized to match the baseplate dimensions.
  */
 export function GridLines({ size, y = 0.005 }: { size: number; y?: number }) {

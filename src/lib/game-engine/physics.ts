@@ -357,12 +357,12 @@ export class PhysicsWorld {
   characterSize: { x: number; y: number; z: number } = { ...DEFAULT_CHARACTER_HITBOX_SIZE };
   private characterMaterial: CANNON.Material | null = null;
   /** v13.7: high-friction variant - the character body switches to this
-   *  while standing still (planted on slopes, Roblox-like) and back to the
+   *  while standing still (planted on slopes, classic-style) and back to the
    *  frictionless one while moving (slides along walls/ramps freely). */
   private characterStandingMaterial: CANNON.Material | null = null;
 
   /** v13.6: the void line - unanchored parts that fall below it are deleted
-   * (like Roblox). Computed at play start by PhysicsSimulation. */
+   * (classic building game behavior). Computed at play start by PhysicsSimulation. */
   voidY: number = -50;
 
   constructor(settings: PhysicsSettings) {

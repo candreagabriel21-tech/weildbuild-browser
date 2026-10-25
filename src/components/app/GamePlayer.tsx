@@ -128,7 +128,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       const result = await apiFetch("/admin/moderate", { method: "POST", body: JSON.stringify(body) }) as any;
       if (result?.success) {
         if (action === "warn") addSystemMessage(`Warning sent to ${username}: "${reason}"`);
-        else if (action === "ban") addSystemMessage(`${username} has been banned — reason: ${reason}`);
+        else if (action === "ban") addSystemMessage(`${username} has been banned. Reason: ${reason}`);
         else if (action === "unban") addSystemMessage(`${username}'s ban has been removed. They can log in again.`);
         else if (action === "make_admin") addSystemMessage(`${username} is now an admin! They got the Admin panel + a notification.`);
         else if (action === "remove_admin") addSystemMessage(`${username}'s admin role has been removed. They are a regular player again.`);
@@ -333,7 +333,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.id, isTestPlay]);
 
-  // 1.0.1: the Roblox-style loading screen now lives INSIDE
+  // 1.0.1: the classic game loading screen now lives INSIDE
   // StudioPlayViewport (loadingTitle/loadingSubtitle props) - one screen,
   // every play path, with fade-in + fade-out.
 

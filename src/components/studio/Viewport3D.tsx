@@ -714,7 +714,7 @@ function PartEffectVisual({ effect, partSize }: { effect: PartEffect; partSize: 
       //      brightness collapses with the SQUARE of distance - a "3" light
       //      was nearly invisible 2-3 units away and then cut off hard at
       //      its range. decay=1 gives a natural, even falloff across the
-      //      whole range (like Roblox's PointLight).
+      //      whole range (like classic building games' PointLight).
       //   2. the light hovered at part-top + 0.5 - for parts embedded in
       //      walls/ceilings that meant the light leaked onto one side only.
       <group position={[0, 0, 0]}>
@@ -1357,7 +1357,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   // Show gizmo for Move/Rotate/Scale tools, AND for Select tool when a group is selected.
   if (activeTool !== 'Move' && activeTool !== 'Rotate' && activeTool !== 'Scale' && !(activeTool === 'Select' && isGroupSelection)) return null;
   // v13.4: single-part Scale is handled by the FACE HANDLES (FaceScaleHighlights)
-  // which anchor the opposite face like Roblox Studio. The TransformControls
+  // which anchor the opposite face like classic studio editors. The TransformControls
   // scale gizmo is only used for multi-part / group scale.
   // v1.0.2: the character exception is gone - body parts and the
   // CharacterRoot resize with the same face handles as every other shape
@@ -1891,7 +1891,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     });
 
     // v13.6: the void line - parts that fall below it are deleted (like
-    // Roblox). 30 units under the lowest part, but never higher than -50.
+    // classic building games). 30 units under the lowest part, but never higher than -50.
     let lowestBottom = 0;
     for (const p of queue) {
       const bottom = p.position.y - p.size.y / 2;
@@ -2086,10 +2086,10 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
         }
       }
 
-      // ─── v13.6: parts that fell into the void are deleted (like Roblox) ───
+      // ─── v13.6: parts that fell into the void are deleted (like classic building games) ───
       // Unanchored parts below the world's void line are removed from the
       // physics world AND the scene. Stop Play brings them back (the play
-      // snapshot is restored), exactly like test-playing in Roblox Studio.
+      // snapshot is restored), exactly like test-playing in a classic studio editor.
       const voidY = world.voidY;
       const fallen: string[] = [];
       for (const id of activeIds) {
@@ -3588,7 +3588,7 @@ export function VisibilityManager() {
 // The F key writes cameraFocusRequest into the store (see RibbonToolbar).
 // This handler animates the editor camera: the orbit target glides to the
 // object's center while the camera keeps its viewing direction at a distance
-// that frames the object - the same behavior as Roblox Studio's F key.
+// that frames the object - the same behavior as classic studio editors' F key.
 function CameraFocusHandler({ orbitControlsRef }: { orbitControlsRef: React.MutableRefObject<any> }) {
   const { camera } = useThree();
   const animRef = useRef<{
@@ -3720,7 +3720,7 @@ function PlacementGhost() {
           const pos = hit.point.clone().addScaledVector(hit.normal, half);
           // v13.7: when Snap is on, spawned parts snap to the grid too -
           // the user asked for spawning + dragging to respect the snap
-          // toggle. Snap the part CENTER on all axes (like Roblox Studio).
+          // toggle. Snap the part CENTER on all axes (like classic studio editors).
           if (store.snapToGrid) {
             const g = store.gridSize;
             pos.set(Math.round(pos.x / g) * g, Math.round(pos.y / g) * g, Math.round(pos.z / g) * g);
@@ -3728,7 +3728,7 @@ function PlacementGhost() {
           useStudioStore.getState().updateObject(newId, { position: { x: pos.x, y: pos.y, z: pos.z } } as any);
         }
       }
-      // Single placement, like Roblox: exit placement mode after placing.
+      // Single placement, like classic building games: exit placement mode after placing.
       useStudioStore.getState().cancelPlacement();
     };
 

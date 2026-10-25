@@ -18,7 +18,8 @@
 //
 // SECURITY NOTE (agreed with the owner): the AES key is derived from a
 // constant shipped inside the app. That stops casual reading/editing of
-// .wbworld files - the same tradeoff Roblox makes with its format - but
+// .wbworld files - the same tradeoff classic building games make with
+// their formats - but
 // a determined expert can still extract it. It is NOT a secrecy wall;
 // the authoritative copies of every published world live on the server.
 //

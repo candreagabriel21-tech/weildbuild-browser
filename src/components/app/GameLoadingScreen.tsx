@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // ═══════════════════════════════════════════════════════════════════
-// GameLoadingScreen (1.0.1) - the Roblox-style game load curtain.
+// GameLoadingScreen (1.0.1) - the classic game load curtain.
 //
 // When a game starts it covers everything with the same look as the app's
 // launch splash (dark radial gradient + faint studio grid + floating

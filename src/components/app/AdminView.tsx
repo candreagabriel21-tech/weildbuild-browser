@@ -532,7 +532,7 @@ export function AdminView({ user }: { user: UserData }) {
                                   {busy === `ban:${row.username}` ? <Loader2 className="w-4 h-4 animate-spin" /> : "Ban"}
                                 </Button>
                               </div>
-                              <p className="text-[10px] text-slate-600">A reason is required — the player sees it when they try to log in.</p>
+                              <p className="text-[10px] text-slate-600">A reason is required. The player sees it when they try to log in.</p>
                             </div>
                           )}
 

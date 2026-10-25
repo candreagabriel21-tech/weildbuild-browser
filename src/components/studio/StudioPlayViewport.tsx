@@ -25,9 +25,9 @@
  *   • Air control at FULL ground speed with ground like acceleration
  *     (v1.9.4 user request: "make the walking speed when jumping the
  *     normal walking speed")
- *   • Releasing WASD mid air keeps a SOFT fading drift (tuned to about
- *     half the old carry); releasing on the ground still stops almost
- *     instantly (v1.9.6 user tuning)
+ *   • Releasing WASD mid air keeps a small fading drift that bleeds off
+ *     as you fall forward; airborne walking steers a little slower than
+ *     on the ground; ground release still stops almost instantly (v1.9.7)
  *   • Sprint (hold Shift) - 1.7× speed
  *   • Coyote time (100ms grace to jump after leaving a ledge)
  *   • Jump buffering (120ms - press jump early, it queues)
@@ -104,28 +104,28 @@ const JUMP_COOLDOWN_SECONDS = 0.5;
 //   • JUMP_HORIZONTAL_KEEP - the moment a jump starts, the current
 //     horizontal velocity is scaled down (a hop, not a leap)
 //   • AIR_MOVE_FACTOR - while airborne, the walk input steers toward
-//     AIR_MOVE_FACTOR of ground speed (1.0 since v1.9.4: normal walking
-//     speed while jumping, per user request)
+//     AIR_MOVE_FACTOR of ground speed (0.85 since v1.9.7: slightly slower
+//     than ground walking; the old 1.0 felt a touch too fast in the air)
 // On landing the normal ground control takes over again at full speed.
 const JUMP_HORIZONTAL_KEEP = 0.7;  // keep 70% of horizontal speed at jump start
 // v1.9.4 (user request: "make the walking speed when jumping to be the
-// normal walking speed"): airborne walk input now steers at FULL ground
+// normal walking speed"): airborne walk input steers at FULL ground
 // speed. The old 0.6 cap combined with the weak air acceleration is what
 // made "jump and then walk" barely move the character.
-// v1.9.6 (user tuning: "the drift probably did work but 0.12 was too
-// high"): releasing the keys mid air keeps a SOFT fading drift again
-// (v1.9.5's instant stop felt too strict), but weaker than the old 0.12
-// one. NOTE the number below is the FADE RATE of the drift, not its
-// strength: HIGHER = the drift dies faster = you carry less. The old 0.12
-// kept ~1.9 studs of carry through a full jump (user: too much); 0.05
-// would keep ~3.2 studs (MORE, not less - the number is not the drift
-// amount); 0.25 fades ~2x faster than 0.12 and keeps ~1 stud, landing
-// almost in place.
-const AIR_MOVE_FACTOR = 1.0;        // airborne walk input steers at full speed
-// v1.9.6: how fast the airborne release drift fades (see the note above:
-// higher = less carry). 0.25 = about half the old drift; 0 = never fade
-// (full floaty momentum); 3.5 = the v1.9.5 instant stop.
-const AIR_RELEASE_DECAY = 0.25;
+// v1.9.7 (user: "jumping + walking is a little too fast; on the ground
+// there's a small amount of friction but in the air there's none"):
+// the target is now 0.85 of ground speed, so holding a direction mid air
+// moves a little SLOWER than walking on the ground and the frictionless
+// air no longer feels faster than the ground.
+const AIR_MOVE_FACTOR = 0.85;        // airborne walk input steers at 85% of ground speed
+// How fast the airborne release drift fades. NOTE this number is the
+// FADE RATE of the drift, not its strength: HIGHER = the drift dies
+// faster = you carry less. History: 0.12 kept ~1.9 studs of carry
+// through a full jump (user: too much); v1.9.5's instant stop (3.5) was
+// too strict; 0.25 kept ~1 stud; v1.9.7 (user: "less drift, a slowdown
+// on the trajectory") raises it to 0.4: a mid air release glides only
+// ~0.6 studs and visibly bleeds off the further you fall forward.
+const AIR_RELEASE_DECAY = 0.4;
 // (PlayerAnimState - the broadcast walk/jump/dying/sprint flags - lives in
 // components/app/shared.ts next to RemotePlayerData)
 
@@ -896,11 +896,12 @@ function GamePlayerCharacter({
     // v1.9.4: holding a direction in the air accelerates at the SAME rate
     // as on the ground (the old weak 0.12 ramp is why "jump then walk"
     // barely moved the character).
-    // v1.9.5 made the airborne release an instant stop; v1.9.6 (user:
-    // "the drift probably did work but 0.12 was too high") brings back a
-    // SOFT fading drift at AIR_RELEASE_DECAY, tuned to about half the old
-    // carry. Releasing mid air glides ~1 stud and lands almost in place;
-    // releasing on the ground is still the snappy instant stop.
+    // v1.9.5 made the airborne release an instant stop; v1.9.6 brought
+    // back a soft fading drift at AIR_RELEASE_DECAY; v1.9.7 (user: "less
+    // drift, a slowdown on the trajectory") raised the fade to 0.4, so a
+    // mid air release glides only ~0.6 studs and visibly slows the
+    // further you fall forward. Releasing on the ground is still the
+    // snappy instant stop.
     const accelLerp = isGrounded.current ? (isWalking ? 0.28 : 3.5) : (isWalking ? 0.28 : AIR_RELEASE_DECAY);
     const t = 1 - Math.exp(-accelLerp * 30 * dt); // frame-rate independent
     playerVelX.current += (inputX - playerVelX.current) * t;
@@ -1052,20 +1053,20 @@ function GamePlayerCharacter({
       // v13.8: when there's no walk input on the ground, chase the (rapidly
       // decaying) target FAST so the body actually stops with the input -
       // this second stage used to re-add a full 0.28 ramp of slide. A hard
-      // stop below 0.75 u/s kills the last bit of creep completely (crisp
-      // Roblox-style stop - essential for obby platforms).
+      // stop below 0.75 u/s kills the last bit of creep completely (a
+      // crisp, exact stop - essential for precision platforming).
       // v1.9.4: airborne body steering matches the ground rate while a
       // direction is held (full speed air control).
-      // v1.9.6: airborne release follows AIR_RELEASE_DECAY (the soft fade,
-      // about half the old 0.12 carry). Ground release stays the crisp 3.5
-      // stop.
+      // v1.9.7: airborne release follows AIR_RELEASE_DECAY (the soft fade,
+      // ~0.6 stud carry). Ground release stays the crisp 3.5 stop.
       const bodyLerp = grounded ? ((!isWalking || dying) ? 3.5 : 0.28) : (isWalking && !dying ? 0.28 : AIR_RELEASE_DECAY);
       const tb = 1 - Math.exp(-bodyLerp * 30 * dt); // frame-rate independent
       // 1.0.1: while AIRBORNE the walk input steers toward AIR_MOVE_FACTOR of
-      // ground speed. v1.9.4: that factor is now 1.0 (user request: normal
-      // walking speed while jumping). A jump START still scales down the
-      // current horizontal velocity (JUMP_HORIZONTAL_KEEP), so a running jump
-      // stays a hop, never a launch.
+      // ground speed. v1.9.7: that factor is now 0.85 (user request: the
+      // air walk felt faster than the ground; it now steers slightly
+      // slower). A jump START still scales down the current horizontal
+      // velocity (JUMP_HORIZONTAL_KEEP), so a running jump stays a hop,
+      // never a launch.
       const airTarget = grounded ? 1 : AIR_MOVE_FACTOR;
       const targetVX = playerVelX.current * airTarget;
       const targetVZ = playerVelZ.current * airTarget;
@@ -1086,7 +1087,7 @@ function GamePlayerCharacter({
       // frictionless (slides along walls and ramps without sticking), but
       // while standing still it swaps to a high-friction material so the
       // character PLANTS on slopes - with 3.5x stronger gravity a standing
-      // character would otherwise slide downhill. Roblox-like: you only move
+      // character would otherwise slide downhill. Classic building game rule: you only move
       // when you push a movement key.
       world!.setCharacterStanding(grounded && !dying && !isWalking);
 
@@ -1223,7 +1224,7 @@ function GamePlayerCharacter({
     // the feet makes the hitbox slide down steep slopes on its own.)
 
     // ─── Fall off world / void death ───
-    // v13.7: falling into the void now KILLS you (like Roblox): the death
+    // v13.7: falling into the void now KILLS you (classic building game rule): the death
     // animation + scream play, then you respawn at the spawn point. HP hits
     // 0 for the duration (the HP bar drains) and is restored on respawn.
     {
@@ -1980,7 +1981,7 @@ export interface StudioPlayViewportProps {
   spawnPosition?: [number, number, number];
   /** When false, disables camera shake, squash & stretch, FOV kick, head bob. */
   animationsEnabled?: boolean;
-  /** 1.0.1: title on the Roblox-style loading screen (defaults to "world"). */
+  /** 1.0.1: title on the game loading screen (defaults to "world"). */
   loadingTitle?: string;
   /** 1.0.1: subtitle ("By <creator>") on the loading screen. */
   loadingSubtitle?: string;
@@ -2023,7 +2024,7 @@ export function StudioPlayViewport({
   // 1.0.1: the ONE loading screen. The old translucent "Loading world…"
   // spinner overlay (which showed the canvas mounting at its default
   // 300x150 size and snapping to full - the "it tries to resize" glitch,
-  // and had no fade) is gone. Every play path now gets the Roblox-style
+  // and had no fade) is gone. Every play path now gets the classic
   // curtain: opaque from the first frame (hides the canvas resize), the
   // spinning cube on its own GPU layer, a fade-in on mount and a fade-out
   // when the world + physics are ready.
@@ -2066,7 +2067,7 @@ export function StudioPlayViewport({
       </Canvas>
       <ScreenMessageOverlay />
 
-      {/* 1.0.1: the Roblox-style loading curtain - the ONLY loading screen
+      {/* 1.0.1: the classic game loading curtain - the ONLY loading screen
           now (the old translucent "Loading world…" overlay was removed: it
           showed the canvas mounting at 300x150 and snapping to size (the
           "resize" glitch) and had no fade). Opaque from the first frame,

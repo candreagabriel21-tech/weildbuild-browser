@@ -7,7 +7,7 @@ import { useStudioStore } from '@/lib/studio-store';
 import { shadowMapSize } from '@/lib/mobile';
 
 // ═══════════════════════════════════════════════════════════
-//  SkySystem - Roblox-style 2D billboard sky for WeildBuild
+//  SkySystem - classic 2D billboard sky for WeildBuild
 // ═══════════════════════════════════════════════════════════
 
 // ─── Helpers ───
@@ -339,7 +339,7 @@ function Stars() {
   );
 }
 
-// ─── Clouds - 2D billboard sprites like Roblox ───
+// ─── Clouds - 2D billboard sprites like classic games ───
 
 interface CloudBillboard {
   id: number;

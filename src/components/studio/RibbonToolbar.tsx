@@ -2910,7 +2910,7 @@ export function RibbonToolbar() {
             <Separator />
             <RibbonGroup label="Constraints">
               <ToolButton icon={<Link className="w-4 h-4" />} label="Weld" onClick={() => {
-                // v13.8: Weld now works like Roblox - select 2+ parts, click
+                // v13.8: Weld now works like classic building games - select 2+ parts, click
                 // Weld, they stick together (a real cannon-es LockConstraint
                 // realizes it in play mode - see physics.ts). With exactly ONE
                 // part selected it auto-welds to everything it touches/overlaps
