@@ -11,10 +11,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { LogIn, UserPlus, Ghost } from 'lucide-react';
+import { LogIn, UserPlus } from 'lucide-react';
 import { motion } from 'framer-motion';
 import NextImage from 'next/image';
 import { moderateText } from '@/components/app/shared';
+import { AgreementCheckbox } from '@/components/app/AgreementCheckbox';
 
 export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
   const [open, setOpen] = useState(false);
@@ -23,7 +24,12 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login, register, isLoggedIn, continueAsGuest } = useAuth();
+  // v1.0 (r12): "Continue as Guest" in-flight state.
+  const [guestLoading, setGuestLoading] = useState(false);
+  // The Terms/Rules/Privacy agreement box (Register tab only): the
+  // Create Account button stays disabled until it is ticked.
+  const [agreed, setAgreed] = useState(false);
+  const { login, register, isLoggedIn, loginAsGuest } = useAuth();
   const lastSignalRef = useRef(openSignal);
 
   // When openSignal changes (incremented by parent), open the dialog in register mode
@@ -34,6 +40,22 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
       setOpen(true);
     }
   }, [openSignal]);
+
+  // v1.0 (r12): a guest clicked "Create Account" in the app's top bar. That
+  // logs the guest out (their session is deleted by design) and lands on the
+  // landing page; the flag left behind opens the register form immediately,
+  // so the conversion path is ONE click, not "log out, then find signup".
+  // (Same mount-once dialog pattern as the openSignal effect above - the
+  // setState calls are intentional and run once on mount.)
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('wb_open_signup') === '1') {
+        sessionStorage.removeItem('wb_open_signup');
+        setTab('register'); // eslint-disable-line react-hooks/set-state-in-effect
+        setOpen(true);
+      }
+    } catch {}
+  }, []);
 
   if (isLoggedIn && open) {
     setOpen(false);
@@ -46,6 +68,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
     // Moderation check (same as AuthScreen)
     const moderatedName = moderateText(username);
     if (moderatedName !== username) { setError("Username contains inappropriate content"); return; }
+    if (tab === 'register' && !agreed) { setError("Please agree to the Terms, Rules and Privacy Policy to continue"); return; }
 
     setError("");
     setLoading(true);
@@ -58,6 +81,26 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
       setError('');
     } else {
       setError(result.error || 'Something went wrong');
+    }
+  };
+
+  // v1.0 (r12): "Continue as Guest". The server invents a Guest-NNNN
+  // account; on success we close the dialog like a normal login. Guests
+  // can build, play, join servers and view people - the restricted things
+  // (publish, shop, avatar, chat, friends, server settings, votes) show a
+  // friendly "create a free account" hint wherever they appear.
+  const handleGuest = async () => {
+    setError('');
+    setGuestLoading(true);
+    const result = await loginAsGuest();
+    setGuestLoading(false);
+    if (result.success) {
+      setOpen(false);
+      setUsername('');
+      setPassword('');
+      setError('');
+    } else {
+      setError(result.error || 'Could not start a guest session');
     }
   };
 
@@ -110,26 +153,8 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                 <img src="/logos/text_logo_simple.png" alt="WeildBuild" className="h-20 w-auto object-contain mx-auto" />
                 <CardTitle className="text-3xl font-bold bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent sr-only">WeildBuild</CardTitle>
                 <p className="text-slate-400 text-sm mt-2">Let&apos;s start building!</p>
-                {/* r12: big green guest button — sits right below the
-                    "Let's start building!" line (moved from the card bottom,
-                    where it stretched the login card) so the no-signup path
-                    is the first thing you see. */}
-                <Button
-                  onClick={() => { continueAsGuest(); setOpen(false); }}
-                  className="w-full mt-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-semibold h-11 shadow-lg shadow-emerald-500/25"
-                  data-testid="wb-continue-as-guest"
-                >
-                  <Ghost className="w-4 h-4 mr-2" />
-                  Continue as Guest
-                </Button>
               </CardHeader>
               <CardContent className="space-y-4 pt-4">
-                {/* Divider between the guest path above and the account path */}
-                <div className="flex items-center gap-3">
-                  <div className="flex-1 h-px bg-slate-700/60" />
-                  <span className="text-[11px] text-slate-500">or use an account</span>
-                  <div className="flex-1 h-px bg-slate-700/60" />
-                </div>
                 <Tabs value={tab} onValueChange={(v) => { setTab(v as 'login' | 'register'); setError(''); }}>
                   <TabsList className="w-full bg-slate-800">
                     <TabsTrigger value="login" className="flex-1 data-[state=active]:bg-indigo-600">Login</TabsTrigger>
@@ -176,9 +201,29 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                     {error}
                   </motion.p>
                 )}
+                {tab === 'register' && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-dialog" />}
+                {/* v1.0 (r12): green "Continue as Guest" ABOVE the main
+                    Login / Create Account button, separated by a tiny "or". */}
+                <div className="pt-1">
+                  <Button
+                    onClick={handleGuest}
+                    disabled={guestLoading || loading}
+                    className="w-full bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-semibold h-11 border-0"
+                    title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
+                    data-testid="wb-continue-as-guest"
+                  >
+                    {guestLoading ? 'Starting guest session...' : 'Continue as Guest'}
+                  </Button>
+                  <p className="text-[11px] text-slate-500 text-center mt-1.5">No account needed. Signing out deletes the session.</p>
+                  <div className="flex items-center gap-2 pt-2.5 pb-0.5" aria-hidden="true">
+                    <span className="h-px flex-1 bg-slate-700/70" />
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">or</span>
+                    <span className="h-px flex-1 bg-slate-700/70" />
+                  </div>
+                </div>
                 <Button
                   onClick={handleSubmit}
-                  disabled={loading || !username || !password}
+                  disabled={loading || guestLoading || !username || !password || (tab === 'register' && !agreed)}
                   className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11"
                 >
                   {loading ? (tab === 'login' ? "Logging in..." : "Creating account...") : (tab === 'login' ? "Login" : "Create Account")}

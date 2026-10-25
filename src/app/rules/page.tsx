@@ -16,7 +16,7 @@ export default function RulesPage() {
         <p className="text-white/60 leading-relaxed mb-8">
           Welcome to WeildBuild! To keep our community safe, welcoming, and creative for everyone,
           we've established a set of rules and standards that all users must follow. These rules apply
-          across the entire WeildBuild platform - the website, the studio, published games, chat,
+          across the entire WeildBuild platform, including the website, the studio, published games, chat,
           profiles, and any user-generated content.
         </p>
 
@@ -28,7 +28,7 @@ export default function RulesPage() {
           <ul className="space-y-3 text-white/60">
             <li className="flex gap-3"><span className="text-indigo-400 mt-1">✓</span><span><strong className="text-white">Be respectful.</strong> Treat all users with kindness. Harassment, bullying, hate speech, discrimination, or personal attacks are not tolerated.</span></li>
             <li className="flex gap-3"><span className="text-indigo-400 mt-1">✓</span><span><strong className="text-white">No inappropriate content.</strong> No nudity, sexual content, gore, or excessively violent material in games, avatars, profiles, or chat.</span></li>
-            <li className="flex gap-3"><span className="text-indigo-400 mt-1">✓</span><span><strong className="text-white">Keep it clean.</strong> Our chat system automatically filters profanity. Attempting to bypass the filter is not allowed.</span></li>
+            <li className="flex gap-3"><span className="text-indigo-400 mt-1">✓</span><span><strong className="text-white">No swearing.</strong> Our chat system automatically filters profanity. Attempting to bypass the filter is not allowed.</span></li>
             <li className="flex gap-3"><span className="text-indigo-400 mt-1">✓</span><span><strong className="text-white">No spam.</strong> Don't flood chat, post repetitive messages, or send unsolicited advertisements.</span></li>
             <li className="flex gap-3"><span className="text-indigo-400 mt-1">✓</span><span><strong className="text-white">No impersonation.</strong> Don't pretend to be another user, a staff member, or a moderator.</span></li>
           </ul>

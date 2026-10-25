@@ -170,24 +170,6 @@ export function useSessionHeartbeat(
             view: "friends",
           });
           break;
-        case "welcome":
-          // r12: the automatic pink Welcome Letter. It's personal (created
-          // with the account), so it pops regardless of the notification
-          // settings — a brand-new player shouldn't miss their greeting.
-          dispatchAppNotification({
-            kind: "welcome",
-            title: title || "Welcome to WeildBuild!",
-            body: "Tap to read your Welcome Letter.",
-            from,
-            letter: {
-              title: title || "Welcome to WeildBuild!",
-              message,
-              from: from || "WeildBuild Team",
-              kind: "Welcome Letter",
-              timestamp: n.timestamp,
-            },
-          });
-          break;
         case "announcement":
           // A WeildBuild Update letter. The pop-up respects the
           // WeildBuild Updates toggle (+ master toast switch); the letter
@@ -202,9 +184,6 @@ export function useSessionHeartbeat(
               title: title || "WeildBuild Update",
               message,
               from: from || "WeildBuild Team",
-              // r12: the kind (WeildBuild Update / Announcement / Admin
-              // Message / Message / custom) becomes the letter's eyebrow.
-              kind: (n as any).kind,
               timestamp: n.timestamp,
             },
           });

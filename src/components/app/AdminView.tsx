@@ -53,21 +53,12 @@ export function AdminView({ user }: { user: UserData }) {
   // Write a message, pick who receives it (one, several or ALL players),
   // send it as a letter: online players get a small toast they can click
   // to read the whole thing; everyone finds it in their notification inbox.
-  // r12: the letter also has a KIND — the eyebrow line above its title.
-  // Presets (WeildBuild Update / Announcement / Admin Message / Message)
-  // or any custom kind (type it in — e.g. a personal "Happy Birthday").
   const [annTitle, setAnnTitle] = useState("");
   const [annMessage, setAnnMessage] = useState("");
-  const [annKind, setAnnKind] = useState<string>("WeildBuild Update");
-  const [annCustomKind, setAnnCustomKind] = useState("");
   const [annToAll, setAnnToAll] = useState(true);
   const [annRecipients, setAnnRecipients] = useState<string[]>([]);
   const [annInput, setAnnInput] = useState("");
   const [annSending, setAnnSending] = useState(false);
-
-  const ANNOUNCEMENT_KINDS = ["WeildBuild Update", "Announcement", "Admin Message", "Message"];
-  /** The kind that will actually be sent (custom text when picked). */
-  const effectiveAnnKind = annKind === "Custom" ? annCustomKind.trim().slice(0, 40) : annKind;
 
   const addAnnRecipient = () => {
     const name = annInput.trim();
@@ -89,17 +80,12 @@ export function AdminView({ user }: { user: UserData }) {
       toast({ title: "Pick at least one recipient", description: "Add usernames, or switch to All players.", variant: "destructive" });
       return;
     }
-    if (annKind === "Custom" && !annCustomKind.trim()) {
-      toast({ title: "Write your custom kind", description: "Or pick one of the ready-made kinds.", variant: "destructive" });
-      return;
-    }
     setAnnSending(true);
     try {
       const result = await apiFetch("/admin/announce", {
         method: "POST",
         body: JSON.stringify({
           title: annTitle.trim(),
-          kind: effectiveAnnKind || "WeildBuild Update",
           message,
           recipients: annToAll ? "all" : annRecipients,
         }),
@@ -109,12 +95,10 @@ export function AdminView({ user }: { user: UserData }) {
           ? ` (unknown skipped: ${result.skippedUnknown.join(", ")})` : "";
         toast({
           title: `Announcement sent to ${result.recipientCount} player${result.recipientCount === 1 ? "" : "s"}`,
-          description: `"${result.title}" is on its way as a ${result.kind || "WeildBuild Update"}.${skipped}`,
+          description: `"${result.title}" is on its way as a WeildBuild Update.${skipped}`,
         });
         setAnnTitle("");
         setAnnMessage("");
-        setAnnKind("WeildBuild Update");
-        setAnnCustomKind("");
         setAnnRecipients([]);
       }
     } catch (e: any) {
@@ -232,47 +216,6 @@ export function AdminView({ user }: { user: UserData }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {/* r12: the letter's KIND — the eyebrow line above the title */}
-            <div>
-              <label className="text-xs font-medium text-slate-400 mb-1.5 block">Kind of letter</label>
-              <div className="flex gap-1.5 flex-wrap mb-2">
-                {ANNOUNCEMENT_KINDS.map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => setAnnKind(k)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                      annKind === k
-                        ? "bg-amber-500/20 text-amber-200 border-amber-500/50"
-                        : "bg-slate-900/60 text-slate-400 border-slate-700 hover:text-slate-200"
-                    }`}
-                    data-testid={`wb-ann-kind-${k.toLowerCase().replace(/\s+/g, "-")}`}
-                  >
-                    {k}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setAnnKind("Custom")}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                    annKind === "Custom"
-                      ? "bg-amber-500/20 text-amber-200 border-amber-500/50"
-                      : "bg-slate-900/60 text-slate-400 border-slate-700 hover:text-slate-200"
-                  }`}
-                  data-testid="wb-ann-kind-custom"
-                >
-                  Custom...
-                </button>
-              </div>
-              {annKind === "Custom" && (
-                <Input
-                  value={annCustomKind}
-                  onChange={(e) => setAnnCustomKind(e.target.value)}
-                  placeholder='Write your own kind, e.g. "Party Invite" or "Birthday Letter"'
-                  maxLength={40}
-                  className="bg-slate-900/60 border-slate-700 text-white placeholder:text-slate-600 h-9"
-                  data-testid="wb-ann-kind-custom-input"
-                />
-              )}
-            </div>
             <div>
               <label className="text-xs font-medium text-slate-400 mb-1 block">Title (optional)</label>
               <Input
@@ -361,7 +304,6 @@ export function AdminView({ user }: { user: UserData }) {
                     title: annTitle.trim() || "WeildBuild Update",
                     message: annMessage.trim() || "(write your message to preview it here)",
                     from: user.username,
-                    kind: effectiveAnnKind || "WeildBuild Update",
                   })}
                   title="See exactly how the letter will look"
                 >

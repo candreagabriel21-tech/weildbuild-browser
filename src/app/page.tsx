@@ -26,11 +26,11 @@ import {
   Move, RotateCcw, Settings, Bell, Search, UserPlus, UserMinus,
   Shield, Moon, Sun, Info, X, Check, RotateCw, Ban, Menu, Code,
   ArrowLeft, Volume2, VolumeX, Camera, Grid3X3, Wrench, Hammer,
-  CircleDot, Diamond, Hexagon, Zap, Pencil, Vote,
+  CircleDot, Diamond, Hexagon, Zap, Pencil,
   Copy, Lock, Unlock, EyeOff, Layers, Scissors, Maximize2, FlipHorizontal, Square,
   Skull, Flag, TrendingUp, DoorOpen, Flame, Waves, Clock, Hand, Keyboard, Wifi, GitBranch,
   Snowflake, CloudRain, CloudFog, Swords, Package, MapPin, Smartphone, ChevronDown, Download, Rocket,
-  Ghost
+  Vote
 } from "lucide-react";
 
 // ==================== EXTRACTED COMPONENTS ====================
@@ -47,18 +47,12 @@ import { FriendsView } from "@/components/app/FriendsView";
 import { ShopView } from "@/components/app/ShopView";
 import { InventoryView } from "@/components/app/InventoryView";
 import { SettingsView } from "@/components/app/SettingsView";
-import { VotesView } from "@/components/app/VotesView";
+import { VoteView } from "@/components/app/VoteView";
 import { GamePlayer } from "@/components/app/GamePlayer";
 
 // ==================== MAIN APP ====================
 export default function WeildBuildApp() {
-  const { user, isLoggedIn, login, register, logout, refreshUser, updateUser, guestUser, isGuest, exitGuest } = useAuth();
-  // r12 GUEST MODE: the app runs either on a real account (user) or on the
-  // local guest session (guestUser). Everything below renders for whichever
-  // is active; server-write actions check isGuest and show a sign-up prompt
-  // instead of failing with a 401.
-  const activeUser = user ?? guestUser;
-  const appActive = isLoggedIn || isGuest;
+  const { user, isLoggedIn, login, register, logout, refreshUser, updateUser } = useAuth();
   const { items, fetchItems, buyItem } = useItems();
   const { games, fetchGames, fetchGame, createGame, updateGame, deleteGame } = useGames();
   const { fetchNotifications, markRead, notifications, unreadCount } = useNotifications();
@@ -174,14 +168,13 @@ export default function WeildBuildApp() {
     return () => window.removeEventListener(VISUAL_SETTINGS_CHANGED, apply);
   }, [user?.visual_settings]);
 
-  // Fetch games & items after login — and for guests too (both lists are
-  // public server endpoints; guests just can't WRITE anything).
+  // Fetch games & items only after login
   useEffect(() => {
-    if (isLoggedIn || isGuest) {
+    if (isLoggedIn) {
       fetchGames();
       fetchItems();
     }
-  }, [isLoggedIn, isGuest]);
+  }, [isLoggedIn]);
 
   // Lock body scroll when playing a game, allow scroll otherwise
   useEffect(() => {
@@ -327,7 +320,7 @@ export default function WeildBuildApp() {
     // WeildBuild Update letter (instant push; the inbox row arrives with
     // the same content). Muting here only hides the pop-up - the letter is
     // still in the inbox.
-    socket.on("announcement:new", (payload: { title?: string; kind?: string; message?: string; from?: string } | undefined) => {
+    socket.on("announcement:new", (payload: { title?: string; message?: string; from?: string } | undefined) => {
       fetchNotifications(user.username);
       const message = typeof payload?.message === "string" ? payload.message : "";
       if (!message) return;
@@ -341,10 +334,6 @@ export default function WeildBuildApp() {
         title,
         message,
         from: payload?.from || "WeildBuild Team",
-        // r12: the kind rides along (WeildBuild Update / Announcement /
-        // Admin Message / Message / anything custom) and becomes the
-        // letter's eyebrow line.
-        kind: payload?.kind,
         timestamp: new Date().toISOString(),
       };
       dispatchAppNotification({
@@ -465,23 +454,7 @@ export default function WeildBuildApp() {
     );
   }
 
-  if (!appActive) return <LandingPage />;
-
-  // r12: guest guard for anything that writes to the server. Guests get a
-  // friendly sign-up nudge instead of an auth error.
-  const guestGuard = (action: string) => {
-    toast({
-      title: "Guests can't do that yet",
-      description: `${action} needs a free WeildBuild account — sign up from the button in the top bar and keep everything you've built.`,
-    });
-  };
-
-  // r12: leave the guest session straight into the register card (the
-  // landing page reads the note and opens the sign-up dialog on mount).
-  const goToSignUp = () => {
-    try { sessionStorage.setItem("wb_open_signup", "1"); } catch {}
-    exitGuest();
-  };
+  if (!isLoggedIn) return <LandingPage />;
 
   const sidebarItems: { key: View; icon: any; label: string; badge?: number }[] = [
     { key: "lobby", icon: Home, label: "Home" },
@@ -491,15 +464,17 @@ export default function WeildBuildApp() {
     { key: "shop", icon: ShoppingBag, label: "Shop" },
     { key: "inventory", icon: Package, label: "Inventory" },
     { key: "friends", icon: Users, label: "Friends" },
-    { key: "votes", icon: Vote, label: "Votes" },
     { key: "settings", icon: Settings, label: "Settings" },
+    // v1.0.1: the Vote page - view and vote on admin update ideas
+    // (anonymous Yes/No thumbs). Sits right under Settings.
+    { key: "vote", icon: Vote, label: "Vote" },
     // v13.9: admin moderation panel — only for admins
     ...(user && (user.admin_role === "admin" || user.admin_role === "top_admin")
       ? [{ key: "admin" as View, icon: Shield, label: "Admin" }]
       : []),
   ];
 
-  const sidebarPosition = (activeUser?.visual_settings?.sidebar_position || "right") as "right" | "left" | "top" | "bottom";
+  const sidebarPosition = (user?.visual_settings?.sidebar_position || "right") as "right" | "left" | "top" | "bottom";
   const isHorizontalSidebar = sidebarPosition === "top" || sidebarPosition === "bottom";
   const sidebarW = sidebarCollapsed ? 64 : 224; // w-16 = 64px, w-56 = 224px
   const sidebarH = sidebarCollapsed ? 48 : 56; // h-12 = 48px, h-14 = 56px
@@ -601,13 +576,18 @@ export default function WeildBuildApp() {
           {!isHorizontalSidebar && (
           <div className="p-3 border-t border-indigo-500/10" style={{ transition: 'opacity 0.2s ease' }}>
             <div className="flex items-center gap-2">
-              <AvatarIcon avatar={activeUser!.avatar} size={28} />
+              <AvatarIcon avatar={user!.avatar} size={28} />
               {!sidebarCollapsed && (
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-200 truncate">{activeUser?.username}</p>
+                  <p className="text-sm font-medium text-slate-200 truncate flex items-center gap-1.5">
+                    {user?.username}
+                    {user?.is_guest && (
+                      <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 text-[9px] px-1.5 py-0 shrink-0">Guest</Badge>
+                    )}
+                  </p>
                   <div className="flex items-center gap-1">
                     <Coins className="w-3 h-3 text-amber-400" />
-                    <span className="text-xs text-amber-300">{activeUser?.webuy ?? 0}</span>
+                    <span className="text-xs text-amber-300">{user?.webuy ?? 0}</span>
                   </div>
                 </div>
               )}
@@ -640,28 +620,7 @@ export default function WeildBuildApp() {
               {!playingGame && <h2 className="text-sm font-semibold text-slate-300 capitalize">{view}</h2>}
             </div>
             <div className="flex items-center gap-2">
-              {/* r12: guest chip + Sign Up — the one-tap path from a guest
-                  session to a real account. */}
-              {isGuest && (
-                <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-semibold" data-testid="wb-guest-chip">
-                  <Ghost className="w-3.5 h-3.5" /> Playing as guest
-                </span>
-              )}
-              {isGuest && (
-                <Button
-                  size="sm"
-                  className="h-8 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-semibold"
-                  onClick={() => {
-                    // Land on the welcome screen with the register card
-                    // already open (LandingPage reads this note on mount).
-                    goToSignUp();
-                  }}
-                  data-testid="wb-guest-signup"
-                >
-                  <UserPlus className="w-3.5 h-3.5 mr-1" /> Sign Up
-                </Button>
-              )}
-              <WebuyDisplay amount={activeUser?.webuy ?? 0} variant="compact" />
+              <WebuyDisplay amount={user?.webuy ?? 0} variant="compact" />
               {/* Discord button */}
               <DiscordIconButton />
               {/* Notifications in top bar */}
@@ -673,8 +632,19 @@ export default function WeildBuildApp() {
                   </span>
                 )}
               </button>
+              {/* v1.0 (r12): one-click signup for guest sessions. Ends the
+                  guest session (deleted by design) and opens the register
+                  form on the landing page via the wb_open_signup flag. */}
+              {user?.is_guest && !playingGame && (
+                <Button size="sm" className="bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white border-0 h-8"
+                  onClick={() => { try { sessionStorage.setItem("wb_open_signup", "1"); } catch {} logout(); }}
+                  title="Ends your guest session (everything in it is deleted) and opens the signup form"
+                  data-testid="wb-guest-signup-btn">
+                  <UserPlus className="w-4 h-4 mr-1.5" /> Create Account
+                </Button>
+              )}
               {!playingGame && (
-                <Button variant="ghost" size="sm" onClick={isGuest ? exitGuest : logout} className="text-slate-400 hover:text-red-400 h-8 w-8 p-0">
+                <Button variant="ghost" size="sm" onClick={logout} className="text-slate-400 hover:text-red-400 h-8 w-8 p-0">
                   <LogOut className="w-4 h-4" />
                 </Button>
               )}
@@ -684,7 +654,7 @@ export default function WeildBuildApp() {
 
         <main className={`flex-1 ${playingGame || view === 'create' ? 'flex flex-col p-0 overflow-hidden min-h-0' : 'px-4 pt-6 pb-24 md:pb-6 max-w-6xl mx-auto overflow-y-auto'} w-full`}>
           {playingGame ? (
-            <GamePlayer key={`gameplayer_${isTestPlay ? 'testplay_' + testPlayKey : playingGame.id}`} game={playingGame} user={activeUser!} socket={socket}
+            <GamePlayer key={`gameplayer_${isTestPlay ? 'testplay_' + testPlayKey : playingGame.id}`} game={playingGame} user={user!} socket={socket}
               onExit={() => {
                 if (isTestPlay) {
                   // Back from a full-screen Test Play: return to the studio
@@ -700,7 +670,7 @@ export default function WeildBuildApp() {
               onUpdateGame={(id, data) => updateGame(id, data)}
             />
           ) : view === "create" ? (
-            <WeildCreateStudio user={activeUser!} onCreateGame={isGuest ? async (game) => { guestGuard("Saving & publishing games"); return null; } : createGame} onUpdateGame={(id, data) => updateGame(id, data)} editGameId={editGameId}
+            <WeildCreateStudio user={user!} onCreateGame={createGame} onUpdateGame={(id, data) => updateGame(id, data)} editGameId={editGameId}
               onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }}
               onExit={() => {
                 // v13.9: leaving the studio ends any published-game edit session
@@ -741,40 +711,17 @@ export default function WeildBuildApp() {
           ) : (
             <AnimatePresence mode="wait">
               <motion.div key={view} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.2 }}>
-                {view === "lobby" && <LobbyView user={activeUser!} games={games} onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }} onCreateGame={isGuest ? async (game) => { guestGuard("Creating games"); return null; } : createGame} onOpenCreate={() => enterCreate(null)} />}
-                {view === "profile" && <ProfileView user={activeUser!} onNavigate={setView} onUpdate={async (u) => {
-                  if (isGuest) { useAuth.setState({ guestUser: { ...(guestUser as any), ...u } }); toast({ title: "Updated locally", description: "Create an account to keep these changes on every device." }); return; }
-                  await updateUser(u);
-                }} />}
-                {view === "avatar" && <AvatarView user={activeUser!} items={items} onUpdate={async (u) => {
-                  if (isGuest) { useAuth.setState({ guestUser: { ...(guestUser as any), ...u } }); toast({ title: "Avatar updated!", description: "Create an account to save it permanently." }); return; }
-                  await updateUser(u); toast({ title: "Avatar updated!" });
-                }} />}
-                {view === "notifications" && <NotificationsView user={activeUser!} notifications={notifications} unreadCount={unreadCount} onMarkRead={() => { if (!isGuest) markRead(activeUser!.username); }} />}
-                {view === "votes" && <VotesView user={activeUser!} onSignUp={isGuest ? goToSignUp : undefined} />}
-                {view === "friends" && (isGuest ? (
-                  // r12: friends/chat need a real account — a friendly card
-                  // instead of a broken view full of 401s.
-                  <div className="max-w-md mx-auto mt-10">
-                    <div className="rounded-2xl border border-emerald-500/30 bg-slate-900/80 p-8 text-center">
-                      <Ghost className="w-12 h-12 text-emerald-400 mx-auto mb-4" />
-                      <h3 className="text-xl font-bold text-white mb-2">Friends need an account</h3>
-                      <p className="text-sm text-slate-400 mb-5">Chat, friend requests and your friends list live on your WeildBuild account. It's free — and you keep everything you build.</p>
-                      <Button onClick={goToSignUp} className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-semibold">
-                        <UserPlus className="w-4 h-4 mr-2" /> Create a free account
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <FriendsView user={user!} socket={socket} onUpdate={async (u) => { await updateUser(u); }} openChatWith={pendingChatWith} onChatOpened={() => setPendingChatWith(null)} />
-                ))}
-                {view === "shop" && <ShopView user={activeUser!} items={items} onBuy={async (itemId) => {
-                  if (isGuest) { guestGuard("Buying items"); return; }
+                {view === "lobby" && <LobbyView user={user!} games={games} onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }} onCreateGame={createGame} onOpenCreate={() => enterCreate(null)} />}
+                {view === "profile" && <ProfileView user={user!} onNavigate={setView} onUpdate={updateUser} />}
+                {view === "avatar" && <AvatarView user={user!} items={items} onUpdate={async (u) => { await updateUser(u); toast({ title: "Avatar updated!" }); }} />}
+                {view === "notifications" && <NotificationsView user={user!} notifications={notifications} unreadCount={unreadCount} onMarkRead={() => markRead(user!.username)} />}
+                {view === "friends" && <FriendsView user={user!} socket={socket} onUpdate={async (u) => { await updateUser(u); }} openChatWith={pendingChatWith} onChatOpened={() => setPendingChatWith(null)} />}
+                {view === "shop" && <ShopView user={user!} items={items} onBuy={async (itemId) => {
                   const result = await buyItem(itemId);
                   if (result.success) { toast({ title: "Item purchased!", description: "Check your inventory" }); await refreshUser(); }
                   else toast({ title: "Purchase failed", description: result.error, variant: "destructive" });
                 }} />}
-                {view === "inventory" && <InventoryView user={activeUser!} items={items} games={games} onNavigate={setView} onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }}
+                {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }}
                   onEditGame={(game) => enterCreate(game.id)}
                   onDeleteGame={async (game) => {
                     const result = await deleteGame(game.id);
@@ -786,10 +733,8 @@ export default function WeildBuildApp() {
                     return false;
                   }} />}
                 {view === "admin" && <AdminView user={user!} />}
-                {view === "settings" && <SettingsView user={activeUser!} onUpdate={async (u) => {
-                  if (isGuest) { useAuth.setState({ guestUser: { ...(guestUser as any), ...u } }); toast({ title: "Saved locally", description: "Create an account to sync your settings." }); return; }
-                  try { await updateUser(u); toast({ title: "Settings saved!" }); } catch (e: any) { toast({ title: e.message || "Failed to save", variant: "destructive" }); }
-                }} onLogout={isGuest ? exitGuest : logout} />}
+                {view === "settings" && <SettingsView user={user!} onUpdate={async (u) => { try { await updateUser(u); toast({ title: "Settings saved!" }); } catch (e: any) { toast({ title: e.message || "Failed to save", variant: "destructive" }); } }} onLogout={logout} />}
+                {view === "vote" && <VoteView user={user!} />}
               </motion.div>
             </AnimatePresence>
           )}

@@ -1,74 +1,76 @@
-# What's New — r12 (client) + Server v1.11.0
+# What's New in WeildBuild r12 (client build)
 
-This release combines the **Votes page**, **Guest mode**, **game filters**, **.wbworld world files** with a fresh batch of refinements: the repositioned guest button, 20 WeBuy starting currency, automatic pink Welcome Letters, and announcement kinds.
+Game version stays **1.0.0** (this is a source update, not a version bump).
+Works best with **server v1.9.2** (guest mode needs it; the game filters and
+.wbworld files are client-only and work against any server).
 
-> **Server pairing:** this client needs **server v1.11.0** for the Votes page, Welcome Letters and announcement kinds. On older servers everything else works; the Votes page shows "Could not load ideas" until the server is updated.
+## Guest mode ("Continue as Guest")
 
----
+- The login card now has a **green "Continue as Guest" button** above the
+  Login / Create Account button. No account, no password, one click.
+- You get a **Guest-NNNN identity** and the platform feels normal: build
+  in the studio, Test Play, join real game servers, be seen in the Players
+  panel and open other people's profiles.
+- Guest sessions are read-only where it matters, always with a friendly
+  "Create a free account" hint in place:
+  - can't publish games (studio Save/Publish explain it in the console)
+  - can't buy items (the shop is fully browsable)
+  - can't change the avatar (the editor previews, buttons lock)
+  - no chat and no DMs (in-game chat UI is hidden; other players also
+    can't text a guest - the server says "that player is a guest and
+    can't receive messages")
+  - can't add friends (searching and viewing people still works)
+  - can't change server-synced settings (profile, notification toggles;
+    device settings like dark mode, volume and mobile controls keep
+    working - they never leave your device)
+  - can't vote on update ideas (reading them is fine)
+- **Signing out deletes everything**, by design: the account, its session
+  and every trace of it on the server. Abandoned guest tabs are swept
+  automatically after 24 hours.
+- Guests get a **"Create Account" button in the top bar** (and a Guest
+  badge by their name in the sidebar). It ends the guest session and
+  opens the signup form in one click.
+- Guest builders are never held hostage: see the next section - they can
+  export their world as a file and import it in a real account later.
 
-## 1. Guest mode — "Continue as Guest" (repositioned!)
+## Tiny game files (.wbworld)
 
-The big green **Continue as Guest** button now lives **right below the "Let's start building!" line** at the top of the login/sign-up card (it used to sit at the bottom, where it stretched the card). The account form follows under an "or use an account" divider.
+- The studio's **File > Save / Load to Computer** buttons are now
+  **File > Export / Import**, and they speak a brand-new binary format:
+  a `WBWD1` magic header, the whole world **deflate-compressed at max
+  level**, then **AES-256-GCM encrypted**. The same content that used to
+  be a fat plain-text .json is now a fraction of the size and can't be
+  read or edited in a text editor.
+- A .wbworld file carries the **complete editor state 1:1**: every object,
+  joints, terrain + water + trees, WeildCode rules, global variables and
+  timers, physics settings, sky and world settings, even the character.
+  Import rebuilds the exact world on any device.
+- The console reports the numbers after every export, e.g.
+  `"Sky-Islands" exported as Sky-Islands.wbworld: 18.4 KB on disk
+  (231.2 KB as plain JSON)`.
+- **Old .json project files still import** (detected by extension), so
+  nothing from earlier versions is lost. Exports also work in guest
+  sessions - build now, sign up later, import and publish.
 
-- No account needed — you get a random name like `Guest7531` and land straight in the app.
-- Guests can: build anything in the **Studio**, play games (solo — multiplayer needs an account), browse the lobby, shop and ideas.
-- Guests can't (friendly sign-up prompt instead of an error): publish/save games, buy items, use friends & chat, post/vote ideas.
-- The session survives page refreshes, and the top bar always shows a **"Playing as guest"** chip + **Sign Up** button that opens the register form directly.
-- Signing up or logging in from a guest session converts you to a real player automatically.
+## Games filters
 
-## 2. Starting currency: 20 WeBuy
+- The lobby's game browser got two new controls next to the search box:
+  - a **mode filter**: All Games / **Multiplayer** / **Singleplayer**
+  - an **Oldest** option in the sort dropdown (Most Played, Newest,
+    Oldest, Alphabetical) - the platform's very first worlds surface again
+- Studio publish now marks worlds with room for more than one player as
+  multiplayer (it used to hardcode "singleplayer"), so the filter has
+  real data on both sides. Quick Create's toggle behaves the same as
+  before (multiplayer = 10 players, singleplayer = 1).
 
-New accounts now start with **20 WeBuy** (was 100) — matching the Welcome Letter's text.
+## Notes for the owner
 
-## 3. Automatic pink Welcome Letter
-
-Every new account instantly receives a **pink Welcome Letter** (instead of the orange WeildBuild Update stationery):
-
-> **Welcome to WeildBuild!**
-> Hello, (user)! Welcome to WeildBuild! Here's 20 WeBuy to get you started! Unlock new Badges to earn more and spend them in the Shop or other things! Have fun!
-
-It pops as a pink toast right after registration, opens as the pink letter when clicked, and a permanent copy stays in the notification inbox (pink row, "Welcome Letter" eyebrow).
-
-## 4. More announcement kinds (top admin)
-
-The Announcements card in the Admin panel now starts with a **Kind of letter** picker:
-
-- **WeildBuild Update** (the classic default)
-- **Announcement**
-- **Admin Message**
-- **Message**
-- **Custom...** — type any kind you want (e.g. "Party Invite" for one specific player)
-
-The kind appears as the eyebrow line on the letter, on the toast, and on the inbox row. Everything else about announcements (recipients, preview, instant delivery) is unchanged.
-
-## 5. The Votes page — ideas + votes + admin controls
-
-A new **Votes** item in the sidebar (between Friends and Settings). Players post feature ideas and upvote the ones they want most.
-
-**For players:**
-- **Share an Idea** — title (3-100 chars) + optional description (500 chars); up to 5 ideas per account.
-- **Vote button** on every idea card — click to upvote, click again to take it back.
-- **"Search Idea..."** search bar — find ideas by title or description.
-- Filter chips (All / Open / Approved / Considering / Not Approved / Already Planned) and sorting (Most Votes / Newest).
-
-**For admins** (on every idea card):
-- **Status buttons**: Open · Approved · Considering · Not Approved · Already Planned — each shows as a colored badge on the card.
-- **Close date**: pick a date & time after which **nobody can vote anymore** (enforced by the server). Cards show "Voting closes ..." before and "Voting closed" (with a lock) after. **Reopen Voting** clears it.
-- **Remove** — delete an idea and its votes entirely.
-
-## 6. Game filters (lobby)
-
-Above the game grid: quick filter chips — **All Games · My Games · Multiplayer · Singleplayer** — plus a new **Recently Updated** sort option. Search now also matches creators. When any filter/search/sort is active, all matching games are listed (the plain view keeps the top-8 "Featured Games").
-
-## 7. .wbworld world files (studio)
-
-The File tab's **Save**/**Load** buttons are now **Export**/**Import**:
-
-- **Export** downloads `<world-name>.wbworld` — the full studio state (objects, terrain, water, trees, WeildCode rules/variables, physics, world settings) in the official WBWORLD container format.
-- **Import** loads a `.wbworld` file back into the editor 1:1. Legacy `.json` project files from older versions still import fine.
-
-## Technical notes
-
-- **Client** stays at game version 1.0.0 (r12 build). **Server** goes 1.9.0 → **v1.11.0** (new `ideas` + `idea_votes` tables and a `kind` column on notifications — all added automatically by the boot-time schema sync).
-- Server hardening: the boot-time `prisma db push` now prefers the repo's own prisma binary over `npx` (some environments fetch a random remote prisma and the schema sync fails).
-- Guests joining a multiplayer game get a clear "Playing solo" note instead of a join error.
+- Deploy **server v1.9.2 together with this client** (normal Render
+  redeploy, all three services). The boot-time prisma db push adds the
+  new `users.is_guest` column automatically - no manual migration.
+- The game host must be redeployed too: the in-game chat guest rules
+  live in the game host (an old host would still relay guest chat).
+- Everything was verified end-to-end: the full guest lifecycle (create ->
+  restrictions -> contrast with real accounts -> DM blocks -> logout
+  purge -> sweeper) passed a 29-check live-database test, and the .wbworld
+  format passed an encrypt/decrypt/tamper/import roundtrip test.

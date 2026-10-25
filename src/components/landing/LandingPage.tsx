@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useAuth } from '@/lib/store';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -23,18 +23,6 @@ import { Sparkles, ArrowRight, LogOut, Wrench } from 'lucide-react';
 export default function LandingPage() {
   const { isLoggedIn, user, refreshUser, logout } = useAuth();
   const [authSignal, setAuthSignal] = useState(0);
-
-  // r12: when a guest clicks "Sign Up" inside the app, we drop them here
-  // with a note to open the register dialog right away (no extra click
-  // through "Join the Fun").
-  useEffect(() => {
-    try {
-      if (typeof window !== "undefined" && sessionStorage.getItem("wb_open_signup") === "1") {
-        sessionStorage.removeItem("wb_open_signup");
-        setAuthSignal((s) => s + 1);
-      }
-    } catch {}
-  }, []);
 
   const triggerAuth = () => setAuthSignal(s => s + 1);
 
