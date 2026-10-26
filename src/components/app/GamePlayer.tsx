@@ -23,6 +23,12 @@ import {
   type StudioProjectState,
 } from "@/lib/studio-project";
 import { gameDataToStudioState } from "@/components/WeildCreateStudio";
+import { decodeGameWorld } from "@/lib/wbworld";
+import { weildCodeEngine } from "@/lib/weildcode-engine";
+import {
+  setInputSender, setClickSender, pushSnapshot, resetNetcodeBridge,
+} from "@/lib/netcode-bridge";
+import { playSound } from "@/lib/sounds";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -248,6 +254,51 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const savedEditorStateRef = useRef<StudioProjectState | null>(null);
   const playStartedRef = useRef(false);
 
+  // ─── v1.1: netcode mode lifecycle ───
+  // Published multiplayer games are SERVER-AUTHORITATIVE: the gamehost runs
+  // physics + WeildCode rules for everyone; this client predicts locally
+  // and gets corrected by snapshots (see netcode-bridge). Test Play and
+  // singleplayer stay 100% local, exactly as before.
+  const isMultiplayerSession = !isTestPlay;
+  useEffect(() => {
+    if (!isMultiplayerSession) return;
+    useStudioStore.getState().setNetcodeMode('server');
+    return () => {
+      useStudioStore.getState().setNetcodeMode('local');
+      resetNetcodeBridge();
+    };
+  }, [isMultiplayerSession]);
+
+  // ─── v1.1: decode the game's world before play starts ───
+  // Games saved after the format switch ship their studio state as an
+  // encrypted .wbworld blob (`world_b64`) - the same bytes a File >
+  // Export writes. decodeGameWorld is async (AES-GCM + inflate) and also
+  // covers legacy plain-JSON rows, so the play effect below just waits
+  // for `decodedState` and never cares which storage generation the game
+  // came from. Test Play skips this entirely (state already in the store).
+  const [decodedState, setDecodedState] = useState<StudioProjectState | null | undefined>(
+    isTestPlay || !game.world_b64 ? (game.studioState && isValidStudioState(game.studioState) ? game.studioState as StudioProjectState : null) : undefined,
+  );
+  const [decodeFailed, setDecodeFailed] = useState(false);
+  // Run counter: if the effect ever re-runs (same game, refetched blob), a
+  // stale in-flight decode result is discarded instead of applied. The
+  // component itself remounts per game (key includes playingGame.id), so the
+  // useState initializers above already start every decode in the "waiting"
+  // state - no synchronous state reset is needed here.
+  const decodeRunRef = useRef(0);
+  useEffect(() => {
+    if (isTestPlay || !game.world_b64) return; // nothing to decrypt
+    const run = ++decodeRunRef.current;
+    let cancelled = false;
+    decodeGameWorld(game).then((state) => {
+      if (cancelled || run !== decodeRunRef.current) return;
+      if (state) setDecodedState(state);
+      else { setDecodedState(null); setDecodeFailed(true); }
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.id, game.world_b64]);
+
   useEffect(() => {
     // Reset refs on each (re)mount
     savedEditorStateRef.current = null;
@@ -261,13 +312,19 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       // ─── Test Play: state is already in the store from the editor ───
       // The WeildCreateStudio component left the user's WIP scene in the
       // store before calling onTestPlay. We just need to start play mode.
-    } else if (game.studioState && isValidStudioState(game.studioState)) {
+    } else if (game.world_b64 && decodedState === undefined && !decodeFailed) {
+      // ─── v1.1: still decrypting the .wbworld blob ───
+      // Bail for this frame; the effect re-runs the moment decoding
+      // finishes (decodedState flips from undefined to a state or null).
+      return;
+    } else if (decodedState && isValidStudioState(decodedState)) {
       // ─── Published game with full studio state ───
+      // (v1.1: decoded from the encrypted .wbworld blob when present)
       // Save current editor state so we can restore it when the user exits.
       savedEditorStateRef.current = snapshotStudioState();
       // Load the published game's full state into the store. This replaces
       // objects, joints, worldSettings, terrain, WeildCode rules, etc.
-      restoreStudioState(game.studioState);
+      restoreStudioState(decodedState);
       // CRITICAL: restoreStudioState also restores the SAVED avatar (the
       // creator's equipped face/shirt/pants). For play mode, the live
       // player's avatar must win - they should see THEIR face, THEIR shirt,
@@ -307,6 +364,12 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     useStudioStore.getState().startTestPlayMode(spawn);
     playStartedRef.current = true;
 
+    // v1.5: game rules fire locally in singleplayer (in multiplayer the
+    // gamehost worker fires them authoritatively for every player).
+    if (useStudioStore.getState().netcode.mode === 'local') {
+      try { weildCodeEngine.handlePlayerJoined(user.username); } catch { /* rules must never break play */ }
+    }
+
     // v13.6: this page mounts a FRESH canvas - restart progressive mounting
     // so big maps (like the 5,801-part city) load in smooth batches with the
     // loading screen instead of one frozen React commit. The physics world is
@@ -319,6 +382,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       // Stop play mode - restores the in-play snapshot taken by startTestPlayMode.
       // Safe to call even if startTestPlayMode failed.
       if (playStartedRef.current) {
+        // v1.5: game rules - on_player_leave (local singleplayer session).
+        if (useStudioStore.getState().netcode.mode === 'local') {
+          try { weildCodeEngine.handlePlayerLeft(user.username); } catch { /* ignore */ }
+        }
         useStudioStore.getState().stopPlayMode();
         playStartedRef.current = false;
       }
@@ -331,7 +398,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.id, isTestPlay]);
+  }, [game.id, isTestPlay, decodedState, decodeFailed]);
 
   // 1.0.1: the classic game loading screen now lives INSIDE
   // StudioPlayViewport (loadingTitle/loadingSubtitle props) - one screen,
@@ -588,17 +655,14 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // sprint) so other players see the same body animations - the old payload
   // was position+rotation only, which made remote characters teleport
   // upwards on jumps and skip the death animation entirely.
-  const handlePositionUpdate = useCallback((pos: [number, number, number], rot: number, anim?: PlayerAnimState) => {
-    if (gameSocket && instanceRef.current) {
-      gameSocket.emit("game:move", {
-        instanceId: instanceRef.current.instanceId,
-        gameId: game.id,
-        position: [pos[0], pos[1], pos[2]],
-        rotation: [0, rot, 0],
-        anim: anim ? { walking: !!anim.walking, jumping: !!anim.jumping, dying: !!anim.dying, sprint: !!anim.sprint } : undefined,
-      });
-    }
-  }, [gameSocket, game.id]);
+  // v1.1: the old client-authoritative game:move broadcast is GONE. The
+  // server simulates every character from game:input (below) and broadcasts
+  // authoritative game:state snapshots; the local prediction reconciles
+  // against them (netcode-bridge). onPositionUpdate remains only as the
+  // viewport's play-state sync callback (no network).
+  const handlePositionUpdate = useCallback((_pos: [number, number, number], _rot: number, _anim?: PlayerAnimState) => {
+    /* server-authoritative: nothing to send */
+  }, []);
 
   // ─── Multiplayer: placement on a game-host mini server ───
   //
@@ -812,20 +876,134 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     };
 
+    // ─── v1.1: SERVER-AUTHORITATIVE state snapshots ───
+    // The gamehost simulates physics + rules for everyone and broadcasts
+    // game:state at ~15 Hz: every player's transform, changed part
+    // transforms, sound cues relayed from the rules engine, and (for the
+    // local player) authoritative health/death.
+    const handleState = (snap: any) => {
+      if (!snap || typeof snap !== 'object') return;
+      const mySocketId = gameSocket.id;
+      const self = Array.isArray(snap.players)
+        ? snap.players.find((p: any) => p.socketId === mySocketId)
+        : undefined;
+      // Remote players: everyone except me, fed into the same rendering
+      // path game:playerMoved used (position/rotation/anim per socket id).
+      if (Array.isArray(snap.players)) {
+        const map = new Map(remotePlayersRef.current);
+        for (const p of snap.players) {
+          if (p.socketId === mySocketId) continue;
+          const existing = map.get(p.socketId);
+          map.set(p.socketId, {
+            socketId: p.socketId,
+            username: p.username ?? existing?.username ?? 'Player',
+            avatar: existing?.avatar ?? ({} as any),
+            position: p.position ?? existing?.position ?? [0, 0, 0],
+            rotation: p.rotation ?? existing?.rotation ?? [0, 0, 0],
+            anim: p.anim ?? existing?.anim,
+          });
+          remoteUpdateSubsRef.current.get(p.socketId)?.({
+            position: p.position ?? existing?.position,
+            rotation: p.rotation ?? existing?.rotation,
+            anim: p.anim ?? existing?.anim,
+          });
+        }
+        setRemotePlayers(Array.from(map.values()));
+      }
+      // Self + parts + fx go to the prediction/reconciliation bridge.
+      pushSnapshot({
+        self: self
+          ? {
+              socketId: self.socketId,
+              seq: Number(snap.seq) || 0,
+              x: Number(self.position?.[0]) || 0,
+              y: Number(self.position?.[1]) || 0,
+              z: Number(self.position?.[2]) || 0,
+              yaw: Number(self.rotation?.[1]) || 0,
+              hp: Number(self.hp ?? 100),
+              dying: !!self.dying,
+            }
+          : undefined,
+        parts: Array.isArray(snap.parts)
+          ? snap.parts.map((p: any) => ({
+              id: String(p.id),
+              x: Number(p.x), y: Number(p.y), z: Number(p.z),
+              rx: Number(p.rx) || 0, ry: Number(p.ry) || 0, rz: Number(p.rz) || 0,
+            }))
+          : undefined,
+        fx: Array.isArray(snap.fx)
+          ? snap.fx.map((f: any) => ({ name: String(f.name), volume: Number(f.volume ?? 0.5) }))
+          : undefined,
+      });
+      // Rule-driven full part updates (color/size/transparency/...):
+      // the server's engine is the authority, so its part records land in
+      // the local store directly (updateObject merges + sanitizes).
+      if (Array.isArray(snap.partUpdates)) {
+        const store = useStudioStore.getState();
+        for (const part of snap.partUpdates) {
+          if (!part || typeof part.id !== 'string') continue;
+          const { id, ...updates } = part;
+          try { store.updateObject(id, updates as any); } catch { /* never break the snapshot loop */ }
+        }
+      }
+
+      // Screen messages the rules engine produced on the server.
+      if (Array.isArray(snap.messages)) {
+        for (const m of snap.messages) {
+          if (m && typeof m.message === 'string') {
+            useStudioStore.getState().addScreenMessage({
+              message: m.message,
+              position: m.position === 'bottom' ? 'bottom' : 'top',
+              textColor: typeof m.textColor === 'string' ? m.textColor : '#ffffff',
+              fontStyle: (['normal', 'bold', 'italic', 'bold-italic'].includes(m.fontStyle) ? m.fontStyle : 'bold') as any,
+              fontSize: Number(m.fontSize) || 24,
+              backgroundColor: typeof m.backgroundColor === 'string' ? m.backgroundColor : 'rgba(0,0,0,0.5)',
+              duration: Number(m.duration) || 3,
+            });
+          }
+        }
+      }
+    };
+
     gameSocket.on("game:players", handlePlayers);
     gameSocket.on("game:playerJoined", handlePlayerJoined);
     gameSocket.on("game:playerMoved", handlePlayerMoved);
     gameSocket.on("game:playerLeft", handlePlayerLeft);
     gameSocket.on("game:chat", handleChat);
+    gameSocket.on("game:state", handleState);
+
+    // Route the prediction loop's input reports (~20 Hz) to the authority.
+    setInputSender((input) => {
+      if (instanceRef.current) {
+        gameSocket.emit("game:input", {
+          instanceId: instanceRef.current.instanceId,
+          x: input.x,
+          z: input.z,
+          jump: input.jump,
+          sprint: input.sprint,
+          yaw: input.yaw,
+        });
+      }
+    });
+    // Route on_click rule requests to the authority (the server's rules
+    // engine fires the trigger for everyone).
+    setClickSender((partId) => {
+      if (instanceRef.current) {
+        gameSocket.emit("game:click", { instanceId: instanceRef.current.instanceId, partId });
+      }
+    });
 
     return () => {
       gameSocket.emit("game:leave", { instanceId, gameId: game.id });
+      setInputSender(null);
+      setClickSender(null);
       gameSocket.off("connect", doJoin);
       gameSocket.off("game:players", handlePlayers);
       gameSocket.off("game:playerJoined", handlePlayerJoined);
       gameSocket.off("game:playerMoved", handlePlayerMoved);
       gameSocket.off("game:playerLeft", handlePlayerLeft);
       gameSocket.off("game:chat", handleChat);
+      gameSocket.off("game:state", handleState);
     };
   }, [gameSocket, game.id, user.username, user.avatar, showChatBubble]);
 

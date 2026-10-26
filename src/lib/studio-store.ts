@@ -314,6 +314,17 @@ export interface SimulationState {
   isSimulating: boolean;
 }
 
+// ─── v1.1: Netcode mode ───
+// 'local'  - singleplayer / Test Play: physics + WeildCode rules run 100%
+//            on this machine (the classic behavior).
+// 'server' - multiplayer on a gamehost: the SERVER runs physics + rules for
+//            everyone. The local sim keeps running only as PREDICTION and
+//            gets corrected by authoritative snapshots; the local WeildCode
+//            engine stays OFF (the server's engine is the authority).
+export interface NetcodeState {
+  mode: 'local' | 'server';
+}
+
 // ─── Physics World Settings ───
 
 export interface PhysicsSettings {
@@ -379,6 +390,11 @@ export interface StudioStore {
 
   // Play mode
   playState: PlayState;
+  // v1.1: netcode mode (see NetcodeState). NOT part of playState on purpose -
+  // playState is snapshotted/restored around play sessions; the netcode mode
+  // describes HOW this session is hosted and must survive restores.
+  netcode: NetcodeState;
+  setNetcodeMode: (mode: 'local' | 'server') => void;
 
   // Simulation mode (inline physics, no character)
   simulationState: SimulationState;
@@ -505,6 +521,14 @@ export interface StudioStore {
   beginTransformGesture: () => void;
   /** End a transform gesture (see beginTransformGesture). Safe to call when not dragging. */
   endTransformGesture: () => void;
+  /** v1.1: apply position/rotation/size updates to MANY parts in ONE atomic
+   *  store write (a single Map copy). Used by the group gizmo drag path so a
+   *  200-part model stays 60 fps live-draggable - one updateObject per part
+   *  per frame would copy the objects Map once per part per frame.
+   *  Values are sanitized (size clamp / rotation normalize / NaN guard) but
+   *  NO character-root auto-sync or WeildCode property events fire: the group
+   *  path computes character rig conversions itself and gesture-undo wraps it. */
+  transformPartsBulk: (updates: Array<{ id: string; position?: Vector3; rotation?: Vector3; size?: Vector3 }>) => void;
   /** Part type waiting for the user to click a spot in the 3D view to place it there. */
   pendingPlacement: PartType | null;
   /** Enter click-to-place mode: the next click in the viewport spawns `type` there. */
@@ -667,6 +691,14 @@ export interface StudioStore {
   addRule: (partId: string, rule: WeildCodeRule) => void;
   removeRule: (partId: string, ruleId: string) => void;
   updateRule: (partId: string, ruleId: string, updates: Partial<WeildCodeRule>) => void;
+  // ─── v1.5: GAME-level rules (player join/leave, chat...) ───
+  /** Rules attached to the GAME itself (not a part). Fired by the engine's
+   *  player/chat hooks - on the gamehost worker in multiplayer, locally in
+   *  singleplayer. Persisted inside studioState like everything else. */
+  gameRules: WeildCodeRule[];
+  addGameRule: (rule: WeildCodeRule) => void;
+  removeGameRule: (ruleId: string) => void;
+  updateGameRule: (ruleId: string, updates: Partial<WeildCodeRule>) => void;
 
 }
 
@@ -711,6 +743,27 @@ export function computeGroupCenter(objects: Map<string, StudioObject>, groupId: 
     }
   });
   return { x: sumX / leafIds.length, y: sumY / leafIds.length, z: sumZ / leafIds.length };
+}
+
+/**
+ * v1.1: axis-aligned bounding-box center of a set of parts (WORLD space).
+ * This is the PIVOT groups rotate/scale around - the same convention Roblox
+ * uses for a Model's default pivot (bounds center, not the average of part
+ * centers - a part far off to one side correctly pulls the pivot toward it).
+ * Rotated parts contribute their AABB approximation, which is what the
+ * character root refit uses too.
+ */
+export function computePartsBoundsCenter(parts: StudioPart[]): Vector3 {
+  if (parts.length === 0) return { x: 0, y: 0, z: 0 };
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (const p of parts) {
+    const hw = p.size.x / 2, hh = p.size.y / 2, hd = p.size.z / 2;
+    minX = Math.min(minX, p.position.x - hw); maxX = Math.max(maxX, p.position.x + hw);
+    minY = Math.min(minY, p.position.y - hh); maxY = Math.max(maxY, p.position.y + hh);
+    minZ = Math.min(minZ, p.position.z - hd); maxZ = Math.max(maxZ, p.position.z + hd);
+  }
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
 }
 
 function deepClonePart(part: StudioPart, idOverride?: string, nameOverride?: string, positionOffset?: Vector3): StudioPart {
@@ -994,6 +1047,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   simulationState: {
     isSimulating: false,
   },
+  // v1.1: netcode mode - 'local' unless a server-hosted multiplayer session
+  // switched it (GamePlayer sets 'server' while placed on a gamehost).
+  netcode: {
+    mode: 'local',
+  },
+  setNetcodeMode: (mode) => set({ netcode: { mode } }),
   // ─── Progressive part reveal (v13.4) ───
   // partRevealLimit caps how many parts the 3D scene renders, so huge maps
   // (like the 5,801-part city) mount in smooth batches instead of one giant
@@ -1291,36 +1350,48 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         newObjects.set(newObj.id, newObj);
         newIds.push(newObj.id);
       }
-      // Also handle models: duplicate all children
+      // Also handle models: duplicate the whole descendant tree (v1.1 FIX:
+      // nested models are now cloned recursively - the old code only copied
+      // one level of children, silently dropping nested groups).
       if (obj && !isPart(obj) && 'children' in obj) {
-        const clonedChildren: string[] = [];
-        obj.children.forEach((childId) => {
-          const child = newObjects.get(childId);
-          if (child && isPart(child)) {
-            const newChild = deepClonePart(child, undefined, undefined, offset);
-            newObjects.set(newChild.id, newChild);
-            newIds.push(newChild.id);
-            clonedChildren.push(newChild.id);
+        const cloneObjectTree = (sourceId: string, idRemap: Map<string, string>): string | null => {
+          const source = newObjects.get(sourceId);
+          if (!source) return null;
+          if (isPart(source)) {
+            const newPart = deepClonePart(source, undefined, undefined, offset);
+            newObjects.set(newPart.id, newPart);
+            newIds.push(newPart.id);
+            idRemap.set(sourceId, newPart.id);
+            return newPart.id;
           }
-        });
-        if (clonedChildren.length > 0) {
-          partCounter++;
-          const modelId = generateId();
-          const newModel: StudioModel = {
-            id: modelId,
-            name: `${obj.name} (${partCounter})`,
-            children: clonedChildren,
-            parentId: null,
-          };
-          clonedChildren.forEach((cid) => {
-            const child = newObjects.get(cid);
-            if (child) {
-              newObjects.set(cid, { ...child, parentId: modelId } as StudioObject);
-            }
-          });
-          newObjects.set(modelId, newModel);
-          newIds.push(modelId);
-        }
+          if ('children' in source) {
+            partCounter++;
+            const newModelId = generateId();
+            const clonedChildren: string[] = [];
+            source.children.forEach((childId) => {
+              const clonedChildId = cloneObjectTree(childId, idRemap);
+              if (clonedChildId) clonedChildren.push(clonedChildId);
+            });
+            if (clonedChildren.length === 0) return null;
+            const newModel: StudioModel = {
+              id: newModelId,
+              name: `${source.name} (${partCounter})`,
+              children: clonedChildren,
+              parentId: null,
+            };
+            clonedChildren.forEach((cid) => {
+              const child = newObjects.get(cid);
+              if (child) {
+                newObjects.set(cid, { ...child, parentId: newModelId } as StudioObject);
+              }
+            });
+            newObjects.set(newModelId, newModel);
+            newIds.push(newModelId);
+            return newModelId;
+          }
+          return null;
+        };
+        cloneObjectTree(id, new Map());
       }
     });
     set({ objects: newObjects, selectedIds: newIds });
@@ -1525,9 +1596,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     state.selectedIds.forEach((id) => {
       const obj = newObjects.get(id);
       if (obj && 'children' in obj) {
-        obj.children.forEach((childId) => {
-          newObjects.delete(childId);
-          deletedIds.add(childId);
+        // v1.1 FIX: groups now delete their ENTIRE descendant tree (nested
+        // models included). The old code only removed direct children, so
+        // grandchildren of nested groups leaked into the map as orphans.
+        collectDescendants(newObjects, id).forEach((descId) => {
+          if (descId === id) return;
+          newObjects.delete(descId);
+          deletedIds.add(descId);
         });
       }
       if (obj && obj.parentId) {
@@ -1535,7 +1610,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         if (parent && 'children' in parent) {
           newObjects.set(obj.parentId, {
             ...parent,
-            children: parent.children.filter((c) => c !== id),
+            children: parent.children.filter((c) => !deletedIds.has(c) && c !== id),
           });
         }
       }
@@ -1867,6 +1942,44 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set({ _transformGesture: false });
     // No objectsVersion bump needed: a drag only changes
     // position/rotation/size, which the explorer tree doesn't display.
+  },
+
+  // ─── v1.1: bulk part transforms (group gizmo drag path) ───
+  transformPartsBulk: (updates) => {
+    if (updates.length === 0) return;
+    set((state) => {
+      const newObjects = new Map(state.objects);
+      for (const u of updates) {
+        const obj = newObjects.get(u.id);
+        if (!obj || !isPart(obj)) continue;
+        const next: Record<string, unknown> = {};
+        if (u.position) {
+          const p = u.position;
+          next.position = (Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z))
+            ? { x: p.x, y: p.y, z: p.z }
+            : { ...obj.position };
+        }
+        if (u.rotation) {
+          const r = u.rotation;
+          next.rotation = {
+            x: normalizeRotationValue(Number(r.x)),
+            y: normalizeRotationValue(Number(r.y)),
+            z: normalizeRotationValue(Number(r.z)),
+          };
+        }
+        if (u.size) {
+          const s = u.size;
+          next.size = {
+            x: clampPartSizeValue(Number(s.x)),
+            y: clampPartSizeValue(Number(s.y)),
+            z: clampPartSizeValue(Number(s.z)),
+          };
+        }
+        if (Object.keys(next).length === 0) continue;
+        newObjects.set(u.id, { ...obj, ...next } as StudioObject);
+      }
+      return { objects: newObjects };
+    });
   },
 
   // ─── v13.6: click-to-place spawning ───
@@ -2791,6 +2904,20 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   // ─── WeildCode Rule Management ───
+
+  // ─── v1.5: game-level rules ───
+  gameRules: [],
+  addGameRule: (rule: WeildCodeRule) => {
+    set((state) => ({ gameRules: [...state.gameRules, rule] }));
+  },
+  removeGameRule: (ruleId: string) => {
+    set((state) => ({ gameRules: state.gameRules.filter((r) => r.id !== ruleId) }));
+  },
+  updateGameRule: (ruleId: string, updates: Partial<WeildCodeRule>) => {
+    set((state) => ({
+      gameRules: state.gameRules.map((r) => (r.id === ruleId ? { ...r, ...updates } : r)),
+    }));
+  },
 
   addRule: (partId: string, rule: WeildCodeRule) => {
     const state = get();

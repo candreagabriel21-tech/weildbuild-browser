@@ -6,12 +6,34 @@
  * Provides a simple API to play sound effects throughout the app.
  * Uses the Web Audio API to load and play MP3/WAV files from /public/sounds/.
  * Falls back to synthesized beeps if files aren't loaded yet.
+ *
+ * v1.1 ISOMORPHIC: this module is also imported by the server's
+ * server-authoritative game runtime (the WeildCode engine calls playCue/
+ * playSound for its sound actions). In Node there is no Web Audio - every
+ * entry point becomes a no-op there, and an optional SINK receives the cue
+ * instead so the gamehost can relay it to every player's browser (where the
+ * sound actually plays). No browser API is touched unless window exists.
  */
 
 // Cache loaded audio buffers
 const audioBufferCache = new Map<string, AudioBuffer>();
 let sharedContext: AudioContext | null = null;
 let masterGain: GainNode | null = null;
+
+// ─── v1.1: sound sink (server-authoritative relay) ───
+// When set, playSound/playCue hand the cue to the sink INSTEAD of local
+// playback. The gamehost worker sets this to forward sound actions to the
+// players' browsers; on the normal client it stays null.
+export type SoundSink = (name: string, volume: number) => void;
+let soundSink: SoundSink | null = null;
+
+/** Route every sound cue to `sink` instead of local playback (or null). */
+export function setSoundSink(sink: SoundSink | null): void {
+  soundSink = sink;
+}
+
+/** True when there is no Web Audio (Node worker) - callers become no-ops. */
+const isHeadless = (): boolean => typeof window === 'undefined';
 
 /**
  * v1.9.3 FIX (Volume setting): read the persisted master volume from
@@ -32,6 +54,11 @@ function readStoredVolumePercent(): number {
 }
 
 function getAudioContext(): { ctx: AudioContext; gain: GainNode } {
+  if (isHeadless()) {
+    // Node (gamehost worker): no audio hardware. Callers guard on this, but
+    // keep a hard throw so a missed guard can never silently pretend to play.
+    throw new Error('getAudioContext() called in a headless (Node) environment');
+  }
   if (!sharedContext || sharedContext.state === 'closed') {
     sharedContext = new AudioContext();
     masterGain = sharedContext.createGain();
@@ -82,6 +109,12 @@ async function loadSound(name: string): Promise<AudioBuffer | null> {
  * @param volume - Volume 0-1 (default 0.5)
  */
 export async function playSound(name: string, volume: number = 0.5): Promise<void> {
+  // v1.1: headless server runtime - hand the cue to the sink (gamehost
+  // relays it to the players) and never touch Web Audio.
+  if (isHeadless()) {
+    if (soundSink) soundSink(name, volume);
+    return;
+  }
   try {
     const { ctx, gain } = getAudioContext();
 
@@ -123,6 +156,7 @@ export async function playSound(name: string, volume: number = 0.5): Promise<voi
  * Set the master volume (0-100)
  */
 export function setMasterVolume(percent: number): void {
+  if (isHeadless()) return;
   const { gain } = getAudioContext();
   gain.gain.value = Math.max(0, Math.min(1, percent / 100));
 }
@@ -134,6 +168,12 @@ export function setMasterVolume(percent: number): void {
  * sound different - previously the action only printed to the console.
  */
 export function playCue(name: string, volume: number = 0.5): void {
+  // v1.1: headless server runtime - hand the cue to the sink (gamehost
+  // relays it to the players) and never touch Web Audio.
+  if (isHeadless()) {
+    if (soundSink) soundSink(name, volume);
+    return;
+  }
   try {
     const { ctx, gain } = getAudioContext();
     const now = ctx.currentTime;

@@ -1,9 +1,9 @@
 // Roundtrip test for the .wbworld format (r12).
-// Runs in plain Node (>=22, native TS strip): encrypt -> inspect header ->
-// decrypt -> compare. Also exercises importWbworldPayload (needs the studio
-// store, which is isomorphic zustand + plain TS - no DOM required at import).
+// Runs via tsx: encrypt -> inspect header -> decrypt -> compare. Also
+// exercises importWbworldPayload (needs the studio store, which is isomorphic
+// zustand + plain TS - no DOM required at import).
 //
-// Usage: node --experimental-strip-types scripts/test-wbworld.ts
+// Usage: npm run test:wbworld (or: tsx scripts/test-wbworld.ts)
 
 import assert from "node:assert";
 import {
@@ -12,7 +12,7 @@ import {
   importWbworldPayload,
   wbworldFileName,
   wbworldSizeInfo,
-} from "../src/lib/wbworld.ts";
+} from "../src/lib/wbworld";
 
 async function main() {
   // 1. Header layout

@@ -1,6 +1,6 @@
 'use client';
 
-import { useStudioStore, isPart, StudioPart, StudioModel, MaterialType, BodyMover, BodyMoverType, PartEffect, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue } from '@/lib/studio-store';
+import { useStudioStore, isPart, StudioPart, StudioModel, MaterialType, BodyMover, BodyMoverType, PartEffect, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, normalizeRotationValue } from '@/lib/studio-store';
 import { MATERIALS, getMaterialNames, getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -153,11 +153,12 @@ function Vector3Input({ label, value, onChange, rules }: {
 // Size: clamped into [PART_MIN_SIZE (0.05), PART_MAX_SIZE (2048)] - typing
 //   -5 or 99999 lands on a safe value, never negative/zero/NaN.
 const sizeFieldRules = (_axis: AxisKey, v: number): number | null => clampPartSizeValue(v);
-// Rotation: only [0, 360) is accepted. Anything else (370, -90, 5000...) is
-//   rejected and the field returns to its LAST value - exactly like the
-//   user asked ("if entered safely return 0 or last value").
+// Rotation: v1.1 FIX - negative and out-of-range values are now WRAPPED into
+//   [0, 360) via the store's normalizeRotationValue instead of being silently
+//   rejected. Typing -90 commits as 270, 450 as 90, 361 as 1 - exactly how the
+//   rest of the editor (gizmo, rules, engine) already treats rotations.
 const rotationFieldRules = (_axis: AxisKey, v: number): number | null =>
-  Number.isFinite(v) && v >= 0 && v < 360 ? v : null;
+  Number.isFinite(v) ? normalizeRotationValue(v) : null;
 
 // ─── BodyMover Editor ───
 
@@ -1043,6 +1044,13 @@ export function PropertiesPanel() {
 
     if (selectedModel && 'children' in selectedModel) {
       const childCount = selectedModel.children.length;
+      // v1.1: the "Color All" picker now starts from the first child's CURRENT
+      // color instead of a hard-coded blue, so re-coloring a group doesn't
+      // jump the swatch to an unrelated value.
+      const firstChild = selectedModel.children
+        .map((cid) => objects.get(cid))
+        .find((c) => c && isPart(c)) as StudioPart | undefined;
+      const groupColor = firstChild?.color ?? '#4a90d9';
       return (
         <div className="h-full flex flex-col border-l" style={{ background: 'var(--wb-bg-card-solid)', borderColor: 'var(--wb-border-subtle)' }}>
           <div className="flex items-center px-3 py-2 border-b border-white/5">
@@ -1074,7 +1082,7 @@ export function PropertiesPanel() {
                 <Palette className="w-3 h-3" /> Color All
               </Label>
               <DeferredColorPicker
-                value="#4a90d9"
+                value={groupColor}
                 onChange={(color) => {
                   selectedModel.children.forEach(childId => {
                     updateObject(childId, { color });

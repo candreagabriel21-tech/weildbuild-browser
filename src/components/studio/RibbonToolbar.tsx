@@ -5,8 +5,13 @@ import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
 import {
   encryptWbworld, decryptWbworld, buildWbworldPayload, importWbworldPayload,
-  wbworldFileName, wbworldSizeInfo,
+  wbworldFileName, wbworldSizeInfo, decodeGameWorld,
 } from '@/lib/wbworld';
+import {
+  listLocalDrafts, saveLocalDraft, loadLocalDraft, deleteLocalDraft,
+  renameLocalDraft, getCurrentDraftId,
+  type DraftMeta,
+} from '@/lib/local-drafts';
 import { useAuth, apiFetch } from '@/lib/store';
 import {
   MousePointer2,
@@ -76,8 +81,13 @@ import {
   PlusCircle,
   MinusCircle,
   RefreshCw,
+  Laptop,
+  Save,
+  HardDrive,
+  Layers,
 } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
+import { BlockEditorDialog } from './BlockEditor';
 import { ColorPicker } from './ColorPicker';
 import { useState, useCallback, useMemo, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -1777,7 +1787,6 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
   const isEditSession = !!editingPublishedGame;
   const [name, setName] = useState(editingPublishedGame?.name || 'My Game');
   const [description, setDescription] = useState(editingPublishedGame?.description || '');
-  const [isPublic, setIsPublic] = useState(editingPublishedGame ? editingPublishedGame.isPublic !== false : true);
   const [publishing, setPublishing] = useState(false);
 
   const handlePublish = async () => {
@@ -1797,8 +1806,10 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
     window.addEventListener('weildcreate-publish-done', doneHandler);
 
     try {
+      // v1.4: every published game is PUBLIC - the old Public/Private toggle
+      // is gone. Private builds stay on the device (File > My Drafts).
       const event = new CustomEvent('weildcreate-publish', {
-        detail: { name, description, isPublic },
+        detail: { name, description, isPublic: true },
       });
       window.dispatchEvent(event);
       addConsoleMessage('info', isEditSession ? `Updating "${name}"...` : `Publishing "${name}"...`);
@@ -1840,10 +1851,9 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
           <span className="text-[9px] text-white/40">Description</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full h-16 text-xs bg-white/5 border border-white/10 text-white p-2 rounded resize-none" />
         </div>
-        <div className="flex items-center gap-2">
-          <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} className="accent-indigo-500" />
-          <span className="text-[10px] text-white/60">Public</span>
-        </div>
+        <p className="text-[9px] text-white/40 bg-white/5 border border-white/10 rounded px-2 py-1.5">
+          Published games are public - everyone can play them. To keep a build private, save it to your device instead (File &gt; My Drafts).
+        </p>
         <div className="flex gap-2">
           <button onClick={handlePublish} disabled={publishing} className="flex-1 text-[10px] px-2 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 rounded text-indigo-400 font-semibold border border-indigo-500/20 disabled:opacity-50">
             {publishing ? (isEditSession ? 'Updating...' : 'Publishing...') : (isEditSession ? 'Update Game' : 'Publish')}
@@ -2003,6 +2013,155 @@ function NewUniverseDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ─── v1.4: Local Drafts Dialog (on-device private games) ───
+// Lists every draft saved on THIS device (IndexedDB). Drafts are private
+// by design: encrypted .wbworld blobs that never touch a WeildBuild
+// server. Load restores the world 1:1 into the editor.
+function LocalDraftsDialog({ onClose }: { onClose: () => void }) {
+  const { addConsoleMessage } = useStudioStore();
+  const [drafts, setDrafts] = useState<DraftMeta[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const currentId = getCurrentDraftId();
+
+  // `loading` starts true and flips false after the initial mount load
+  // below (state is only set from the promise continuation, never
+  // synchronously inside the effect body). Later refreshes (after
+  // delete/rename, from event handlers) reuse `refresh` and just swap the
+  // list - local IndexedDB reads are fast enough to not need a spinner.
+  const refresh = async () => {
+    setDrafts(await listLocalDrafts());
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    listLocalDrafts().then((list) => {
+      if (cancelled) return;
+      setDrafts(list);
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleLoad = async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const meta = await loadLocalDraft(id);
+      addConsoleMessage('success', `Loaded draft "${meta.name}" (${meta.objectCount} objects) from this device.`);
+      onClose();
+    } catch (e: any) {
+      addConsoleMessage('error', e?.message || 'Could not load that draft.');
+    }
+    setBusyId(null);
+  };
+
+  const handleDelete = async (id: string, name: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await deleteLocalDraft(id);
+      addConsoleMessage('info', `Deleted draft "${name}" from this device.`);
+      await refresh();
+    } catch (e: any) {
+      addConsoleMessage('error', e?.message || 'Could not delete that draft.');
+    }
+    setBusyId(null);
+  };
+
+  const handleRename = async (id: string) => {
+    if (!renameText.trim()) { setRenamingId(null); return; }
+    await renameLocalDraft(id, renameText.trim());
+    setRenamingId(null);
+    await refresh();
+  };
+
+  const fmtTime = (ts: number) => {
+    const d = new Date(ts);
+    const sameDay = new Date().toDateString() === d.toDateString();
+    return sameDay
+      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
+
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="bg-[#1e293b] border border-white/10 rounded-lg shadow-2xl p-4 w-[460px] max-h-[70vh] flex flex-col space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-white/90">My Drafts (this device)</h3>
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+              <HardDrive className="w-2.5 h-2.5" /> private - never uploaded
+            </span>
+          </div>
+          <button onClick={onClose} className="text-white/40 hover:text-white"><X className="w-4 h-4" /></button>
+        </div>
+        <p className="text-[9px] text-white/35 leading-relaxed">
+          Drafts are stored privately in this browser (encrypted, on this device only). They are never sent to WeildBuild servers.
+          Publish a draft from the File tab to share it with everyone - published games are public.
+        </p>
+        {loading ? (
+          <div className="py-6 text-center text-[10px] text-white/30">Loading drafts...</div>
+        ) : drafts.length === 0 ? (
+          <div className="py-6 text-center">
+            <Laptop className="w-6 h-6 text-white/10 mx-auto mb-1" />
+            <p className="text-[10px] text-white/25">No drafts on this device yet</p>
+            <p className="text-[10px] text-white/20">Use File &gt; Save Draft to keep a private copy of your world</p>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto studio-panel space-y-1 pr-1">
+            {drafts.map((d) => (
+              <div key={d.id}
+                className={`flex items-center gap-2 px-2 py-1.5 rounded border transition-colors ${d.id === currentId ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-white/[0.03] border-white/5 hover:bg-white/5'}`}
+              >
+                <HardDrive className="w-3.5 h-3.5 text-emerald-400/60 shrink-0" />
+                {renamingId === d.id ? (
+                  <input
+                    autoFocus
+                    value={renameText}
+                    onChange={(e) => setRenameText(e.target.value)}
+                    onBlur={() => void handleRename(d.id)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void handleRename(d.id); if (e.key === 'Escape') setRenamingId(null); }}
+                    className="flex-1 h-6 text-xs bg-white/10 border border-white/20 text-white px-1.5 rounded"
+                  />
+                ) : (
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-white/80 truncate">{d.name}</span>
+                      {d.id === currentId && <span className="text-[8px] text-emerald-400/80 shrink-0">open</span>}
+                    </div>
+                    <span className="text-[9px] text-white/30">{d.objectCount} objects · {(d.bytesLen / 1024).toFixed(1)} KB · {fmtTime(d.updatedAt)}</span>
+                  </div>
+                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  <button onClick={() => { setRenamingId(d.id); setRenameText(d.name); }}
+                    className="text-white/30 hover:text-white/70 transition-colors" title="Rename">
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                  <button onClick={() => void handleDelete(d.id, d.name)} disabled={busyId === d.id}
+                    className="text-white/30 hover:text-red-400 transition-colors disabled:opacity-40" title="Delete from this device">
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                  <button onClick={() => void handleLoad(d.id)} disabled={busyId === d.id}
+                    className="text-[9px] px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/20 transition-colors disabled:opacity-40">
+                    {busyId === d.id ? '...' : 'Load'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <button onClick={onClose} className="text-[10px] px-2 py-1.5 bg-white/5 hover:bg-white/10 rounded text-white/50 border border-white/10">
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ─── Load Published Game Dialog ───
 function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
   const { addConsoleMessage, loadProject } = useStudioStore();
@@ -2041,15 +2200,18 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
     try {
       const game = await apiFetch(`/games?id=${gameId}`);
 
-      // ─── PRIMARY PATH: full studioState (1:1 restore) ───
-      // The studioState snapshot is the SINGLE source of truth - it captures
-      // every object (including character parts + baseplate), all joints,
-      // world settings, terrain, WeildCode rules, etc. Using restoreStudioState
-      // here means the editor reloads EXACTLY what was saved when the game
-      // was published, including the Player folder and the baseplate grid.
-      if (game.studioState && isValidStudioState(game.studioState as StudioProjectState)) {
-        restoreStudioState(game.studioState as StudioProjectState);
-        const objCount = (game.studioState as StudioProjectState).objects.length;
+      // ─── PRIMARY PATH: full studio state (1:1 restore) ───
+      // v1.1: games ship their world as an encrypted .wbworld blob
+      // (world_b64) - decodeGameWorld decrypts it (and still covers legacy
+      // plain-JSON rows). The studioState snapshot is the SINGLE source of
+      // truth - it captures every object (including character parts +
+      // baseplate), all joints, world settings, terrain, WeildCode rules,
+      // etc. Using restoreStudioState here means the editor reloads EXACTLY
+      // what was saved when the game was published.
+      const studioState = await decodeGameWorld(game);
+      if (studioState) {
+        restoreStudioState(studioState);
+        const objCount = studioState.objects.length;
         addConsoleMessage('success', `Loaded published game: ${game.name || gameId} (${objCount} objects, full studio state)`);
         setLoadingGame(null);
         onClose();
@@ -2478,6 +2640,30 @@ export function RibbonToolbar() {
     }
   };
 
+  // ─── v1.4: on-device private drafts (IndexedDB) ───
+  // Saves the current world privately on THIS device as an encrypted
+  // .wbworld blob. Nothing is uploaded - the server never sees it.
+  const handleSaveDraft = async () => {
+    try {
+      const s = useStudioStore.getState();
+      const universeName = s.currentUniverseId
+        ? (s.universes.get(s.currentUniverseId)?.name || "")
+        : "";
+      const name = s.editingPublishedGame?.name || universeName || "My Draft";
+      const meta = await saveLocalDraft({
+        id: getCurrentDraftId(),
+        name,
+        description: s.editingPublishedGame?.description || "",
+      });
+      addConsoleMessage(
+        "success",
+        `Draft "${meta.name}" saved on this device (${meta.objectCount} objects, ${(meta.bytesLen / 1024).toFixed(1)} KB, encrypted). Private drafts never leave your device.`,
+      );
+    } catch (err: any) {
+      addConsoleMessage("error", `Draft save failed: ${err?.message || err}`);
+    }
+  };
+
   // v1.0 (r12): File > Import reads .wbworld files (the new encrypted
   // binary format) AND legacy .json project files from the old Save to
   // Computer - detected by extension, so nothing old breaks.
@@ -2696,6 +2882,8 @@ export function RibbonToolbar() {
             <RibbonGroup label="Project">
               <ToolButton icon={<FilePlus className="w-4 h-4" />} label="New" onClick={() => openPopup('newUniverse')} />
               <ToolButton icon={<Globe className="w-4 h-4" />} label="Published" onClick={() => openPopup('loadPublished')} />
+              <ToolButton icon={<Laptop className="w-4 h-4" />} label="My Drafts" onClick={() => openPopup('localDrafts')} title="Private builds saved on THIS device - they never leave it" />
+              <ToolButton icon={<Save className="w-4 h-4" />} label="Save Draft" onClick={() => void handleSaveDraft()} title="Save this world privately on this device (encrypted, device-only)" />
               <ToolButton icon={<Trash2 className="w-4 h-4" />} label="Reset" onClick={() => openPopup('resetConfirm')} />
             </RibbonGroup>
             <Separator />
@@ -2728,6 +2916,10 @@ export function RibbonToolbar() {
             </RibbonGroup>
             <Separator />
             <RibbonGroup label="Edit">
+              {/* v1.5: the Blockly-style block editor - rules by drag-and-drop.
+                  With a part selected it edits that part's rules; without one
+                  it opens on GAME rules (player join/leave, chat). */}
+              <ToolButton icon={<Layers className="w-4 h-4" />} label="Blocks" active={activePopup === 'blockEditor'} onClick={() => openPopup('blockEditor')} title="Block Editor - build rules by dragging blocks (object or game rules)" />
               <div className="relative" ref={materialTriggerRef}>
                 <ToolButton icon={<PaintBucket className="w-4 h-4" />} label="Material" active={activePopup === 'material'} onClick={() => openPopup('material')} />
                 {activePopup === 'material' && (
@@ -3316,6 +3508,8 @@ export function RibbonToolbar() {
 
       {/* Load Published dialog */}
       {activePopup === 'loadPublished' && <LoadPublishedDialog onClose={closePopup} />}
+      {activePopup === 'localDrafts' && <LocalDraftsDialog onClose={closePopup} />}
+      {activePopup === 'blockEditor' && createPortal(<BlockEditorDialog onClose={closePopup} />, document.body)}
 
     </div>
   );

@@ -100,13 +100,22 @@ export interface GameData {
    * project at on load-in (JPEG data URL). Shown on lobby game cards;
    * undefined on older games -> classic console icon. */
   thumbnail?: string;
-  primitives: PrimitiveData[];
-  spawn_point: number[];
-  sky_color_top: number[];
-  sky_color_bottom: number[];
-  baseplate_color: number[];
-  baseplate_size: number;
-  max_players: number;
+  /** v1.1: the game's world as an encrypted .wbworld blob (base64) -
+   * the EXACT bytes a File > Export would write. Present on every game
+   * saved after the format switch; decoded client-side with the same
+   * code File > Import uses (see lib/wbworld.ts decodeGameWorld).
+   * The server stores this in the game_worlds table and never sees the
+   * plain JSON - smaller rows, more games per database. */
+  world_b64?: string;
+  /** v1.1: the list endpoint no longer ships these heavy fields; they
+   * remain on SINGLE-game fetches of not-yet-migrated legacy rows. */
+  primitives?: PrimitiveData[];
+  spawn_point?: number[];
+  sky_color_top?: number[];
+  sky_color_bottom?: number[];
+  baseplate_color?: number[];
+  baseplate_size?: number;
+  max_players?: number;
   /**
    * Full editor state - the SINGLE source of truth for game play.
    *
@@ -608,7 +617,10 @@ interface GamesState {
   loading: boolean;
   gamesLoading: boolean;
   fetchGames: () => Promise<void>;
-  fetchGame: (id: string) => Promise<void>;
+  /** v1.1: fetches the FULL game (metadata + encrypted world blob) and
+   * RETURNS it - the list objects no longer carry studio state, so every
+   * play/edit flow must go through here for the world. */
+  fetchGame: (id: string) => Promise<GameData | null>;
   createGame: (game: Partial<GameData>) => Promise<GameData | null>;
   updateGame: (id: string, updates: Partial<GameData>) => Promise<GameData | null>;
   /** v13.9: permanently delete one of MY games (creator) or any game (admin). */
@@ -636,9 +648,14 @@ export const useGames = create<GamesState>((set, get) => ({
     set({ loading: true });
     try {
       const game = await apiFetch(`/games?id=${id}`);
-      set({ currentGame: game.id ? game : null, loading: false });
+      const full = game.id ? game : null;
+      set({ currentGame: full, loading: false });
+      // v1.1: return the full game (with world_b64) so play/edit flows
+      // can use it directly - list objects no longer carry the world.
+      return full;
     } catch {
       set({ currentGame: null, loading: false });
+      return null;
     }
   },
 

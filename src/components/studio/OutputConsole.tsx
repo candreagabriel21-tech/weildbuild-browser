@@ -46,7 +46,7 @@ export function OutputConsole() {
           <Trash2 className="w-3 h-3" />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto studio-panel font-mono text-[10px]" style={{ maxHeight: '300px' }}>
+      <div className="flex-1 overflow-y-auto studio-panel wb-selectable font-mono text-[10px]" style={{ maxHeight: '300px' }}>
         {visibleMessages.length === 0 ? (
           <div className="p-3 text-white/15 text-center">
             Output console ready

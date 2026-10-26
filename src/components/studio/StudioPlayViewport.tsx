@@ -84,17 +84,14 @@ import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
 // v13.9: jump raised 8.6 → 9.4 (user request "jump a little bit higher"):
 // apex ≈ 9.4² / (2·35) ≈ 1.26 units (~19% higher than the old 1.06) - makes
 // obby ledges a touch friendlier without turning hops floaty.
-const CHAR_WALK_SPEED = 10.8;
-const CHAR_SPRINT_MULT = 1.7;
-// v13.10: jump raised from 9.4 to 11.5 (+50% apex height: ~1.26u -> ~1.89u)
-// so characters cleanly land on top of 1x1x1-stud blocks.
-const CHAR_JUMP_SPEED = 11.5;
-// 1.0.1: jump cooldown (user request) - after a jump leaves the ground, the
-// next jump can't start until this much time has passed. Round 7 (user
-// request): lowered from 1 second to 0.5 seconds so hopping feels snappier
-// while still preventing infinite bunny-hopping. One jump per 0.5s, max,
-// on keyboard AND mobile.
-const JUMP_COOLDOWN_SECONDS = 0.5;
+// v1.1: the tuning numbers live in lib/game-engine/character-constants.ts
+// now - ONE source shared with the server-authoritative gamehost sim, so
+// the client prediction and the server authority step identical math.
+import {
+  CHAR_WALK_SPEED, CHAR_SPRINT_MULT, CHAR_JUMP_SPEED, JUMP_COOLDOWN_SECONDS,
+  JUMP_HORIZONTAL_KEEP, AIR_MOVE_FACTOR, AIR_RELEASE_DECAY,
+} from '@/lib/game-engine/character-constants';
+import { reportInput, getSelfCorrection, drainPartCorrections, drainFx } from '@/lib/netcode-bridge';
 
 // ─── 1.0.1 (user request: "jumping and walking won't shoot the character
 // forward") ───
@@ -107,7 +104,8 @@ const JUMP_COOLDOWN_SECONDS = 0.5;
 //     AIR_MOVE_FACTOR of ground speed (0.85 since v1.9.7: slightly slower
 //     than ground walking; the old 1.0 felt a touch too fast in the air)
 // On landing the normal ground control takes over again at full speed.
-const JUMP_HORIZONTAL_KEEP = 0.7;  // keep 70% of horizontal speed at jump start
+// (JUMP_HORIZONTAL_KEEP/AIR_MOVE_FACTOR/AIR_RELEASE_DECAY also live in the
+// shared constants module - see the import above.)
 // v1.9.4 (user request: "make the walking speed when jumping to be the
 // normal walking speed"): airborne walk input steers at FULL ground
 // speed. The old 0.6 cap combined with the weak air acceleration is what
@@ -117,7 +115,7 @@ const JUMP_HORIZONTAL_KEEP = 0.7;  // keep 70% of horizontal speed at jump start
 // the target is now 0.85 of ground speed, so holding a direction mid air
 // moves a little SLOWER than walking on the ground and the frictionless
 // air no longer feels faster than the ground.
-const AIR_MOVE_FACTOR = 0.85;        // airborne walk input steers at 85% of ground speed
+
 // How fast the airborne release drift fades. NOTE this number is the
 // FADE RATE of the drift, not its strength: HIGHER = the drift dies
 // faster = you carry less. History: 0.12 kept ~1.9 studs of carry
@@ -125,7 +123,7 @@ const AIR_MOVE_FACTOR = 0.85;        // airborne walk input steers at 85% of gro
 // too strict; 0.25 kept ~1 stud; v1.9.7 (user: "less drift, a slowdown
 // on the trajectory") raises it to 0.4: a mid air release glides only
 // ~0.6 studs and visibly bleeds off the further you fall forward.
-const AIR_RELEASE_DECAY = 0.4;
+
 // (PlayerAnimState - the broadcast walk/jump/dying/sprint flags - lives in
 // components/app/shared.ts next to RemotePlayerData)
 
@@ -612,6 +610,14 @@ function GamePlayerCharacter({
   const lastPositionBroadcast = useRef(0);
   const lastHPRef = useRef(100);  // tracks previous health for death detection
 
+  // ─── v1.1: server-authoritative multiplayer support ───
+  // jumpIntentRef captures the FRAME a jump was requested (keyboard space or
+  // mobile jump) so reportInput can ship the edge to the authority; the
+  // reconciliation ref tracks the last applied server sequence.
+  const jumpIntentRef = useRef(false);
+  const lastSelfSeqRef = useRef(0);
+  const lastServerHpRef = useRef(-1);
+
   // ─── Round 7: hitbox debug view (/show char-hitbox) ───
   // Mirrored to a ref so the frame loop can create/remove the debug group
   // without re-subscribing; the group itself lives directly in the scene
@@ -653,6 +659,7 @@ function GamePlayerCharacter({
       // Jump (with buffer)
       if (e.key === ' ') {
         jumpBufferTimer.current = 0.12;
+        jumpIntentRef.current = true; // v1.1: ship the edge to the authority
         e.preventDefault();
       }
 
@@ -846,6 +853,7 @@ function GamePlayerCharacter({
     // Mobile jump (with buffer)
     if (mobileInputRef.jump) {
       jumpBufferTimer.current = 0.12;
+      jumpIntentRef.current = true; // v1.1: ship the edge to the authority
       mobileInputRef.jump = false;
     }
 
@@ -882,6 +890,23 @@ function GamePlayerCharacter({
     // per-frame units made walk speed depend on the frame rate)
     const len = Math.sqrt(inputX * inputX + inputZ * inputZ);
     const isWalking = len > 0.01;
+
+    // ─── v1.1: server-authoritative input reporting (~20 Hz) ───
+    // The RAW camera-relative unit direction goes to the authority; the
+    // server runs the same movement math (character-constants.ts). Local
+    // prediction continues below so play feels instant, and the server's
+    // snapshots reconcile any drift.
+    if (useStudioStore.getState().netcode.mode === 'server') {
+      reportInput({
+        x: isWalking ? inputX / len : 0,
+        z: isWalking ? inputZ / len : 0,
+        jump: jumpIntentRef.current,
+        sprint: sprintRequested,
+        yaw: playerRot.current,
+      });
+    }
+    jumpIntentRef.current = false;
+
     if (isWalking) {
       inputX = (inputX / len) * CHAR_WALK_SPEED * speedMult;
       inputZ = (inputZ / len) * CHAR_WALK_SPEED * speedMult;
@@ -996,16 +1021,21 @@ function GamePlayerCharacter({
       if (deathTimer.current <= 0) {
         // Death animation finished - respawn.
         deathTimer.current = 0;
-        if (body) world!.teleportCharacterBody({ x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] });
-        playerPos.current = [...spawnRef.current];
-        playerVelY.current = 0;
+        // v1.1: in multiplayer the SERVER respawns the player - the next
+        // authoritative snapshot snaps the hitbox to the spawn point. Doing
+        // it locally too would race the correction.
+        if (useStudioStore.getState().netcode.mode === 'local') {
+          if (body) world!.teleportCharacterBody({ x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] });
+          playerPos.current = [...spawnRef.current];
+          playerVelY.current = 0;
+          const maxHp = useStudioStore.getState().playState.characterMaxHealth;
+          useStudioStore.getState().setPlayState({
+            characterHealth: maxHp,
+            teleportPosition: null,
+          });
+        }
         walkPhase.current = 0;
         squashRef.current = 1;
-        const maxHp = useStudioStore.getState().playState.characterMaxHealth;
-        useStudioStore.getState().setPlayState({
-          characterHealth: maxHp,
-          teleportPosition: null,
-        });
       }
     }
 
@@ -1126,7 +1156,50 @@ function GamePlayerCharacter({
       isJumping.current = false;
     }
 
-    // ─── Round 7: hitbox debug view (/show char-hitbox) ───
+    // ─── v1.1: reconcile the prediction with the authoritative server ───
+    // In multiplayer the SERVER owns the truth; this local sim is pure
+    // prediction. Every snapshot gently blends the hitbox toward the
+    // authority (or snaps after a teleport/lag spike), and server-owned
+    // values (health, death) override the local copies.
+    const selfCorr = getSelfCorrection();
+    if (selfCorr && selfCorr.seq > lastSelfSeqRef.current) {
+      lastSelfSeqRef.current = selfCorr.seq;
+      if (body && world) {
+        const H = hitboxHRef.current;
+        const serverY = selfCorr.y + H / 2;
+        const dx = body.position.x - selfCorr.x;
+        const dy = body.position.y - serverY;
+        const dz = body.position.z - selfCorr.z;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq > 4) {
+          // Hard divergence (teleport, respawn, lag spike): snap.
+          world.teleportCharacterBody({ x: selfCorr.x, y: selfCorr.y, z: selfCorr.z });
+          playerVelX.current = 0;
+          playerVelZ.current = 0;
+          playerVelY.current = 0;
+        } else if (distSq > 0.0004) {
+          // Soft correction: blend 25% toward the authority per frame.
+          const bx = body.position.x + (selfCorr.x - body.position.x) * 0.25;
+          const by = serverY + (body.position.y - serverY) * 0.25;
+          const bz = body.position.z + (selfCorr.z - body.position.z) * 0.25;
+          body.position.set(bx, by, bz);
+          body.previousPosition.set(bx, by, bz);
+          body.interpolatedPosition.set(bx, by, bz);
+        }
+      }
+      // Health + death are server-owned in multiplayer.
+      if (selfCorr.hp !== lastServerHpRef.current) {
+        lastServerHpRef.current = selfCorr.hp;
+        const maxHp = useStudioStore.getState().playState.characterMaxHealth;
+        useStudioStore.getState().setPlayState({
+          characterHealth: Math.max(0, Math.min(maxHp, selfCorr.hp)),
+        });
+      }
+      if (selfCorr.dying && deathTimer.current <= 0) {
+        deathTimer.current = 0.9; // local death ANIMATION only; server respawns
+      }
+    }
+
     // Lazily build / tear down the green collider wireframe, then make it
     // follow the physics body exactly (center + yaw + live collider size).
     // E2E hook: window.__wbHitboxDebug mirrors the state for assertions.

@@ -205,7 +205,20 @@ export function ObjectExplorer() {
   const selectedIds = useStudioStore((s) => s.selectedIds);
 
   const allObjects = Array.from(objects.values());
-  const primitiveObjects = allObjects.filter((obj) => obj.parentId === null && isPart(obj) && !obj.isCharacterPart && !(obj as StudioPart).isCharacterRoot);
+  // v1.1 FIX: groups (StudioModel) now appear in the explorer. The old filter
+  // required isPart(obj) && parentId === null, which excluded group nodes AND
+  // their children (children have parentId === modelId) - after grouping,
+  // both the Model and its parts vanished from the tree entirely.
+  const rootObjects = allObjects.filter((obj) => {
+    if (obj.parentId !== null) return false;
+    if (isPart(obj)) return !obj.isCharacterPart && !obj.isCharacterRoot;
+    return 'children' in obj; // StudioModel group
+  });
+  // Folder-level batch actions (visibility/delete) operate on PARTS only -
+  // groups pass through updateObject untouched and removeObject already
+  // cascades groups via collectDescendants, but visibility has no meaning
+  // for a group node itself.
+  const primitiveObjects = rootObjects.filter((obj) => isPart(obj));
   const characterParts = allObjects.filter((obj) => isPart(obj) && obj.isCharacterPart) as StudioPart[];
   // v13.7: the CharacterRoot is a REAL part now (selectable, movable,
   // resizable, rotatable like every other part).
@@ -271,16 +284,22 @@ export function ObjectExplorer() {
         <CollapsibleFolder
           label="Primitives"
           icon={<Box className="w-3.5 h-3.5" />}
-          count={primitiveObjects.length + treeInstances.length + waterBodies.length}
+          count={rootObjects.length + treeInstances.length + waterBodies.length}
           accentColor="text-blue-400/70"
           onToggleVisibility={() => toggleVisibilityForParts(primitiveObjects as StudioPart[])}
-          onDelete={() => { deleteParts(primitiveObjects as StudioPart[]); deleteAllTrees(); deleteAllWater(); }}
+          onDelete={() => {
+            // Delete every root object (parts directly, groups via cascade).
+            const store = useStudioStore.getState();
+            rootObjects.forEach((obj) => store.removeObject(obj.id));
+            deleteAllTrees();
+            deleteAllWater();
+          }}
         >
-          {primitiveObjects.length === 0 && treeInstances.length === 0 && waterBodies.length === 0 ? (
+          {rootObjects.length === 0 && treeInstances.length === 0 && waterBodies.length === 0 ? (
             <div className="px-4 py-6 text-center"><Box className="w-6 h-6 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">No primitives yet</p><p className="text-[10px] text-white/15">Insert a part to begin</p></div>
           ) : (
             <>
-              {primitiveObjects.map((obj) => {
+              {rootObjects.map((obj) => {
                 const isSel = selectedIds.includes(obj.id);
                 return <TreeNode key={obj.id} obj={obj} depth={1} isSelected={isSel} />;
               })}

@@ -26,6 +26,7 @@ import type {
   GlobalTimer,
 } from './studio-store';
 import { useStudioStore, isPart, clampPartSizeValue, normalizeRotationValue, clampUnitValue } from './studio-store';
+import type { WeildCodeRule } from './weildcode-types';
 import type {
   TerrainHeightmap as TerrainHeightmapV2,
   TerrainGeneratorConfig,
@@ -59,6 +60,8 @@ export interface StudioProjectState {
   // WeildCode
   globalVariables: Record<string, number | string | boolean>;
   globalTimers: GlobalTimer[];
+  /** v1.5: rules attached to the GAME itself (player join/leave, chat). */
+  gameRules?: WeildCodeRule[];
 
   // Character
   avatar: {
@@ -102,6 +105,7 @@ export function snapshotStudioState(): StudioProjectState {
     waterColor: s.waterColor,
     globalVariables: { ...s.globalVariables },
     globalTimers: deepClone(s.globalTimers),
+    gameRules: deepClone(s.gameRules),
     avatar: { ...s.avatar },
     schemaVersion: 1,
   };
@@ -167,6 +171,7 @@ export function restoreStudioState(state: StudioProjectState): void {
     waterColor: state.waterColor,
     globalVariables: { ...state.globalVariables },
     globalTimers: deepClone(state.globalTimers),
+    gameRules: deepClone(state.gameRules ?? []),
     avatar: { ...state.avatar },
     showTerrain: !!state.terrainHeightmap,
     selectedIds: [],

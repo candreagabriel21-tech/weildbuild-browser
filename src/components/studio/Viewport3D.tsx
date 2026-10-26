@@ -5,13 +5,15 @@ import { Canvas, useThree, useFrame, ThreeEvent } from '@react-three/fiber';
 import { maxCanvasDpr } from '@/lib/mobile';
 import { OrbitControls, GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
+import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { PhysicsWorld, CharacterController, CharacterInput, PhysicsBody, computeAABB, aabbOverlap } from '@/lib/game-engine/physics';
 import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
 import { SkySystem } from '@/components/studio/SkySystem';
 import { WeildBuildCharacter, DEFAULT_AVATAR, TOTAL_HEIGHT } from '@/components/shared/WeildBuildCharacter';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { playSound } from '@/lib/sounds';
+import { drainPartCorrections, drainFx, reportClick } from '@/lib/netcode-bridge';
 import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
 
 // ─── Play Mode Input ───
@@ -182,9 +184,16 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
 
   const handlePointerDown = useCallback((e: ThreeEvent<PointerEvent>) => {
     if (isPlaying) {
-      // In play mode, fire WeildCode click event
+      // In play mode, fire WeildCode click event.
+      // v1.1: in SERVER-AUTHORITATIVE multiplayer the request goes to the
+      // gamehost - its rules engine fires on_click for everyone. Locally
+      // it stays singleplayer behavior (fire directly).
       e.stopPropagation();
-      weildCodeEngine.handleClick(part.id);
+      if (useStudioStore.getState().netcode.mode === 'server') {
+        reportClick(part.id);
+      } else {
+        weildCodeEngine.handleClick(part.id);
+      }
       return;
     }
     // v1.0.2: a press on a gizmo handle (move arrows, rotate rings, scale
@@ -797,8 +806,41 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef<Map<string, { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number }; size: { x: number; y: number; z: number } }>>(new Map());
 
+  // ─── v1.1: GROUP transform path (Roblox-style grouping) ───
+  // When a group (StudioModel) is selected, the gizmo attaches to a VIRTUAL
+  // ANCHOR Object3D parked at the group's bounding-box center instead of the
+  // first child's real mesh (the old approach teleported that mesh to the
+  // group center, visibly ripping it out of the model). The anchor's drag is
+  // converted into pivot math over all leaf parts, so the group behaves as
+  // ONE rigid object:
+  //   - Move:    every leaf gets the same world-space delta.
+  //   - Rotate:  every leaf ORBITS the pivot (position AND orientation).
+  //   - Scale:   sizes and pivot-relative positions scale per axis.
+  // Character parts inside groups convert through the live rig transform
+  // (world = rigPos + rigQ * local, exactly how CharacterPartsRenderer
+  // composes them). All writes go through transformPartsBulk - ONE atomic
+  // store write per frame, so big models stay live-draggable at 60 fps.
+  const groupAnchorRef = useRef<THREE.Object3D | null>(null);
+  const groupStartRef = useRef<{
+    pivot: THREE.Vector3;
+    anchorPos: THREE.Vector3;
+    anchorQuat: THREE.Quaternion;
+    boundsSize: THREE.Vector3;
+    rigPos: THREE.Vector3;
+    rigQuatInv: THREE.Quaternion;
+    leaves: Array<{
+      id: string;
+      isChar: boolean;
+      isBaseplate: boolean;
+      storedPos: THREE.Vector3;   // rig-local for char parts, world otherwise
+      worldPos: THREE.Vector3;   // always world space
+      worldQuat: THREE.Quaternion;
+      size: THREE.Vector3;
+    }>;
+  } | null>(null);
+
   // Camera reference for computing scale anchor direction
-  const { camera } = useThree();
+  const { camera, scene } = useThree();
 
   // Scale anchor signs: per-axis, +1 anchors the negative face, -1 anchors
   // the positive face. Computed at drag-start based on camera position so
@@ -844,13 +886,40 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   // Determine gizmo mode based on active tool - Move/Rotate/Scale all use TransformControls.
   const mode = activeTool === 'Rotate' ? 'rotate' : activeTool === 'Scale' ? 'scale' : 'translate';
 
+  // v1.1: the virtual anchor Object3D for group selections. Created fresh per
+  // group-selection, added to the scene below so TransformControls can own it.
+  const groupAnchor = useMemo(() => {
+    if (!isGroupSelection) return null;
+    const anchor = new THREE.Object3D();
+    anchor.name = '__wb_group_gizmo_anchor';
+    return anchor;
+  }, [isGroupSelection]);
+  // Publish the anchor into a ref for the drag callbacks (effects only - the
+  // React compiler forbids ref writes during render).
+  useEffect(() => {
+    groupAnchorRef.current = groupAnchor;
+    return () => { if (!groupAnchor) groupAnchorRef.current = null; };
+  }, [groupAnchor]);
+
+  // Keep the anchor in the scene graph (invisible - it only drives the gizmo).
+  useEffect(() => {
+    if (!groupAnchor) return;
+    scene.add(groupAnchor);
+    return () => { scene.remove(groupAnchor); };
+  }, [groupAnchor, scene]);
+
   // Get the actual Three.js mesh for the primary selected part.
-  // For group selections, we'll use a virtual anchor mesh instead.
-  const targetObject = primaryPart ? getRegisteredMesh(primaryPart.id) : null;
+  // For group selections, the gizmo drives the VIRTUAL ANCHOR instead.
+  const targetObject = groupAnchor ?? (primaryPart ? getRegisteredMesh(primaryPart.id) ?? null : null);
+
+  // Group selection flag, ref-flavored for use inside drag callbacks.
+  const isGroupSelectionRef = useRef(isGroupSelection);
+  useEffect(() => { isGroupSelectionRef.current = isGroupSelection; }, [isGroupSelection]);
 
   // Use stable refs for the callbacks
   const updateObjectRef = useRef(updateObject);
   const selectedPartsRef = useRef(selectedParts);
+  const selectedIdsRef = useRef(selectedIds);
   const primaryPartRef = useRef(primaryPart);
   const modeRef = useRef(mode);
   const snapToGridRef = useRef(snapToGrid);
@@ -860,6 +929,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   useEffect(() => {
     updateObjectRef.current = updateObject;
     selectedPartsRef.current = selectedParts;
+    selectedIdsRef.current = selectedIds;
     primaryPartRef.current = primaryPart;
     modeRef.current = mode;
     snapToGridRef.current = snapToGrid;
@@ -874,6 +944,8 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   // 5 Hz) for as long as the part is selected, and stop as soon as the mesh
   // registers or the selection changes.
   useEffect(() => {
+    // v1.1: groups attach to the virtual anchor - no mesh registration to wait for.
+    if (isGroupSelection) return;
     if (primaryPart && !getRegisteredMesh(primaryPart.id)) {
       const interval = setInterval(() => {
         if (getRegisteredMesh(primaryPart.id)) {
@@ -883,7 +955,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
       }, 100);
       return () => clearInterval(interval);
     }
-  }, [primaryPart, forceUpdateKey]);
+  }, [primaryPart, forceUpdateKey, isGroupSelection]);
 
   // Subscribe to store changes to force re-render when selection, tool, or the
   // object STRUCTURE changes. v13.6: position/rotation/size-only writes (gizmo
@@ -905,42 +977,56 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   }, []);
 
   // Sync store position → mesh position when NOT dragging.
-  // For group selections, position the gizmo at the group center.
+  // v1.1: for GROUP selections the gizmo target is the virtual anchor - park
+  // it at the group's CURRENT bounds center (the pivot). The old code instead
+  // teleported the FIRST CHILD'S REAL MESH to the group center, which visibly
+  // ripped that part out of the model for as long as the gizmo was shown.
   // v13.8: character parts are SKIPPED - their gizmo target is a world-space
   // proxy that CharacterPartsRenderer glues to the part every frame. Writing
   // the rig-local store position onto it would teleport the gizmo (that was
   // the "selected part jumps" glitch).
   useEffect(() => {
-    if (!primaryPart || !targetObject || isDraggingRef.current) return;
-    if (primaryPart.isCharacterPart) return;
+    if (!targetObject || isDraggingRef.current) return;
     if (isGroupSelection) {
-      // Move the primary part's mesh to the group center for the gizmo
       const state = useStudioStore.getState();
-      const center = computeGroupCenter(state.objects, selectedIds[0]);
-      targetObject.position.set(center.x, center.y, center.z);
-      targetObject.rotation.set(0, 0, 0);
-      targetObject.scale.set(1, 1, 1);
-    } else {
-      // For shapes with unit geometry (Sphere, Cylinder), the mesh scale IS the size.
-      // For Block/Wedge/Spawn, the geometry embeds the size so scale stays (1,1,1).
-      const isScaledType = primaryPart.type === 'Sphere' || primaryPart.type === 'Cylinder';
-      if (isScaledType) {
-        targetObject.position.set(primaryPart.position.x, primaryPart.position.y, primaryPart.position.z);
-        targetObject.rotation.set(
-          primaryPart.rotation.x * Math.PI / 180,
-          primaryPart.rotation.y * Math.PI / 180,
-          primaryPart.rotation.z * Math.PI / 180
-        );
-        targetObject.scale.set(primaryPart.size.x, primaryPart.size.y, primaryPart.size.z);
-      } else {
-        targetObject.position.set(primaryPart.position.x, primaryPart.position.y, primaryPart.position.z);
-        targetObject.rotation.set(
-          primaryPart.rotation.x * Math.PI / 180,
-          primaryPart.rotation.y * Math.PI / 180,
-          primaryPart.rotation.z * Math.PI / 180
-        );
+      const leaves: StudioPart[] = [];
+      selectedIds.forEach((id) => {
+        const obj = state.objects.get(id);
+        if (obj && !isPart(obj) && 'children' in obj) {
+          collectLeafPartIds(state.objects, id).forEach((leafId) => {
+            const leaf = state.objects.get(leafId);
+            if (leaf && isPart(leaf)) leaves.push(leaf);
+          });
+        }
+      });
+      if (leaves.length > 0) {
+        const pivot = computePartsBoundsCenter(leaves);
+        targetObject.position.set(pivot.x, pivot.y, pivot.z);
+        targetObject.quaternion.identity();
         targetObject.scale.set(1, 1, 1);
       }
+      return;
+    }
+    if (!primaryPart || primaryPart.isCharacterPart) return;
+    // For shapes with unit geometry (Sphere, Cylinder), the mesh scale IS the size.
+    // For Block/Wedge/Spawn, the geometry embeds the size so scale stays (1,1,1).
+    const isScaledType = primaryPart.type === 'Sphere' || primaryPart.type === 'Cylinder';
+    if (isScaledType) {
+      targetObject.position.set(primaryPart.position.x, primaryPart.position.y, primaryPart.position.z);
+      targetObject.rotation.set(
+        primaryPart.rotation.x * Math.PI / 180,
+        primaryPart.rotation.y * Math.PI / 180,
+        primaryPart.rotation.z * Math.PI / 180
+      );
+      targetObject.scale.set(primaryPart.size.x, primaryPart.size.y, primaryPart.size.z);
+    } else {
+      targetObject.position.set(primaryPart.position.x, primaryPart.position.y, primaryPart.position.z);
+      targetObject.rotation.set(
+        primaryPart.rotation.x * Math.PI / 180,
+        primaryPart.rotation.y * Math.PI / 180,
+        primaryPart.rotation.z * Math.PI / 180
+      );
+      targetObject.scale.set(1, 1, 1);
     }
   }, [primaryPart, targetObject, isGroupSelection, selectedIds]);
 
@@ -954,6 +1040,116 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     // frame, so bailing would skip the first update. Instead, we check
     // if the controls are actually dragging via the internal property.
     if (!controlsRef.current.dragging && !isDraggingRef.current) return;
+
+    // ─── v1.1: GROUP drag path (virtual anchor + pivot math) ───
+    // The gizmo manipulates the invisible anchor; we convert its transform
+    // into per-leaf writes (ONE bulk store write) so the whole group moves /
+    // rotates around the pivot / scales as a single rigid object.
+    if (isGroupSelectionRef.current) {
+      const start = groupStartRef.current;
+      // First-frame race: onObjectChange fires BEFORE dragging-changed, so
+      // the drag-start capture may not have run yet. Bail (skip the frame)
+      // rather than falling through to the single-part path, which would
+      // write the ANCHOR's position into the first leaf's store slot.
+      if (!start) return;
+      const currentMode = modeRef.current;
+      const updates: Array<{ id: string; position?: { x: number; y: number; z: number }; rotation?: { x: number; y: number; z: number }; size?: { x: number; y: number; z: number } }> = [];
+
+      if (currentMode === 'translate') {
+        // Rigid move: same world delta for every leaf (snapped to the grid
+        // as a DELTA, so a group whose center isn't grid-aligned never
+        // jumps on the first frame of the drag).
+        let dx = targetObject.position.x - start.anchorPos.x;
+        let dy = targetObject.position.y - start.anchorPos.y;
+        let dz = targetObject.position.z - start.anchorPos.z;
+        if (snapToGridRef.current) {
+          const g = gridSizeRef.current;
+          dx = Math.round(dx / g) * g;
+          dy = Math.round(dy / g) * g;
+          dz = Math.round(dz / g) * g;
+        }
+        for (const leaf of start.leaves) {
+          if (leaf.isBaseplate) continue; // infrastructure: never moves
+          if (leaf.isChar) {
+            const ld = rigWorldToLocal(dx, dy, dz);
+            updates.push({ id: leaf.id, position: { x: leaf.storedPos.x + ld.x, y: leaf.storedPos.y + ld.y, z: leaf.storedPos.z + ld.z } });
+          } else {
+            updates.push({ id: leaf.id, position: { x: leaf.storedPos.x + dx, y: leaf.storedPos.y + dy, z: leaf.storedPos.z + dz } });
+          }
+        }
+      } else if (currentMode === 'rotate') {
+        // Roblox-style model rotation: every leaf ORBITS the group pivot.
+        // deltaQ = anchorQuat_now * anchorQuat_start^-1, then
+        //   pos'  = pivot + deltaQ * (worldPos_start - pivot)
+        //   quat' = deltaQ * quat_start          (world orientation)
+        const deltaQuat = targetObject.quaternion.clone().multiply(start.anchorQuat.clone().invert());
+        for (const leaf of start.leaves) {
+          const rel = leaf.worldPos.clone().sub(start.pivot).applyQuaternion(deltaQuat);
+          const newWorld = start.pivot.clone().add(rel);
+          const newQuat = deltaQuat.clone().multiply(leaf.worldQuat);
+          const e = new THREE.Euler().setFromQuaternion(newQuat, 'XYZ');
+          if (leaf.isChar) {
+            // world -> rig-local (rig is frozen for the whole drag)
+            const local = newWorld.sub(start.rigPos).applyQuaternion(start.rigQuatInv);
+            updates.push({ id: leaf.id, position: { x: local.x, y: local.y, z: local.z }, rotation: { x: e.x * 180 / Math.PI, y: e.y * 180 / Math.PI, z: e.z * 180 / Math.PI } });
+          } else {
+            updates.push({ id: leaf.id, position: { x: newWorld.x, y: newWorld.y, z: newWorld.z }, rotation: { x: e.x * 180 / Math.PI, y: e.y * 180 / Math.PI, z: e.z * 180 / Math.PI } });
+          }
+        }
+      } else if (currentMode === 'scale') {
+        // Group resize: per-axis factors from the anchor's scale. Leaf sizes
+        // multiply by the factor; positions scale relative to the pivot so
+        // the whole model grows/shrinks around its center like Roblox.
+        const rawSx = targetObject.scale.x, rawSy = targetObject.scale.y, rawSz = targetObject.scale.z;
+        let sx = Number.isFinite(rawSx) && rawSx > 0.01 ? rawSx : 0.01;
+        let sy = Number.isFinite(rawSy) && rawSy > 0.01 ? rawSy : 0.01;
+        let sz = Number.isFinite(rawSz) && rawSz > 0.01 ? rawSz : 0.01;
+        // Grid snap: snap each factor so the group's BOUNDS land on grid
+        // multiples (much more intuitive than snapping the raw factor).
+        if (snapToGridRef.current) {
+          const g = gridSizeRef.current;
+          const snapFactor = (s: number, bounds: number) => {
+            if (bounds < 0.001) return s;
+            return Math.max(0.01, Math.round((s * bounds) / g) * g / bounds);
+          };
+          sx = snapFactor(sx, start.boundsSize.x);
+          sy = snapFactor(sy, start.boundsSize.y);
+          sz = snapFactor(sz, start.boundsSize.z);
+        }
+        for (const leaf of start.leaves) {
+          const rel = leaf.worldPos.clone().sub(start.pivot);
+          const newWorld = new THREE.Vector3(
+            start.pivot.x + rel.x * sx,
+            start.pivot.y + rel.y * sy,
+            start.pivot.z + rel.z * sz
+          );
+          const update: { id: string; position?: { x: number; y: number; z: number }; size?: { x: number; y: number; z: number } } = {
+            id: leaf.id,
+            size: {
+              x: clampPartSizeValue(leaf.size.x * sx),
+              y: clampPartSizeValue(leaf.size.y * sy),
+              z: clampPartSizeValue(leaf.size.z * sz),
+            },
+          };
+          if (leaf.isChar) {
+            const local = newWorld.sub(start.rigPos).applyQuaternion(start.rigQuatInv);
+            update.position = { x: local.x, y: local.y, z: local.z };
+          } else {
+            update.position = { x: newWorld.x, y: newWorld.y, z: newWorld.z };
+          }
+          updates.push(update);
+        }
+        // Reset the anchor's visual scale - TransformControls re-applies it
+        // from its stored scaleStart on the next pointerMove (same trick the
+        // single-part path uses), so this never breaks the drag.
+        targetObject.scale.set(1, 1, 1);
+      }
+
+      if (updates.length > 0) {
+        useStudioStore.getState().transformPartsBulk(updates);
+      }
+      return;
+    }
 
     const partId = primaryPartRef.current?.id;
     if (!partId) return;
@@ -1185,9 +1381,94 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
         // suppressed until endTransformGesture - this is the editor lag fix:
         // no more full-world JSON clones every 400 ms while dragging).
         useStudioStore.getState().beginTransformGesture();
-        // v13.8: publish the drag target so CharacterPartsRenderer stops
-        // re-gluing that part's gizmo proxy while TransformControls owns it.
-        setGizmoDragTarget(selectedPartsRef.current[0]?.id ?? null);
+
+        if (isGroupSelectionRef.current && groupAnchorRef.current) {
+          // ── v1.1: GROUP drag start ──
+          // Re-anchor to the FRESH pivot (parts may have moved since the
+          // selection was made) and snapshot everything the group drag
+          // math needs: pivot, anchor transform, per-leaf stored + world
+          // transforms, and the character rig transform (frozen for the
+          // whole drag - the bulk path never runs root auto-sync).
+          const state = useStudioStore.getState();
+          const anchor = groupAnchorRef.current;
+          const leaves: StudioPart[] = [];
+          selectedIdsRef.current.forEach((id) => {
+            const obj = state.objects.get(id);
+            if (obj && !isPart(obj) && 'children' in obj) {
+              collectLeafPartIds(state.objects, id).forEach((leafId) => {
+                const leaf = state.objects.get(leafId);
+                if (leaf && isPart(leaf)) leaves.push(leaf);
+              });
+            } else if (obj && isPart(obj)) {
+              leaves.push(obj);
+            }
+          });
+          if (leaves.length > 0) {
+            const pivotV = computePartsBoundsCenter(leaves);
+            const pivot = new THREE.Vector3(pivotV.x, pivotV.y, pivotV.z);
+            anchor.position.copy(pivot);
+            anchor.quaternion.identity();
+            anchor.scale.set(1, 1, 1);
+            // Bounds size (for grid-snapped scale factors)
+            let minX = Infinity, minY = Infinity, minZ = Infinity;
+            let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+            const rigPos = new THREE.Vector3(charRigTransform.x, charRigTransform.y, charRigTransform.z);
+            const rigQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), charRigTransform.rotY);
+            const rigQuatInv = rigQuat.clone().invert();
+            groupStartRef.current = {
+              pivot,
+              anchorPos: anchor.position.clone(),
+              anchorQuat: anchor.quaternion.clone(),
+              boundsSize: new THREE.Vector3(), // filled after the loop below
+              rigPos,
+              rigQuatInv,
+              leaves: leaves.map((p) => {
+                const isChar = !!p.isCharacterPart;
+                const storedPos = new THREE.Vector3(p.position.x, p.position.y, p.position.z);
+                const worldPos = isChar
+                  ? storedPos.clone().applyQuaternion(rigQuat).add(rigPos)
+                  : storedPos.clone();
+                const worldQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+                  p.rotation.x * Math.PI / 180,
+                  p.rotation.y * Math.PI / 180,
+                  p.rotation.z * Math.PI / 180
+                ));
+                if (isChar) worldQuat.premultiply(rigQuat);
+                const hw = p.size.x / 2, hh = p.size.y / 2, hd = p.size.z / 2;
+                minX = Math.min(minX, worldPos.x - hw); maxX = Math.max(maxX, worldPos.x + hw);
+                minY = Math.min(minY, worldPos.y - hh); maxY = Math.max(maxY, worldPos.y + hh);
+                minZ = Math.min(minZ, worldPos.z - hd); maxZ = Math.max(maxZ, worldPos.z + hd);
+                return {
+                  id: p.id,
+                  isChar,
+                  isBaseplate: !!p.isBaseplate,
+                  storedPos,
+                  worldPos,
+                  worldQuat,
+                  size: new THREE.Vector3(p.size.x, p.size.y, p.size.z),
+                };
+              }),
+            };
+            if (groupStartRef.current) {
+              groupStartRef.current.boundsSize = new THREE.Vector3(
+                Math.max(0.05, maxX - minX),
+                Math.max(0.05, maxY - minY),
+                Math.max(0.05, maxZ - minZ)
+              );
+            }
+            // The group path never writes to any real mesh - keep the
+            // character proxies gluing from the store (source of truth).
+            setGizmoDragTarget(null);
+          } else {
+            groupStartRef.current = null;
+            setGizmoDragTarget(null);
+          }
+        } else {
+          // v13.8: publish the drag target so CharacterPartsRenderer stops
+          // re-gluing that part's gizmo proxy while TransformControls owns it.
+          setGizmoDragTarget(selectedPartsRef.current[0]?.id ?? null);
+        }
+
         // Drag started - store initial state of all selected parts
         const parts = selectedPartsRef.current;
         const startMap = new Map<string, { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number }; size: { x: number; y: number; z: number } }>();
@@ -1229,9 +1510,14 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
           };
         }
       } else {
-        // Drag ended - apply deltas to secondary parts (multi-select)
+        // Drag ended.
+        // v1.1: for GROUP drags the live pivot math already wrote every
+        // leaf's final transform (transformPartsBulk per frame) - applying
+        // the old secondary-delta pass on top would DOUBLE-apply rotations.
         const parts = selectedPartsRef.current;
-        if (parts.length > 1 && dragStartRef.current.size > 0) {
+        if (isGroupSelectionRef.current) {
+          groupStartRef.current = null;
+        } else if (parts.length > 1 && dragStartRef.current.size > 0) {
           const startMap = dragStartRef.current;
           const primaryStart = startMap.get(parts[0].id);
           if (primaryStart) {
@@ -1363,6 +1649,9 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   // CharacterRoot resize with the same face handles as every other shape
   // (the handle math converts through the rig transform; resizing the root
   // still scales the whole character via the store's root sync).
+  // v1.1: GROUP scale now works through the virtual anchor + pivot math
+  // (sizes and pivot-relative positions scale per axis), so groups keep the
+  // TransformControls scale gizmo.
   if (activeTool === 'Scale' && !isGroupSelection && selectedIds.length === 1) return null;
 
   return (
@@ -1372,9 +1661,15 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
       mode={mode}
       onChange={handleChange}
       onObjectChange={handleChange}
-      translationSnap={snapToGrid ? gridSize : null}
+      // v1.1: for GROUP drags the anchor starts at an arbitrary (non-grid)
+      // pivot position - TransformControls' absolute translationSnap would
+      // make the whole group JUMP to the grid on the first drag frame. The
+      // group path snaps the DELTA instead (see handleChange), which keeps
+      // the model rigid. Scale snapping is likewise done on the FACTOR so
+      // the group's bounds land on grid multiples.
+      translationSnap={snapToGrid && !isGroupSelection ? gridSize : null}
       rotationSnap={snapToGrid ? THREE.MathUtils.degToRad(15) : null}
-      scaleSnap={snapToGrid ? gridSize : null}
+      scaleSnap={snapToGrid && !isGroupSelection ? gridSize : null}
     />
   );
 }
@@ -1914,8 +2209,16 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
         addConsoleMessage('info', `Tree collision added: ${currentState.treeInstances.length} tree(s).`);
       }
       world.joints = [...currentState.joints];
-      weildCodeEngine.start();
-      addConsoleMessage('info', 'WeildCode engine started. Rules are now active.');
+      // v1.1: in SERVER-AUTHORITATIVE multiplayer the gamehost runs the
+      // rules engine for everyone - running it here too would double-fire
+      // every trigger. The local sim keeps predicting PHYSICS only, and
+      // server snapshots correct it (see the useFrame below).
+      if (useStudioStore.getState().netcode.mode === 'server') {
+        addConsoleMessage('info', 'Server-authoritative multiplayer: physics + rules run on the game host. Local simulation is prediction only.');
+      } else {
+        weildCodeEngine.start();
+        addConsoleMessage('info', 'WeildCode engine started. Rules are now active.');
+      }
       useStudioStore.getState().setPhysicsLoadPending(false);
     };
 
@@ -2112,6 +2415,42 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     const storeJoints = useStudioStore.getState().joints;
     if (storeJoints.length !== world.joints.length || storeJoints.some((j, i) => j.id !== world.joints[i]?.id || j.enabled !== world.joints[i]?.enabled)) {
       world.joints = [...storeJoints];
+    }
+
+    // ─── v1.1: server-authoritative part corrections ───
+    // In multiplayer the server owns every part's transform. The local sim
+    // keeps predicting between snapshots (60 fps visuals); each snapshot's
+    // changed parts are blended onto the LOCAL cannon bodies so the
+    // prediction never drifts far. Removes any part the server deleted.
+    if (useStudioStore.getState().netcode.mode === 'server') {
+      const corrections = drainPartCorrections();
+      for (const c of corrections) {
+        const cannonBody = world.getCannonBody(c.id);
+        if (cannonBody) {
+          // Snap-lerp: 40% toward the authority per snapshot frame keeps
+          // motion smooth without fighting the local prediction.
+          const nx = cannonBody.position.x + (c.x - cannonBody.position.x) * 0.4;
+          const ny = cannonBody.position.y + (c.y - cannonBody.position.y) * 0.4;
+          const nz = cannonBody.position.z + (c.z - cannonBody.position.z) * 0.4;
+          cannonBody.position.set(nx, ny, nz);
+          cannonBody.quaternion.setFromEuler(
+            c.rx * Math.PI / 180,
+            c.ry * Math.PI / 180,
+            c.rz * Math.PI / 180,
+          );
+          cannonBody.wakeUp();
+          // Keep the local PhysicsBody mirror in step (ground checks etc).
+          const pb = world.bodies.get(c.id);
+          if (pb) {
+            pb.position = { x: nx, y: ny, z: nz };
+            pb.rotation = { x: c.rx, y: c.ry, z: c.rz };
+          }
+        }
+      }
+      // Sound cues the server relayed (rule-driven sounds) play locally.
+      for (const fx of drainFx()) {
+        playSound(fx.name, fx.volume);
+      }
     }
 
     // Step physics for all bodies (no character - just simulate gravity/collisions)

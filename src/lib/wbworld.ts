@@ -235,3 +235,67 @@ export function wbworldSizeInfo(payloadBytes: Uint8Array, payload: object) {
   const fmt = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`);
   return `${fmt(onDisk)} on disk (${fmt(asJson)} as plain JSON)`;
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// v1.1 — GAME STORAGE uses the same format
+// ═══════════════════════════════════════════════════════════════════
+// Publishing a game now uploads the world as an encrypted .wbworld
+// blob (identical bytes to File > Export); the server stores it in the
+// game_worlds table and never sees plain JSON. Loading a game brings
+// the blob back as `world_b64` and decrypts it HERE - the same code
+// path as File > Import. Old games that still carry a plain studioState
+// (pre-migration) keep working through the fallback below.
+
+/** bytes <-> base64 (browser-safe, chunked for large worlds). */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + CHUNK)) as unknown as number[]);
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Build the publish transport: light metadata + the world encrypted as
+ * a .wbworld blob (base64). This REPLACES the old studioState/primitives
+ * upload - same bytes as an export file, so what you publish is exactly
+ * what File > Export would have written.
+ */
+export async function buildWorldB64(name: string, description = ""): Promise<string> {
+  const payload = buildWbworldPayload(name, description);
+  const bytes = await encryptWbworld(payload);
+  return bytesToBase64(bytes);
+}
+
+/**
+ * Decode a game fetched from the server into its studio state.
+ * Handles both storage generations:
+ *   1. v1.1+: `world_b64` (encrypted .wbworld blob - decrypt here)
+ *   2. legacy: plain `studioState` JSON (pre-migration rows)
+ * Returns null when the game has no loadable world.
+ */
+export async function decodeGameWorld(game: { world_b64?: string; studioState?: any }): Promise<StudioProjectState | null> {
+  if (game.world_b64) {
+    try {
+      const payload = await decryptWbworld(base64ToBytes(game.world_b64));
+      if (payload?.studioState && isValidStudioState(payload.studioState)) {
+        return payload.studioState as StudioProjectState;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  if (game.studioState && isValidStudioState(game.studioState)) {
+    return game.studioState as StudioProjectState;
+  }
+  return null;
+}

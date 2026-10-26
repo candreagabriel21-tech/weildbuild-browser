@@ -16,7 +16,11 @@ export type TriggerType =
   | 'when_variable_equals' // A global variable equals a value
   | 'when_variable_changes' // A global variable changes
   | 'when_coinflip'      // Coin flip with set chance
-  | 'when_condition';    // Condition check (anchored, can collide, has effect, etc.)
+  | 'when_condition'     // Condition check (anchored, can collide, has effect, etc.)
+  // ─── v1.5: GAME-level triggers (attached to the game, not a part) ───
+  | 'on_player_join'     // A player joins the game (optional username filter)
+  | 'on_player_leave'    // A player leaves the game (optional username filter)
+  | 'on_chat_message';   // A player sends a chat message (optional filters)
 
 export interface TriggerParam {
   key: string;
@@ -32,6 +36,8 @@ export interface TriggerDefinition {
   description: string;
   icon: string;           // Lucide icon name
   params: TriggerParam[];
+  /** v1.5: game-level triggers attach to the GAME (not a part). */
+  gameOnly?: boolean;
 }
 
 /** Full catalog of available triggers */
@@ -258,6 +264,58 @@ export const TRIGGER_DEFINITIONS: TriggerDefinition[] = [
       { key: 'checkInterval', label: 'Check interval (seconds)', type: 'number', default: 0.5 },
     ],
   },
+  // ─── v1.5: game-level triggers ───
+  {
+    type: 'on_player_join',
+    label: 'When a player joins',
+    description: 'Fires when a player joins the game',
+    icon: 'UserPlus',
+    gameOnly: true,
+    params: [
+      {
+        key: 'username',
+        label: 'Only this player (blank = everyone)',
+        type: 'string',
+        default: '',
+      },
+    ],
+  },
+  {
+    type: 'on_player_leave',
+    label: 'When a player leaves',
+    description: 'Fires when a player leaves the game',
+    icon: 'UserMinus',
+    gameOnly: true,
+    params: [
+      {
+        key: 'username',
+        label: 'Only this player (blank = everyone)',
+        type: 'string',
+        default: '',
+      },
+    ],
+  },
+  {
+    type: 'on_chat_message',
+    label: 'When a player chats',
+    description: 'Fires when a player sends a chat message',
+    icon: 'MessageSquare',
+    gameOnly: true,
+    params: [
+      {
+        key: 'username',
+        label: 'Only this player (blank = everyone)',
+        type: 'string',
+        default: '',
+      },
+      {
+        key: 'contains',
+        label: 'Message contains (blank = any message)',
+        type: 'string',
+        default: '',
+      },
+    ],
+  },
 ];
 
 // ─── Actions (Things that happen when a trigger fires) ───
@@ -298,7 +356,14 @@ export type ActionType =
   | 'add_rule'             // Add a rule to an object
   | 'set_variable'         // Set a variable value
   | 'change_variable'      // Change a variable value (with math)
-  | 'send_to_universe';    // Send player to another universe
+  | 'send_to_universe'    // Send player to another universe
+  // ─── v1.5: model-tab + body-mover actions (block editor) ───
+  | 'negate_part'         // Model tab: turn the part into a cutout
+  | 'de_negate_part'      // Model tab: restore a negated part
+  | 'separate_part'       // Model tab: split the part into 2 halves
+  | 'add_body_mover'      // Attach a body mover (force/velocity/gyro/...)
+  | 'remove_body_mover'   // Remove body movers from the part
+  | 'set_health';         // Set the player's health to a value
 
 export interface ActionParam {
   key: string;
@@ -779,6 +844,65 @@ export const ACTION_DEFINITIONS: ActionDefinition[] = [
       { key: 'universeId', label: 'Universe', type: 'select', default: '', options: [
         { label: 'Start (default)', value: 'place_default' },
       ]},
+    ],
+  },
+  // ─── v1.5: model-tab actions (the Model tab's safe per-part ops) ───
+  {
+    type: 'negate_part',
+    label: 'Negate',
+    description: 'Turn this part into a cutout (transparent, no collision)',
+    icon: 'GitBranch',
+    params: [],
+  },
+  {
+    type: 'de_negate_part',
+    label: 'De-negate',
+    description: 'Restore a negated part to its original look and collisions',
+    icon: 'RotateCcw',
+    params: [],
+  },
+  {
+    type: 'separate_part',
+    label: 'Separate',
+    description: 'Split this part into 2 halves along its longest axis',
+    icon: 'Split',
+    params: [],
+  },
+  // ─── v1.5: body movers (the properties tab's movers, as actions) ───
+  {
+    type: 'add_body_mover',
+    label: 'Add body mover',
+    description: 'Attach a body mover to this part (force, velocity, gyro, thrust...)',
+    icon: 'Wind',
+    params: [
+      { key: 'moverType', label: 'Mover', type: 'select', default: 'BodyForce', options: [
+        { label: 'Body Force (constant force)', value: 'BodyForce' },
+        { label: 'Body Velocity (constant velocity)', value: 'BodyVelocity' },
+        { label: 'Body Gyro (keep orientation)', value: 'BodyGyro' },
+        { label: 'Body Position (move to position)', value: 'BodyPosition' },
+        { label: 'Body Thrust (push along axis)', value: 'BodyThrust' },
+        { label: 'Body Angular Velocity (spin)', value: 'BodyAngularVelocity' },
+      ]},
+      { key: 'x', label: 'X', type: 'number', default: 0 },
+      { key: 'y', label: 'Y', type: 'number', default: 10 },
+      { key: 'z', label: 'Z', type: 'number', default: 0 },
+      { key: 'enabled', label: 'Enabled', type: 'boolean', default: true },
+    ],
+  },
+  {
+    type: 'remove_body_mover',
+    label: 'Remove body movers',
+    description: 'Remove all body movers from this part',
+    icon: 'Wind',
+    params: [],
+  },
+  {
+    type: 'set_health',
+    label: 'Set player health',
+    description: 'Set the player health to a value (0-100)',
+    icon: 'Heart',
+    params: [
+      { key: 'health', label: 'Health', type: 'number', default: 100 },
     ],
   },
 ];

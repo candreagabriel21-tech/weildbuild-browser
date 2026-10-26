@@ -685,36 +685,60 @@ export class PhysicsWorld {
     },
   ): CANNON.Body {
     this.removeCharacterBody();
+    const body = this.createCharacterPillBody(spawnPosition, opts);
+    this.characterBody = body;
+    return body;
+  }
 
-    const charMat = new CANNON.Material('characterRoot');
+  /**
+   * v1.1 (server-authoritative multiplayer): build a character pill hitbox
+   * WITHOUT claiming the single-character slot. The contact materials are
+   * created once and shared by every character in the world (addBody pairs
+   * new part materials with BOTH the frictionless and the standing variant).
+   * Used by addCharacterBody (classic single player) and by the gamehost's
+   * per-player named bodies below.
+   */
+  createCharacterPillBody(
+    spawnPosition: { x: number; y: number; z: number },
+    opts?: {
+      size?: { x: number; y: number; z: number };
+      rotationDeg?: { x: number; y: number; z: number };
+    },
+  ): CANNON.Body {
+    const firstCharacter = !this.characterMaterial;
+    const charMat = this.characterMaterial ?? new CANNON.Material('characterRoot');
     this.characterMaterial = charMat;
-    // Frictionless contacts against the default material and every part
-    // material created so far (new part materials pair up in addBody).
-    const defaultMat = this.cannonMaterials.get('default')!;
-    this.world.addContactMaterial(new CANNON.ContactMaterial(
-      charMat, defaultMat, { friction: 0, restitution: 0 }
-    ));
-    this.cannonMaterials.forEach((mat) => {
-      if (mat !== charMat) this._ensureCharacterContact(mat);
-    });
+    // Contact materials are created ONCE and shared by every character
+    // body in this world (v1.1: the gamehost simulates one pill per player).
+    if (firstCharacter) {
+      // Frictionless contacts against the default material and every part
+      // material created so far (new part materials pair up in addBody).
+      const defaultMat = this.cannonMaterials.get('default')!;
+      this.world.addContactMaterial(new CANNON.ContactMaterial(
+        charMat, defaultMat, { friction: 0, restitution: 0 }
+      ));
+      this.cannonMaterials.forEach((mat) => {
+        if (mat !== charMat) this._ensureCharacterContact(mat);
+      });
 
-    // v13.7: the STANDING material - friction 1.0 against everything. The
-    // character body swaps to it while standing with no input, which PLANTS
-    // it on slopes (Coulomb friction holds while tan(slope) < 1.0, i.e. up
-    // to 45 degrees). While moving it swaps back to the frictionless one so
-    // walls and ramps never grab the character.
-    const standMat = new CANNON.Material('characterRootStanding');
-    this.characterStandingMaterial = standMat;
-    this.world.addContactMaterial(new CANNON.ContactMaterial(
-      standMat, defaultMat, { friction: 1.0, restitution: 0 }
-    ));
-    this.cannonMaterials.forEach((mat) => {
-      if (mat !== charMat && mat !== standMat) {
-        this.world.addContactMaterial(new CANNON.ContactMaterial(
-          standMat, mat, { friction: 1.0, restitution: 0 }
-        ));
-      }
-    });
+      // v13.7: the STANDING material - friction 1.0 against everything. The
+      // character body swaps to it while standing with no input, which PLANTS
+      // it on slopes (Coulomb friction holds while tan(slope) < 1.0, i.e. up
+      // to 45 degrees). While moving it swaps back to the frictionless one so
+      // walls and ramps never grab the character.
+      const standMat = new CANNON.Material('characterRootStanding');
+      this.characterStandingMaterial = standMat;
+      this.world.addContactMaterial(new CANNON.ContactMaterial(
+        standMat, defaultMat, { friction: 1.0, restitution: 0 }
+      ));
+      this.cannonMaterials.forEach((mat) => {
+        if (mat !== charMat && mat !== standMat) {
+          this.world.addContactMaterial(new CANNON.ContactMaterial(
+            standMat, mat, { friction: 1.0, restitution: 0 }
+          ));
+        }
+      });
+    }
 
     // Guard: a usable hitbox needs positive height and some width/depth.
     const size = opts?.size ?? { ...DEFAULT_CHARACTER_HITBOX_SIZE };
@@ -795,8 +819,83 @@ export class PhysicsWorld {
     }
 
     this.world.addBody(body);
-    this.characterBody = body;
     return body;
+  }
+
+  // ─── v1.1: NAMED character bodies (server-authoritative multiplayer) ───
+  // The classic API above models ONE local character (characterBody). The
+  // gamehost simulates one pill per PLAYER in the same world; these methods
+  // keep per-player size/height (ground probes need them) and never touch
+  // the single-character slot.
+
+  private namedCharacters: Map<string, {
+    body: CANNON.Body;
+    height: number;
+    size: { x: number; y: number; z: number };
+  }> = new Map();
+
+  addNamedCharacterBody(
+    id: string,
+    spawnPosition: { x: number; y: number; z: number },
+    opts?: {
+      size?: { x: number; y: number; z: number };
+      rotationDeg?: { x: number; y: number; z: number };
+    },
+  ): CANNON.Body {
+    this.removeNamedCharacterBody(id);
+    const body = this.createCharacterPillBody(spawnPosition, opts);
+    this.namedCharacters.set(id, {
+      body,
+      height: this.characterHeight,
+      size: { ...this.characterSize },
+    });
+    return body;
+  }
+
+  removeNamedCharacterBody(id: string) {
+    const entry = this.namedCharacters.get(id);
+    if (!entry) return;
+    this.world.removeBody(entry.body);
+    this.namedCharacters.delete(id);
+  }
+
+  getNamedCharacterBody(id: string): CANNON.Body | undefined {
+    return this.namedCharacters.get(id)?.body;
+  }
+
+  /** All named character entries (id -> { body, height, size }). */
+  get namedCharacterEntries(): ReadonlyMap<string, { body: CANNON.Body; height: number; size: { x: number; y: number; z: number } }> {
+    return this.namedCharacters;
+  }
+
+  /** Teleport a named character hitbox so its FEET land at `feetPosition`. */
+  teleportNamedCharacterBody(id: string, feetPosition: { x: number; y: number; z: number }) {
+    const entry = this.namedCharacters.get(id);
+    if (!entry) return;
+    entry.body.position.set(
+      feetPosition.x,
+      feetPosition.y + entry.height / 2,
+      feetPosition.z,
+    );
+    entry.body.velocity.set(0, 0, 0);
+    entry.body.angularVelocity.set(0, 0, 0);
+    entry.body.previousPosition.copy(entry.body.position);
+    entry.body.interpolatedPosition.copy(entry.body.position);
+  }
+
+  /** Swap a named character between the frictionless/standing materials. */
+  setNamedCharacterStanding(id: string, standing: boolean) {
+    const entry = this.namedCharacters.get(id);
+    if (!entry) return;
+    const target = standing ? this.characterStandingMaterial : this.characterMaterial;
+    if (target && entry.body.material !== target) entry.body.material = target;
+  }
+
+  /** Ground check for a named character (same multi-probe edge logic). */
+  namedCharacterGroundCheck(id: string): boolean {
+    const entry = this.namedCharacters.get(id);
+    if (!entry) return false;
+    return this._characterGroundProbe(entry.body, entry.size, entry.height);
   }
 
   removeCharacterBody() {
@@ -845,6 +944,15 @@ export class PhysicsWorld {
   characterGroundCheck(): boolean {
     const body = this.characterBody;
     if (!body) return false;
+    return this._characterGroundProbe(body, this.characterSize, this.characterHeight);
+  }
+
+  /** The multi-probe downward raycast shared by both character APIs. */
+  private _characterGroundProbe(
+    body: CANNON.Body,
+    charSize: { x: number; y: number; z: number },
+    charHeight: number,
+  ): boolean {
 
     // v13.8 EDGE-OF-BLOCK FIX: the character hitbox (a sphere-pill from the
     // feet to the head) can rest perfectly well on the EDGE/CORNER of a
@@ -859,12 +967,12 @@ export class PhysicsWorld {
     // sphere's circle, so blocks the character merely stands NEXT TO never
     // register (their side faces are vertical - invisible to a downward
     // ray - and their tops are above the ray's reach).
-    const halfW = this.characterSize.x / 2;
-    const halfD = this.characterSize.z / 2;
-    const sledR = Math.min(halfW, halfD, this.characterHeight / 2);
+    const halfW = charSize.x / 2;
+    const halfD = charSize.z / 2;
+    const sledR = Math.min(halfW, halfD, charHeight / 2);
     const axis = Math.max(0.04, sledR * 0.95);
     const diag = Math.max(0.03, sledR * 0.6);
-    const rayLen = this.characterHeight / 2 + 0.2;
+    const rayLen = charHeight / 2 + 0.2;
     const probes: Array<[number, number]> = [
       [0, 0],
       [axis, 0], [-axis, 0], [0, axis], [0, -axis],

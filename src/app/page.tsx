@@ -706,7 +706,7 @@ export default function WeildBuildApp() {
             />
           ) : view === "create" ? (
             <WeildCreateStudio user={user!} onCreateGame={createGame} onUpdateGame={(id, data) => updateGame(id, data)} editGameId={editGameId}
-              onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }}
+              onPlayGame={async (game) => { const full = await fetchGame(game.id); if (full) setPlayingGame(full); }}
               onExit={() => {
                 // v13.9: leaving the studio ends any published-game edit session
                 setEditGameId(null);
@@ -746,7 +746,7 @@ export default function WeildBuildApp() {
           ) : (
             <AnimatePresence mode="wait">
               <motion.div key={view} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.2 }}>
-                {view === "lobby" && <LobbyView user={user!} games={games} onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }} onCreateGame={createGame} onOpenCreate={() => enterCreate(null)} />}
+                {view === "lobby" && <LobbyView user={user!} games={games} onPlayGame={async (game) => { const full = await fetchGame(game.id); if (full) setPlayingGame(full); }} onCreateGame={createGame} onOpenCreate={() => enterCreate(null)} />}
                 {view === "profile" && <ProfileView user={user!} onNavigate={setView} onUpdate={updateUser} />}
                 {view === "avatar" && <AvatarView user={user!} items={items} onUpdate={async (u) => { await updateUser(u); toast({ title: "Avatar updated!" }); }} />}
                 {view === "notifications" && <NotificationsView user={user!} notifications={notifications} unreadCount={unreadCount} onMarkRead={() => markRead(user!.username)} />}
@@ -756,7 +756,7 @@ export default function WeildBuildApp() {
                   if (result.success) { toast({ title: "Item purchased!", description: "Check your inventory" }); await refreshUser(); }
                   else toast({ title: "Purchase failed", description: result.error, variant: "destructive" });
                 }} />}
-                {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={(game) => { fetchGame(game.id); setPlayingGame(game); }}
+                {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={async (game) => { const full = await fetchGame(game.id); if (full) setPlayingGame(full); }}
                   onEditGame={(game) => enterCreate(game.id)}
                   onDeleteGame={async (game) => {
                     const result = await deleteGame(game.id);

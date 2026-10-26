@@ -36,6 +36,8 @@ interface PendingWait {
   partId: string;
   actionIndex: number;
   remainingSeconds: number;
+  /** v1.5: the wait belongs to a GAME rule (no part context). */
+  gameRule?: boolean;
 }
 
 class WeildCodeEngine {
@@ -362,6 +364,24 @@ class WeildCodeEngine {
     const state = useStudioStore.getState();
 
     for (const [key, timer] of this.timers.entries()) {
+      // v1.5: game-rule timers (partId === '') fire on the game path.
+      if (timer.partId === '') {
+        timer.elapsed += dt;
+        if (timer.elapsed >= timer.intervalSeconds) {
+          timer.elapsed -= timer.intervalSeconds;
+          if (timer.repeat === 'once' && timer.fired) continue;
+          const gameRule = (state.gameRules || []).find((r) => r.id === timer.ruleId);
+          if (gameRule && gameRule.enabled) {
+            this.executeGameActions(gameRule.actions, gameRule.id);
+          }
+          timer.fired = true;
+          timer.fireCount++;
+          if (timer.repeat === 'once') this.timers.delete(key);
+          if (timer.maxRepeats > 0 && timer.fireCount >= timer.maxRepeats) this.timers.delete(key);
+        }
+        continue;
+      }
+
       // Skip if part no longer exists
       if (!state.objects.has(timer.partId)) {
         this.timers.delete(key);
@@ -405,6 +425,15 @@ class WeildCodeEngine {
         this.pendingWaits.delete(key);
         // Continue executing from the next action after the wait
         const state = useStudioStore.getState();
+        // v1.5: game-rule waits resume on the game action path.
+        if (wait.gameRule) {
+          const rule = (state.gameRules || []).find((r) => r.id === wait.ruleId);
+          if (rule && rule.enabled) {
+            const remainingActions = rule.actions.slice(wait.actionIndex + 1);
+            this.executeGameActions(remainingActions, rule.id);
+          }
+          continue;
+        }
         const obj = state.objects.get(wait.partId);
         if (obj && isPart(obj)) {
           const rule = (obj.rules || []).find((r) => r.id === wait.ruleId);
@@ -428,6 +457,199 @@ class WeildCodeEngine {
     );
     for (const m of expired) {
       state.removeScreenMessage(m.id);
+    }
+  }
+
+  // ─── v1.5: GAME-level triggers (player join/leave, chat) ───
+  // Fired by the gamehost worker in multiplayer and by the local client in
+  // singleplayer. Game rules live in store.gameRules and run WITHOUT a part
+  // context - only game-sensible actions execute (messages, sounds,
+  // variables, player ops, tell_object, control flow).
+
+  /** A player joined the game (optional per-rule username filter). */
+  handlePlayerJoined(username: string): void {
+    this.fireGameTrigger('on_player_join', { username });
+  }
+
+  /** A player left the game (optional per-rule username filter). */
+  handlePlayerLeft(username: string): void {
+    this.fireGameTrigger('on_player_leave', { username });
+  }
+
+  /** A player sent a chat message (optional username + content filters). */
+  handleChatMessage(username: string, message: string): void {
+    this.fireGameTrigger('on_chat_message', { username, message });
+  }
+
+  fireGameTrigger(triggerType: TriggerType, eventData?: Record<string, any>): void {
+    if (!this.isRunning) return;
+    const state = useStudioStore.getState();
+    for (const rule of state.gameRules || []) {
+      if (!rule.enabled) continue;
+      if (rule.trigger.type !== triggerType) continue;
+      if (!this.checkGameTriggerConditions(rule, triggerType, eventData)) continue;
+      this.executeGameActions(rule.actions, rule.id);
+    }
+  }
+
+  private checkGameTriggerConditions(
+    rule: WeildCodeRule,
+    triggerType: TriggerType,
+    eventData?: Record<string, any>,
+  ): boolean {
+    const params = rule.trigger.params || {};
+    if (triggerType === 'on_player_join' || triggerType === 'on_player_leave') {
+      const filter = String(params.username || '').trim().toLowerCase();
+      if (filter && String(eventData?.username || '').toLowerCase() !== filter) return false;
+    }
+    if (triggerType === 'on_chat_message') {
+      const user = String(params.username || '').trim().toLowerCase();
+      if (user && String(eventData?.username || '').toLowerCase() !== user) return false;
+      const contains = String(params.contains || '').trim().toLowerCase();
+      if (contains && !String(eventData?.message || '').toLowerCase().includes(contains)) return false;
+    }
+    return true;
+  }
+
+  /** Execute a game rule's actions (no part context). */
+  private executeGameActions(actions: WeildCodeAction[], ruleId: string, depth = 0): void {
+    if (depth > 10) return;
+    for (let i = 0; i < actions.length; i++) {
+      const action = actions[i];
+      if (!action.enabled) continue;
+      if (action.type === 'wait') {
+        this.pendingWaits.set(`game_${ruleId}_${i}`, {
+          ruleId,
+          partId: '',
+          actionIndex: i,
+          remainingSeconds: Number(action.params.seconds) || 1,
+          gameRule: true,
+        });
+        return; // resume after the wait
+      }
+      this.executeGameAction(action, ruleId, depth);
+    }
+  }
+
+  private executeGameAction(action: WeildCodeAction, ruleId: string, depth: number): void {
+    switch (action.type) {
+      case 'print_message': {
+        const message = action.params.message || 'Hello, world!';
+        useStudioStore.getState().addScreenMessage({
+          message,
+          position: (action.params.position || 'bottom') as 'top' | 'bottom',
+          textColor: action.params.textColor || '#ffffff',
+          fontStyle: (action.params.fontStyle || 'normal') as 'normal' | 'bold' | 'italic' | 'bold-italic',
+          fontSize: Number(action.params.fontSize) || 24,
+          backgroundColor: action.params.backgroundColor || '#000000',
+          duration: Number(action.params.duration ?? 3),
+        });
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Print: "${message}" (game rule)`);
+        break;
+      }
+      case 'play_sound': {
+        const sound = action.params.sound || 'click';
+        const volume = Math.max(0, Math.min(1, Number(action.params.volume ?? 0.5)));
+        playCue(sound, volume);
+        break;
+      }
+      case 'set_variable': {
+        const varName = action.params.variableName || '';
+        if (!varName) break;
+        const rawValue = action.params.value ?? '0';
+        const numVal = Number(rawValue);
+        const value = !isNaN(numVal) && String(rawValue).trim() !== '' ? numVal : rawValue;
+        useStudioStore.getState().setGlobalVariable(varName, value);
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Set variable "${varName}" = ${value} (game rule)`);
+        break;
+      }
+      case 'change_variable': {
+        this.executeChangeVariable('', action);
+        break;
+      }
+      case 'teleport_player': {
+        this.executeTeleportPlayer(action);
+        break;
+      }
+      case 'modify_player_health': {
+        this.executeModifyPlayerHealth(action);
+        break;
+      }
+      case 'set_health': {
+        const maxHp = useStudioStore.getState().playState.characterMaxHealth;
+        const hp = Math.max(0, Math.min(maxHp, Number(action.params.health ?? 100)));
+        useStudioStore.getState().setPlayState({ characterHealth: hp });
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Player health set to ${hp}`);
+        break;
+      }
+      case 'kill_player': {
+        useStudioStore.getState().setPlayState({ characterHealth: 0 });
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Player killed (game rule)`);
+        break;
+      }
+      case 'heal_player': {
+        const maxHp = useStudioStore.getState().playState.characterMaxHealth;
+        useStudioStore.getState().setPlayState({ characterHealth: maxHp });
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Player healed to full (${maxHp} HP)`);
+        break;
+      }
+      case 'send_to_universe': {
+        const universeId = action.params.universeId || 'place_default';
+        useStudioStore.getState().switchUniverse(universeId);
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Sent player to universe: ${universeId}`);
+        break;
+      }
+      case 'repeat': {
+        const count = Math.max(1, Math.min(50, Number(action.params.count) || 3));
+        if (action.children && action.children.length > 0) {
+          for (let i = 0; i < count; i++) {
+            this.executeGameActions(action.children, ruleId, depth + 1);
+          }
+        }
+        break;
+      }
+      case 'repeat_every': {
+        const intervalSeconds = Math.max(0.1, Number(action.params.intervalSeconds) || 2);
+        const maxRepeats = Number(action.params.maxRepeats) || 0;
+        if (action.children && action.children.length > 0) {
+          this.executeGameActions(action.children, ruleId, depth + 1);
+        }
+        this.timers.set(`repeat_game_${action.id}`, {
+          ruleId,
+          partId: '',
+          intervalSeconds,
+          repeat: 'every',
+          elapsed: 0,
+          fired: true,
+          maxRepeats,
+          fireCount: 1,
+        });
+        break;
+      }
+      case 'tell_object': {
+        const targetName = action.params.targetName || '';
+        if (!targetName) break;
+        const state = useStudioStore.getState();
+        let targetPart: StudioPart | null = null;
+        state.objects.forEach((obj) => {
+          if (isPart(obj) && obj.name === targetName) targetPart = obj;
+        });
+        if (targetPart && action.children && action.children.length > 0) {
+          this.executeActions((targetPart as StudioPart).id, action.children, ruleId, depth + 1);
+        } else if (!targetPart) {
+          useStudioStore.getState().addConsoleMessage('warn', `[WeildCode] Object "${targetName}" not found (game rule)`);
+        }
+        break;
+      }
+      default: {
+        // Part-targeting actions have no object to act on inside a GAME
+        // rule - say so once instead of failing silently.
+        useStudioStore.getState().addConsoleMessage(
+          'warn',
+          `[WeildCode] Action "${action.type}" needs an object rule - game rules only run game-wide actions.`,
+        );
+        break;
+      }
     }
   }
 
@@ -768,6 +990,120 @@ class WeildCodeEngine {
         const universeId = action.params.universeId || 'place_default';
         useStudioStore.getState().switchUniverse(universeId);
         useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Sent player to universe: ${universeId}`);
+        break;
+      }
+      // ─── v1.5: model-tab actions (the safe per-part solid-modeling ops) ───
+      case 'negate_part': {
+        if (part.negated) break; // already a cutout
+        useStudioStore.getState().updateObject(partId, {
+          transparency: 0.8,
+          canCollide: false,
+          color: '#ff0000',
+          negated: true,
+          preNegateColor: part.color,
+          preNegateTransparency: part.transparency,
+        } as any);
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Negated "${part.name}" (cutout)`);
+        break;
+      }
+      case 'de_negate_part': {
+        if (!part.negated) break;
+        useStudioStore.getState().updateObject(partId, {
+          transparency: part.preNegateTransparency ?? 0,
+          canCollide: true,
+          color: part.preNegateColor ?? part.color,
+          negated: false,
+          preNegateColor: undefined,
+          preNegateTransparency: undefined,
+        } as any);
+        useStudioStore.getState().addConsoleMessage('success', `[WeildCode] De-negated "${part.name}"`);
+        break;
+      }
+      case 'separate_part': {
+        const longest = part.size.x >= part.size.y && part.size.x >= part.size.z ? 'x' :
+                        part.size.y >= part.size.z ? 'y' : 'z';
+        if (part.size[longest] < 0.2) {
+          useStudioStore.getState().addConsoleMessage('warn', `[WeildCode] "${part.name}" is too small to separate`);
+          break;
+        }
+        const halfSize = { ...part.size };
+        halfSize[longest] = part.size[longest] / 2;
+        const offset = part.size[longest] / 4;
+        useStudioStore.getState().updateObject(partId, {
+          size: halfSize,
+          position: {
+            x: part.position.x + (longest === 'x' ? -offset : 0),
+            y: part.position.y + (longest === 'y' ? -offset : 0),
+            z: part.position.z + (longest === 'z' ? -offset : 0),
+          },
+        });
+        // Second half: same shape, offset the other way. NOTE: re-read the
+        // state AFTER the updateObject above - building the new Map from a
+        // stale snapshot would silently revert the original's new size.
+        const newPartId = `obj_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        const fresh = useStudioStore.getState();
+        const objects = new Map(fresh.objects);
+        objects.set(newPartId, {
+          ...part,
+          id: newPartId,
+          name: `${part.name} half`,
+          size: halfSize,
+          position: {
+            x: part.position.x + (longest === 'x' ? offset : 0),
+            y: part.position.y + (longest === 'y' ? offset : 0),
+            z: part.position.z + (longest === 'z' ? offset : 0),
+          },
+          rules: [],
+        } as any);
+        useStudioStore.setState({ objects, objectsVersion: fresh.objectsVersion + 1 });
+        useStudioStore.getState().addConsoleMessage('success', `[WeildCode] Separated "${part.name}" into 2 parts along ${longest.toUpperCase()}`);
+        break;
+      }
+      // ─── v1.5: body movers as actions ───
+      case 'add_body_mover': {
+        const moverType = action.params.moverType || 'BodyForce';
+        const common = {
+          id: `mover_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          type: moverType,
+          enabled: action.params.enabled !== false,
+        };
+        let mover: any;
+        switch (moverType) {
+          case 'BodyVelocity':
+            mover = { ...common, velocity: { x: action.params.x || 0, y: action.params.y || 0, z: action.params.z || 0 }, maxForce: { x: 10000, y: 10000, z: 10000 } };
+            break;
+          case 'BodyGyro':
+            mover = { ...common, cframe: { x: action.params.x || 0, y: action.params.y || 0, z: action.params.z || 0 }, maxTorque: { x: 10000, y: 10000, z: 10000 } };
+            break;
+          case 'BodyPosition':
+            mover = { ...common, position: { x: action.params.x || 0, y: action.params.y || 0, z: action.params.z || 0 }, maxForce: { x: 10000, y: 10000, z: 10000 } };
+            break;
+          case 'BodyThrust':
+            mover = { ...common, force: { x: action.params.x || 0, y: action.params.y || 0, z: action.params.z || 0 }, location: { x: 0, y: 0, z: 0 } };
+            break;
+          case 'BodyAngularVelocity':
+            mover = { ...common, angularVelocity: { x: action.params.x || 0, y: action.params.y || 0, z: action.params.z || 0 }, maxTorque: { x: 10000, y: 10000, z: 10000 } };
+            break;
+          default: // BodyForce
+            mover = { ...common, type: 'BodyForce', force: { x: action.params.x || 0, y: action.params.y || 0, z: action.params.z || 0 } };
+            break;
+        }
+        const existing = part.bodyMovers || [];
+        useStudioStore.getState().updateObject(partId, { bodyMovers: [...existing, mover] } as any);
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Added ${moverType} to "${part.name}"`);
+        break;
+      }
+      case 'remove_body_mover': {
+        if (!part.bodyMovers || part.bodyMovers.length === 0) break;
+        useStudioStore.getState().updateObject(partId, { bodyMovers: [] } as any);
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Removed all body movers from "${part.name}"`);
+        break;
+      }
+      case 'set_health': {
+        const maxHp = useStudioStore.getState().playState.characterMaxHealth;
+        const hp = Math.max(0, Math.min(maxHp, Number(action.params.health ?? 100)));
+        useStudioStore.getState().setPlayState({ characterHealth: hp });
+        useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Player health set to ${hp}`);
         break;
       }
     }

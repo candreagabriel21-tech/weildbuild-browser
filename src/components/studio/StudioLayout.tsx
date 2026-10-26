@@ -148,7 +148,7 @@ export function StudioLayout() {
   const objectCount = objects.size;
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden" style={{ background: 'var(--wb-bg-app)' }}>
+    <div className="h-screen w-screen flex flex-col overflow-hidden wb-editor-noselect" style={{ background: 'var(--wb-bg-app)' }}>
       {/* Top bar - v13.4: the old WeildCreate logo + text is now a live
           performance HUD (FPS counter) that actually helps while building.
           1.0.2: the "Playing" pill was removed (user request) - the status

@@ -404,3 +404,55 @@ html:not([data-native-app]) .wb-native-splash {
   animation: wb-rise-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
+
+/* ==================== EDITOR TEXT SELECTION (v1.1) ==================== */
+/* The studio editor is a tool UI, not a document: dragging gizmos, rubber-
+   band selections and viewport orbits constantly swept across labels and
+   spawned accidental blue text-selection highlights everywhere. The whole
+   editor shell (StudioLayout root carries .wb-editor-noselect) disables
+   native text selection - while real text inputs keep working normally,
+   and elements that explicitly opt in (e.g. the console for copying logs,
+   descriptions meant to be read/selected) can re-enable it with
+   .wb-selectable. */
+.wb-editor-noselect,
+.wb-editor-noselect * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+.wb-editor-noselect input,
+.wb-editor-noselect textarea,
+.wb-editor-noselect [contenteditable="true"],
+.wb-editor-noselect [contenteditable=""],
+.wb-editor-noselect .wb-selectable,
+.wb-editor-noselect .wb-selectable * {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
+  user-select: text;
+}
+
+/* ==================== STUDIO PANEL SCROLLBARS (v1.1) ==================== */
+/* .studio-panel is the shared hook on every scrollable side-panel body
+   (explorer, properties, material picker, console). It never had a CSS
+   definition - now it gets slim dark scrollbars that match the editor
+   chrome instead of the OS-default thick ones. */
+.studio-panel {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.studio-panel::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.studio-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+.studio-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+}
+.studio-panel::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}

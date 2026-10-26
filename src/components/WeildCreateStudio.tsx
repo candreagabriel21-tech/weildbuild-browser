@@ -7,6 +7,10 @@ import type { UserData, GameData, PrimitiveData } from '@/lib/store';
 import { apiFetch } from '@/lib/store';
 import { snapshotStudioState, restoreStudioState, isValidStudioState, findStudioSpawn, type StudioProjectState } from '@/lib/studio-project';
 import { captureStudioThumbnail } from '@/components/studio/Viewport3D';
+import { buildWorldB64, decodeGameWorld } from '@/lib/wbworld';
+import {
+  saveLocalDraft, loadLocalDraft, getCurrentDraftId, setCurrentDraftId,
+} from '@/lib/local-drafts';
 
 // ==================== DATA FORMAT BRIDGE ====================
 
@@ -171,17 +175,15 @@ export function primitiveToStudioPart(prim: PrimitiveData): StudioPart {
 }
 
 /**
- * Serialize the full studio state to a saveable Partial<GameData>.
+ * Serialize the studio state to a saveable Partial<GameData>.
  *
- * CRITICAL: This now embeds the full `studioState` snapshot - the SAME
- * state the editor uses. The GamePlayer loads this snapshot directly
- * into the studio store and runs the same engine, so EVERYTHING that
- * shows up in the editor (physics, WeildCode rules, terrain, sky,
- * day/night, weather, bodyMovers, joints, effects, etc.) shows up
- * identically in the published game.
- *
- * The legacy `primitives` array is still populated for backwards
- * compatibility (e.g. game browsers that show a thumbnail count).
+ * v1.1: this now builds LIGHT METADATA ONLY (name, spawn point, world
+ * settings, multiplayer flags). The world itself travels as an
+ * encrypted .wbworld blob - see buildPublishGameData() - the exact
+ * bytes File > Export writes. The legacy `primitives` array and the
+ * plain `studioState` JSON are no longer uploaded; the server stores
+ * them only on legacy rows (pre-migration) and still serves them to
+ * old readers.
  */
 export function studioStateToGameData(
   objects: Map<string, StudioObject>,
@@ -189,13 +191,11 @@ export function studioStateToGameData(
   description: string = '',
   creator: string = '',
 ): Partial<GameData> {
-  const primitives: PrimitiveData[] = [];
   let spawnPoint: number[] | null = null;
   let spawnFound = false;
 
   objects.forEach((obj) => {
     if (isPart(obj)) {
-      primitives.push(studioPartToPrimitive(obj));
       // Find the first spawn point for the game's spawn_point
       if (obj.isSpawnPoint && !spawnFound) {
         spawnPoint = [obj.position.x, obj.position.y + obj.size.y / 2 + 1.5, obj.position.z];
@@ -218,12 +218,6 @@ export function studioStateToGameData(
   // Baseplate color matching the editor baseplate (#3d6666)
   const baseplateColorRgb = hexToRgb01('#3d6666');
 
-  // ─── THE KEY FIX: capture the FULL studio state ───
-  // This snapshot is what the GamePlayer loads to run the same engine
-  // the editor uses. Without it, the game would only see the downgraded
-  // `primitives` array (no rules, no terrain, no sky settings, etc.).
-  const studioState: StudioProjectState = snapshotStudioState();
-
   return {
     name,
     description,
@@ -235,15 +229,30 @@ export function studioStateToGameData(
     // one player (the default is 10) IS a multiplayer world. Quick Create
     // already did the same (its toggle sets max_players 10 vs 1).
     multiplayer: (worldSettings.maxPlayers ?? 10) > 1,
-    primitives,
     spawn_point: spawnPoint,
     sky_color_top: hexToRgb01(worldSettings.skyColorTop),
     sky_color_bottom: hexToRgb01(worldSettings.skyColorBottom),
     baseplate_color: baseplateColorRgb,
     baseplate_size: worldSettings.baseplateSize,
     max_players: worldSettings.maxPlayers,
-    studioState,
   };
+}
+
+/**
+ * v1.1: the full publish payload - light metadata + the world as an
+ * encrypted .wbworld blob (base64). Same bytes File > Export writes;
+ * the server stores the blob verbatim in game_worlds and never sees
+ * plain JSON. Smaller uploads, smaller rows, more games per database.
+ */
+export async function buildPublishGameData(
+  objects: Map<string, StudioObject>,
+  name: string = 'Untitled Game',
+  description: string = '',
+  creator: string = '',
+): Promise<Partial<GameData>> {
+  const gameData = studioStateToGameData(objects, name, description, creator);
+  (gameData as any).world_b64 = await buildWorldB64(name, description);
+  return gameData;
 }
 
 /**
@@ -351,6 +360,69 @@ export default function WeildCreateStudio({
     }
   }, [savedState]);
 
+  // ─── v1.4: on-device private drafts ───
+  // RESTORE: a fresh studio session with an empty store reopens the draft
+  // that was last open on this device (private builds survive restarts,
+  // never having touched a server). Skipped for edit sessions and when a
+  // savedState/test-play return already filled the store.
+  useEffect(() => {
+    if (editGameId) return; // published-game edit session wins
+    const store = useStudioStore.getState();
+    const storeHasObjects = store.objects.size > 0;
+    if (storeHasObjects || store.playState.isPlaying) return;
+    const draftId = getCurrentDraftId();
+    if (!draftId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const meta = await loadLocalDraft(draftId);
+        if (cancelled) return;
+        useStudioStore.getState().addConsoleMessage(
+          'success',
+          `Reopened your private draft "${meta.name}" (${meta.objectCount} objects) - saved on this device only.`,
+        );
+      } catch {
+        // Draft deleted/corrupt - forget the pointer, start fresh.
+        setCurrentDraftId(null);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // AUTOSAVE: every 30s while building (and once on unmount) the current
+  // world is snapshotted to the device - encrypted, private, no network.
+  // Never during play/simulation (the store is mid-snapshot there).
+  const draftNameRef = useRef<string>('My Draft');
+  useEffect(() => {
+    const saveIfDirty = async (reason: 'interval' | 'exit') => {
+      const store = useStudioStore.getState();
+      if (store.playState.isPlaying || store.simulationState.isSimulating) return;
+      if (store.objects.size === 0) return; // nothing to keep
+      const universeName = store.currentUniverseId
+        ? (store.universes.get(store.currentUniverseId)?.name || '')
+        : '';
+      const name = store.editingPublishedGame?.name || universeName || draftNameRef.current;
+      draftNameRef.current = name;
+      try {
+        await saveLocalDraft({ id: getCurrentDraftId(), name, description: store.editingPublishedGame?.description || '' });
+      } catch {
+        /* storage full/unavailable - the manual Save Draft button reports details */
+      }
+      if (reason === 'exit') {
+        useStudioStore.getState().addConsoleMessage('info', 'Draft auto-saved on this device.');
+      }
+    };
+    const interval = setInterval(() => { void saveIfDirty('interval'); }, 30000);
+    const onExit = () => { void saveIfDirty('exit'); };
+    window.addEventListener('beforeunload', onExit);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('beforeunload', onExit);
+      void saveIfDirty('exit');
+    };
+  }, []);
+
   // ─── v13.9: Edit session for an ALREADY-PUBLISHED game ───
   // Inventory ▸ Edit mounts the studio with editGameId set. We fetch the
   // published game from the server, restore its full studio state 1:1, and
@@ -376,9 +448,12 @@ export default function WeildCreateStudio({
           store.addConsoleMessage('error', 'You can only edit your own games.');
           return;
         }
-        if (game.studioState && isValidStudioState(game.studioState as StudioProjectState)) {
-          restoreStudioState(game.studioState as StudioProjectState);
-          const objCount = (game.studioState as StudioProjectState).objects.length;
+        // v1.1: the world arrives as an encrypted .wbworld blob
+        // (world_b64); decodeGameWorld also covers legacy plain-JSON rows.
+        const studioState = await decodeGameWorld(game);
+        if (studioState) {
+          restoreStudioState(studioState);
+          const objCount = studioState.objects.length;
           store.addConsoleMessage('success', `Editing "${game.name}" (${objCount} objects). Publish will UPDATE this game.`);
         } else if (game.primitives && game.primitives.length > 0) {
           // Legacy fallback (pre-studioState games) - basic geometry only.
@@ -421,7 +496,9 @@ export default function WeildCreateStudio({
     try {
       const state = useStudioStore.getState();
       const editing = state.editingPublishedGame;
-      const gameData = studioStateToGameData(
+      // v1.1: the world ships as an encrypted .wbworld blob - the same
+      // bytes File > Export writes (see buildPublishGameData).
+      const gameData = await buildPublishGameData(
         state.objects,
         editing?.name || 'Untitled Game',
         editing?.description || 'Created in WeildBuild Studio',
@@ -525,7 +602,9 @@ export default function WeildCreateStudio({
       const { name, description, isPublic } = customEvent.detail || {};
       const state = useStudioStore.getState();
       const editing = state.editingPublishedGame;
-      const gameData = studioStateToGameData(
+      // v1.1: the world ships as an encrypted .wbworld blob - the same
+      // bytes File > Export writes (see buildPublishGameData).
+      const gameData = await buildPublishGameData(
         state.objects,
         name || editing?.name || 'Untitled Game',
         description ?? editing?.description ?? '',
