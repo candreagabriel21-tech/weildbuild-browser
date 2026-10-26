@@ -8,7 +8,7 @@ import { ObjectExplorer } from './ObjectExplorer';
 import { PropertiesPanel } from './PropertiesPanel';
 import { OutputConsole } from './OutputConsole';
 import { useStudioStore } from '@/lib/studio-store';
-import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { wbRuntime } from '@/lib/blockcode/runtime-client';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { Activity } from 'lucide-react';
@@ -95,7 +95,7 @@ export function StudioLayout() {
   // for console diagnostics (harmless - it's all client-side state anyway).
   useEffect(() => {
     (window as any).__wbStudio = useStudioStore;
-    (window as any).__wbEngine = weildCodeEngine;
+    (window as any).__wbEngine = wbRuntime;
   }, []);
 
   // Group mode keyboard shortcuts
@@ -148,7 +148,7 @@ export function StudioLayout() {
   const objectCount = objects.size;
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden" style={{ background: 'var(--wb-bg-app)' }}>
+    <div className="studio-root h-screen w-screen flex flex-col overflow-hidden" style={{ background: 'var(--wb-bg-app)' }}>
       {/* Top bar - v13.4: the old WeildCreate logo + text is now a live
           performance HUD (FPS counter) that actually helps while building.
           1.0.2: the "Playing" pill was removed (user request) - the status

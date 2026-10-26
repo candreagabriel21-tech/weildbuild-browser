@@ -60,6 +60,10 @@ export interface StudioProjectState {
   globalVariables: Record<string, number | string | boolean>;
   globalTimers: GlobalTimer[];
 
+  // v2.0 block code: the game-wide block workspace (JSON string).
+  // Per-object block code travels inside each part (part.blockCode).
+  gameCode: string | null;
+
   // Character
   avatar: {
     skin: string;
@@ -102,6 +106,7 @@ export function snapshotStudioState(): StudioProjectState {
     waterColor: s.waterColor,
     globalVariables: { ...s.globalVariables },
     globalTimers: deepClone(s.globalTimers),
+    gameCode: s.gameCode ?? null,
     avatar: { ...s.avatar },
     schemaVersion: 1,
   };
@@ -167,6 +172,7 @@ export function restoreStudioState(state: StudioProjectState): void {
     waterColor: state.waterColor,
     globalVariables: { ...state.globalVariables },
     globalTimers: deepClone(state.globalTimers),
+    gameCode: state.gameCode ?? null,
     avatar: { ...state.avatar },
     showTerrain: !!state.terrainHeightmap,
     selectedIds: [],

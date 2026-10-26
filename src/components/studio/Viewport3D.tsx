@@ -11,7 +11,7 @@ import { PhysicsWorld, CharacterController, CharacterInput, PhysicsBody, compute
 import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
 import { SkySystem } from '@/components/studio/SkySystem';
 import { WeildBuildCharacter, DEFAULT_AVATAR, TOTAL_HEIGHT } from '@/components/shared/WeildBuildCharacter';
-import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { wbRuntime } from '@/lib/blockcode/runtime-client';
 import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
 
 // ─── Play Mode Input ───
@@ -184,7 +184,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     if (isPlaying) {
       // In play mode, fire WeildCode click event
       e.stopPropagation();
-      weildCodeEngine.handleClick(part.id);
+      wbRuntime.handleClick(part.id);
       return;
     }
     // v1.0.2: a press on a gizmo handle (move arrows, rotate rings, scale
@@ -239,6 +239,18 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       return;
     }
     if (activeTool === 'Delete') {
+      // v2.0 GROUP-AS-ONE-PART: grouped parts act as one unit, so the Delete
+      // tool removes the whole group (same as deleting a model in classic
+      // studio editors). A single child can still be removed from the
+      // Explorer or after ungrouping.
+      if (part.parentId) {
+        const { objects } = useStudioStore.getState();
+        const parent = objects.get(part.parentId);
+        if (parent && !isPart(parent) && 'children' in parent) {
+          removeObject(parent.id);
+          return;
+        }
+      }
       // Delete tool: click to immediately remove the object
       removeObject(part.id);
       return;
@@ -246,12 +258,23 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     // Select the part but do NOT auto-switch tool mode.
     // v13.8: Ctrl-click AND Shift-click both multi-select (ctrl is what
     // every other editor uses; shift stays for muscle memory).
+    // v2.0 GROUP-AS-ONE-PART: a PLAIN click on a grouped part selects the
+    // GROUP so it transforms as one unit. Shift/Ctrl/Cmd still drills down
+    // to the individual child part.
     // NOTE: this handler is bound to onPointerDown ONLY - it used to be on
     // onClick too, which made every LEFT click fire TWICE (pointerdown +
     // click). That broke "when clicked" rules (double trigger) and made
     // shift-click toggle a part into the selection and straight back out.
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
       selectObject(part.id, true);
+    } else if (part.parentId) {
+      const { objects } = useStudioStore.getState();
+      const parent = objects.get(part.parentId);
+      if (parent && !isPart(parent) && 'children' in parent) {
+        selectObject(parent.id, false);
+      } else {
+        selectObject(part.id, false);
+      }
     } else {
       selectObject(part.id, false);
     }
@@ -805,6 +828,15 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   // the face AWAY from the camera stays fixed (the visible face moves).
   const scaleAnchorSignRef = useRef<{ x: number; y: number; z: number }>({ x: 1, y: 1, z: 1 });
 
+  // v2.0 GROUP-AS-ONE-PART: when a group (or a selection containing one) is
+  // transformed, every leaf is driven around this anchor so the assembly
+  // moves, rotates and scales as a single rigid unit - the behavior players
+  // expect from classic studio editors. The anchor is computed at drag start
+  // from the gizmo's own pivot (computeGroupCenter of the first selected id),
+  // so it always matches what the user is visually dragging.
+  const isGroupSelectionRef = useRef(false);
+  const groupAnchorRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 0 });
+
   // Force re-render to pick up mesh refs and tool changes
   const [forceUpdateKey, forceUpdate] = useState(0);
 
@@ -864,6 +896,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     modeRef.current = mode;
     snapToGridRef.current = snapToGrid;
     gridSizeRef.current = gridSize;
+    isGroupSelectionRef.current = isGroupSelection;
   });
 
   // Wait for mesh ref to become available.
@@ -982,6 +1015,109 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
         size: { ...currentPart.size },
       };
       startMap.set(partId, start);
+    }
+
+    // v2.0 GROUP-AS-ONE-PART: group selections are driven as ONE rigid unit
+    // around the drag-start anchor, live on every frame. This replaces the
+    // old behavior where group rotation spun children in place (breaking
+    // the assembly apart) and group scale resized only the first child.
+    if (isGroupSelectionRef.current && start) {
+      const anchor = groupAnchorRef.current;
+      const parts = selectedPartsRef.current;
+      // Character parts and the CharacterRoot are owned by the character
+      // rig (rig-local coordinates) - never drag them with a group.
+      const groupEditable = (p: StudioPart) => !p.isCharacterPart && !p.isCharacterRoot && !p.isBaseplate;
+      if (currentMode === 'translate') {
+        let gx = targetObject.position.x;
+        let gy = targetObject.position.y;
+        let gz = targetObject.position.z;
+        if (snapToGridRef.current) {
+          const g = gridSizeRef.current;
+          gx = Math.round(gx / g) * g;
+          gy = Math.round(gy / g) * g;
+          gz = Math.round(gz / g) * g;
+        }
+        const dxw = gx - anchor.x, dyw = gy - anchor.y, dzw = gz - anchor.z;
+        parts.forEach((part) => {
+          if (!groupEditable(part)) return;
+          const partStart = startMap.get(part.id);
+          if (!partStart) return;
+          updateObj(part.id, {
+            position: {
+              x: partStart.position.x + dxw,
+              y: partStart.position.y + dyw,
+              z: partStart.position.z + dzw,
+            },
+          });
+        });
+      } else if (currentMode === 'rotate') {
+        // The gizmo mesh was zeroed (rotation 0,0,0) at the group center when
+        // the drag began, so its CURRENT euler is exactly the rotation delta.
+        const deltaQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+          targetObject.rotation.x,
+          targetObject.rotation.y,
+          targetObject.rotation.z,
+        ));
+        parts.forEach((part) => {
+          if (!groupEditable(part)) return;
+          const partStart = startMap.get(part.id);
+          if (!partStart) return;
+          // Orbit the anchor: offset rotated by the delta, plus the child's own
+          // start rotation composed with the delta.
+          const offset = new THREE.Vector3(
+            partStart.position.x - anchor.x,
+            partStart.position.y - anchor.y,
+            partStart.position.z - anchor.z,
+          ).applyQuaternion(deltaQuat);
+          const startQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+            partStart.rotation.x * Math.PI / 180,
+            partStart.rotation.y * Math.PI / 180,
+            partStart.rotation.z * Math.PI / 180,
+          ));
+          const newQuat = deltaQuat.clone().multiply(startQuat);
+          const newEuler = new THREE.Euler().setFromQuaternion(newQuat);
+          updateObj(part.id, {
+            position: {
+              x: anchor.x + offset.x,
+              y: anchor.y + offset.y,
+              z: anchor.z + offset.z,
+            },
+            rotation: {
+              x: newEuler.x * 180 / Math.PI,
+              y: newEuler.y * 180 / Math.PI,
+              z: newEuler.z * 180 / Math.PI,
+            },
+          });
+        });
+      } else if (currentMode === 'scale') {
+        // The gizmo mesh scale starts at (1,1,1) for groups, so its current
+        // scale IS the per-axis factor. Guard against zero/negative flips.
+        const clampFactor = (v: number) => (Number.isFinite(v) && v > 0.01 ? Math.min(v, 1000) : 1);
+        const fx = clampFactor(targetObject.scale.x);
+        const fy = clampFactor(targetObject.scale.y);
+        const fz = clampFactor(targetObject.scale.z);
+        parts.forEach((part) => {
+          if (!groupEditable(part)) return;
+          const partStart = startMap.get(part.id);
+          if (!partStart) return;
+          updateObj(part.id, {
+            size: {
+              x: clampPartSizeValue(partStart.size.x * fx),
+              y: clampPartSizeValue(partStart.size.y * fy),
+              z: clampPartSizeValue(partStart.size.z * fz),
+            },
+            position: {
+              x: anchor.x + (partStart.position.x - anchor.x) * fx,
+              y: anchor.y + (partStart.position.y - anchor.y) * fy,
+              z: anchor.z + (partStart.position.z - anchor.z) * fz,
+            },
+          });
+        });
+        // Keep the drag stable: TransformControls re-applies its own scale
+        // from its internal start on every pointer move.
+        targetObject.scale.set(1, 1, 1);
+      }
+      return;
     }
 
     if (currentMode === 'translate') {
@@ -1200,6 +1336,17 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
         });
         dragStartRef.current = startMap;
 
+        // v2.0: for group selections, remember the gizmo pivot at drag
+        // start - computeGroupCenter of the first selected id, the SAME
+        // pivot the gizmo mesh was teleported to, so deltas stay exact.
+        if (isGroupSelectionRef.current) {
+          const st = useStudioStore.getState();
+          const firstId = st.selectedIds[0];
+          if (firstId) {
+            groupAnchorRef.current = computeGroupCenter(st.objects, firstId);
+          }
+        }
+
         // Compute camera-aware scale anchor signs for anchored scaling.
         // For each axis, determine which side of the object the camera is on.
         // If camera is on the + side, anchor the - face (sign = +1).
@@ -1229,9 +1376,13 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
           };
         }
       } else {
-        // Drag ended - apply deltas to secondary parts (multi-select)
+        // Drag ended - apply deltas to secondary parts (multi-select).
+        // v2.0: GROUP selections are excluded - they are applied live on
+        // every frame by the group branch in handleChange (rotating/scaling
+        // around the anchor), so re-applying here would double-apply wrong
+        // per-child deltas like the old in-place spin.
         const parts = selectedPartsRef.current;
-        if (parts.length > 1 && dragStartRef.current.size > 0) {
+        if (parts.length > 1 && dragStartRef.current.size > 0 && !isGroupSelectionRef.current) {
           const startMap = dragStartRef.current;
           const primaryStart = startMap.get(parts[0].id);
           if (primaryStart) {
@@ -1856,7 +2007,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
   useEffect(() => {
     if (!isPlaying) {
       // Safety net: stop the engine if it wasn't stopped already (idempotent)
-      weildCodeEngine.stop();
+      wbRuntime.stop();
 
       // Note: State restoration is handled by the store's stopPlayMode(), which
       // sets isPlaying=false BEFORE restoring the snapshot, so no useFrame can
@@ -1914,7 +2065,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
         addConsoleMessage('info', `Tree collision added: ${currentState.treeInstances.length} tree(s).`);
       }
       world.joints = [...currentState.joints];
-      weildCodeEngine.start();
+      wbRuntime.start();
       addConsoleMessage('info', 'WeildCode engine started. Rules are now active.');
       useStudioStore.getState().setPhysicsLoadPending(false);
     };
@@ -2177,7 +2328,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       // landed on. The engine fires the rule on THIS part (the mover).
       const wasGrounded = wasGroundedRef.current.get(id);
       if (body.isGrounded && !wasGrounded) {
-        weildCodeEngine.handleTouch(id, 'parts');
+        wbRuntime.handleTouch(id, 'parts');
       }
       wasGroundedRef.current.set(id, body.isGrounded);
     }
@@ -2288,7 +2439,7 @@ export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.Mu
         if (!touchedRef.current.has(body.id)) newlyTouched.push(body.id);
       }
       for (const id of newlyTouched) {
-        weildCodeEngine.handleTouch(id, 'player');
+        wbRuntime.handleTouch(id, 'player');
       }
       touchedRef.current = stillTouched;
     }
@@ -3307,7 +3458,7 @@ export function NameLabels() {
 
   useFrame(() => {
     if (!playState.isPlaying) return;
-    setLabels(weildCodeEngine.getNameLabels());
+    setLabels(wbRuntime.getNameLabels());
   });
 
   if (!playState.isPlaying || labels.length === 0) return null;

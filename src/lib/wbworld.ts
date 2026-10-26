@@ -150,6 +150,56 @@ export async function decryptWbworld(
   }
 }
 
+// ─── v2.0: published-game storage helpers ───
+// Published games now store the EXACT same encrypted bytes as .wbworld
+// exports, base64-wrapped inside the game record's extra_data (field
+// `world_b64`). That makes published games ~80% smaller on the server and
+// unreadable to casual database peeking, and it reuses one format for
+// everything. Legacy records keep their plain studioState and keep working.
+
+export async function encryptWbworldB64(payload: object): Promise<string> {
+  const bytes = await encryptWbworld(payload);
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+export async function decryptWbworldB64(b64: string): Promise<any> {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return decryptWbworld(bytes.buffer);
+}
+
+/**
+ * v2.0 read-side compatibility: if a game record carries the encrypted
+ * world blob (world_b64), decrypt it in place so `game.studioState`,
+ * `game.spawn_point`, `game.multiplayer` and `game.max_players` look
+ * exactly like the legacy plain-JSON shape every consumer expects.
+ * Plain legacy records pass through untouched.
+ */
+export async function hydrateGameWorld(game: any): Promise<any> {
+  if (!game || typeof game !== "object") return game;
+  const b64 = game.world_b64 || game.worldB64;
+  if (!b64 || game.studioState) return game;
+  try {
+    const payload = await decryptWbworldB64(b64);
+    if (payload && payload.studioState) {
+      game.studioState = payload.studioState;
+      if (game.spawn_point === undefined && Array.isArray(payload.spawn_point)) game.spawn_point = payload.spawn_point;
+      if (game.multiplayer === undefined && typeof payload.multiplayer === "boolean") game.multiplayer = payload.multiplayer;
+      if (game.max_players === undefined && typeof payload.max_players === "number") game.max_players = payload.max_players;
+    }
+  } catch {
+    // A bad blob should never hard-crash the play page - the legacy
+    // primitive fallback path will still show something.
+  }
+  return game;
+}
+
 // ─── Payload shape (pure data; mirrors what the editor needs) ───
 
 export interface WbworldPayload {

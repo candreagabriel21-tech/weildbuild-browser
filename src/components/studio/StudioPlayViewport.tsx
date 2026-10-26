@@ -72,7 +72,7 @@ import { lerpAngle } from '@/components/app/GameWorld';
 import { maxCanvasDpr } from '@/lib/mobile';
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
-import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { wbRuntime } from '@/lib/blockcode/runtime-client';
 import { generateTreeBlocks } from '@/lib/terrain-v2';
 import type { TreeBlock } from '@/lib/terrain-v2';
 import type { PhysicsWorld } from '@/lib/game-engine/physics';
@@ -1205,7 +1205,7 @@ function GamePlayerCharacter({
         if (!touchedPartsRef.current.has(id)) newlyTouched.push(id);
       }
       for (const id of newlyTouched) {
-        weildCodeEngine.handleTouch(id, 'player');
+        wbRuntime.handleTouch(id, 'player');
       }
       touchedPartsRef.current = stillTouched;
     }

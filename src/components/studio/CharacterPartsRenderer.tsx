@@ -23,7 +23,7 @@ import {
   getGizmoDragTarget,
   pointerPressTargetsGizmo,
 } from '@/lib/game-engine/mesh-registry';
-import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { wbRuntime } from '@/lib/blockcode/runtime-client';
 
 const PART_ORDER = ['head', 'face', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'] as const;
 
@@ -374,7 +374,7 @@ function CharacterPartMesh({
               useStudioStore.getState().selectObject(part.id, e.shiftKey || e.ctrlKey || e.metaKey);
             } else if (playMode) {
               e.stopPropagation();
-              weildCodeEngine.handleClick(part.id);
+              wbRuntime.handleClick(part.id);
             }
           }}
           onDoubleClick={(e: ThreeEvent<MouseEvent>) => {
