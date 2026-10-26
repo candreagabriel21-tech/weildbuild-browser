@@ -23,8 +23,6 @@ import {
   type StudioProjectState,
 } from "@/lib/studio-project";
 import { gameDataToStudioState } from "@/components/WeildCreateStudio";
-// v2.0: decrypts the published world blob (world_b64) into studioState.
-import { hydrateGameWorld } from "@/lib/wbworld";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,9 +31,6 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings } from "@/lib/visual-settings";
 import { setActiveDmChat } from "@/lib/notifications";
-// v2.0: the block code runtime - gets the local player name and the
-// game events (join/leave/chat) so block code can react to other players.
-import { wbRuntime } from "@/lib/blockcode/runtime-client";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
   Eye, UserPlus, Menu, Smartphone, Keyboard, Shield,
@@ -262,41 +257,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // shows up in play mode (the studio's PlayCharacter reads from store.avatar).
     useStudioStore.getState().setAvatar(user.avatar);
 
-    // v2.0 flag: encrypted published worlds need an async decrypt before the
-    // state can be restored. Everything else stays synchronous.
-    const encryptedWorld = !isTestPlay && !!(game as any).world_b64 && !game.studioState;
-    let cancelled = false;
-
     if (isTestPlay) {
       // ─── Test Play: state is already in the store from the editor ───
       // The WeildCreateStudio component left the user's WIP scene in the
       // store before calling onTestPlay. We just need to start play mode.
-    } else if (encryptedWorld) {
-      // ─── v2.0: encrypted published world ───
-      // The world travels as the same encrypted bytes .wbworld exports use
-      // (~80% smaller). Decrypt into the legacy studioState shape, then
-      // run the same restore path as plain games. A damaged blob falls
-      // back to the legacy primitives converter (basic geometry).
-      (async () => {
-        try {
-          await hydrateGameWorld(game);
-        } catch { /* keep the fallback path */ }
-        if (cancelled) return; // the user left while decrypting
-        savedEditorStateRef.current = savedEditorStateRef.current ?? snapshotStudioState();
-        if (game.studioState && isValidStudioState(game.studioState)) {
-          restoreStudioState(game.studioState);
-        } else {
-          const studioObjects = gameDataToStudioState(game);
-          useStudioStore.getState().loadProject({ objects: studioObjects });
-          useStudioStore.getState().addDefaultCharacterParts();
-        }
-        useStudioStore.getState().setAvatar(user.avatar);
-        useStudioStore.getState().ensureCharacterRoot();
-        const spawnLate = findSpawnPosition(snapshotStudioState());
-        useStudioStore.getState().startTestPlayMode(spawnLate);
-        playStartedRef.current = true;
-        useStudioStore.getState().restartPartReveal();
-      })();
     } else if (game.studioState && isValidStudioState(game.studioState)) {
       // ─── Published game with full studio state ───
       // Save current editor state so we can restore it when the user exits.
@@ -329,38 +293,29 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
 
     // v13.7: make sure the CharacterRoot part exists (older games were
     // published without it) - the play engine builds the character's hitbox
-    // and spawn point from it. (For encrypted worlds this runs again in the
-    // async continuation, after the real state lands.)
-    if (!encryptedWorld) {
-      useStudioStore.getState().ensureCharacterRoot();
+    // and spawn point from it.
+    useStudioStore.getState().ensureCharacterRoot();
 
-      // Find spawn position from the (now-loaded) studio state
-      const currentState = snapshotStudioState();
-      const spawn = findSpawnPosition(currentState);
+    // Find spawn position from the (now-loaded) studio state
+    const currentState = snapshotStudioState();
+    const spawn = findSpawnPosition(currentState);
 
-      // Start test play mode - this snapshots the current state and sets
-      // isPlaying=true, isTestPlay=true. The PhysicsSimulation component
-      // (rendered by StudioPlayViewport) will pick this up and start the
-      // physics world + block code runtime on the next frame.
-      useStudioStore.getState().startTestPlayMode(spawn);
-      playStartedRef.current = true;
-    }
+    // Start test play mode - this snapshots the current state and sets
+    // isPlaying=true, isTestPlay=true. The PhysicsSimulation component
+    // (rendered by StudioPlayViewport) will pick this up and start the
+    // physics world + WeildCode engine on the next frame.
+    useStudioStore.getState().startTestPlayMode(spawn);
+    playStartedRef.current = true;
 
     // v13.6: this page mounts a FRESH canvas - restart progressive mounting
     // so big maps (like the 5,801-part city) load in smooth batches with the
     // loading screen instead of one frozen React commit. The physics world is
     // built in batches too (see PhysicsSimulation), and the loading screen
-    // stays up until both are done. (Encrypted worlds re-run this after their
-    // async decrypt, in the continuation above.)
-    if (!encryptedWorld) {
-      useStudioStore.getState().restartPartReveal();
-    }
+    // stays up until both are done.
+    useStudioStore.getState().restartPartReveal();
 
     // Cleanup: runs on unmount
     return () => {
-      // Signals the encrypted-world continuation (if still decrypting) to
-      // stop - the user left the page.
-      cancelled = true;
       // Stop play mode - restores the in-play snapshot taken by startTestPlayMode.
       // Safe to call even if startTestPlayMode failed.
       if (playStartedRef.current) {
@@ -420,14 +375,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const chatBubbleTimers = useRef<Record<string, NodeJS.Timeout>>({});
   // Track our own sent messages to dedup server echoes
   const sentMessageIds = useRef<Set<string>>(new Set());
-
-  // ─── v2.0: block code runtime wiring ───
-  // The runtime needs the local player's username (events like "triggering
-  // player", teleports and health all key off it). Remote-player events
-  // arrive through the socket handlers further below.
-  useEffect(() => {
-    wbRuntime.setLocalPlayer(user.username);
-  }, [user.username]);
 
   // ─── Mini-server connection state ───
   // Real games connect through the Main Server's placement endpoint
@@ -663,11 +610,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   //     the host verifies the ticket locally (same AUTH_SECRET).
   //
   // Test Play skips all of this and stays fully local.
-  // v2.0: SINGLEPLAYER published games skip it too - the game runs entirely
-  // in the player's browser (block code included) with no server instance.
-  const isSingleplayer = !isTestPlay && (game.multiplayer === false || ((game.max_players as number) ?? 10) <= 1);
   useEffect(() => {
-    if (isTestPlay || isSingleplayer) { setServerStatus("solo"); return; }
+    if (isTestPlay) { setServerStatus("solo"); return; }
 
     let cancelled = false;
     let s: Socket | null = null;
@@ -757,7 +701,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       setGameSocket(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.id, isTestPlay, isSingleplayer]);
+  }, [game.id, isTestPlay]);
 
   // Socket event handlers for multiplayer + chat - bound to the
   // game-host socket once placement succeeded
@@ -809,8 +753,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       remotePlayersRef.current = map;
       setRemotePlayers(Array.from(map.values()));
       setOnlinePlayers(prev => prev.includes(data.username) ? prev : [...prev, data.username]);
-      // v2.0: game code event (when a player joins / joins with a username)
-      wbRuntime.playerJoined(data.username);
     };
 
     // A player moved (position + rotation + broadcast animation state)
@@ -848,8 +790,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       setRemotePlayers(Array.from(map.values()));
       if (leaving) {
         setOnlinePlayers(prev => prev.filter(p => p !== leaving.username));
-        // v2.0: game code event (when a player leaves / leaves with a username)
-        wbRuntime.playerLeft(leaving.username);
       }
     };
 
@@ -861,8 +801,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       const msgId = `server-${msg.username}-${msg.timestamp || Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const content = moderateText(msg.message || msg.content || "");
       setChatMessages(prev => [...prev, { id: msgId, sender: msg.username || msg.sender, content, timestamp: Date.now() }]);
-      // v2.0: game code event (when a player says something in chat)
-      wbRuntime.playerChat(msg.username || msg.sender, msg.message || msg.content || "");
 
       // Show chat bubble above the player who sent it
       const rp = remotePlayersRef.current;

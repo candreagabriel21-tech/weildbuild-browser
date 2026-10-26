@@ -1,6 +1,6 @@
 'use client';
 
-import { useStudioStore, isPart, StudioPart, StudioModel, MaterialType, BodyMover, BodyMoverType, PartEffect, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, normalizeRotationValue } from '@/lib/studio-store';
+import { useStudioStore, isPart, StudioPart, StudioModel, MaterialType, BodyMover, BodyMoverType, PartEffect, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue } from '@/lib/studio-store';
 import { MATERIALS, getMaterialNames, getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,9 +14,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { Box, Circle, Triangle, Cylinder, MapPin, Plus, Trash2, Zap, Link, ChevronDown, ChevronRight, Flame, Cloud, Lightbulb, Globe, Sun, Moon, CloudRain, CloudSnow, Eye, EyeOff, Clock, Star, Wind, FolderTree, Ungroup, Palette, Code2 } from 'lucide-react';
+import { Box, Circle, Triangle, Cylinder, MapPin, Plus, Trash2, Zap, Link, ChevronDown, ChevronRight, Flame, Cloud, Lightbulb, Globe, Sun, Moon, CloudRain, CloudSnow, Eye, EyeOff, Clock, Star, Wind, FolderTree, Ungroup, Palette, Variable } from 'lucide-react';
 import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
-import { BlockCodeEditor } from './BlockCodeEditor';
+import { LogicPanel } from './LogicPanel';
 
 // ─── Deferred Color Picker ───
 // Stores pending color in local state while the user drags the picker.
@@ -153,13 +153,11 @@ function Vector3Input({ label, value, onChange, rules }: {
 // Size: clamped into [PART_MIN_SIZE (0.05), PART_MAX_SIZE (2048)] - typing
 //   -5 or 99999 lands on a safe value, never negative/zero/NaN.
 const sizeFieldRules = (_axis: AxisKey, v: number): number | null => clampPartSizeValue(v);
-// Rotation: v2.0 - ANY finite value is accepted now, including negatives
-//   (-90, 720, 5000...). The value wraps into [0, 360) via the same
-//   normalizeRotationValue the store uses, so typing -90 stores 270 and the
-//   part ends up exactly where the player expects. (The old rule rejected
-//   everything outside [0, 360) which made negative rotations impossible.)
+// Rotation: only [0, 360) is accepted. Anything else (370, -90, 5000...) is
+//   rejected and the field returns to its LAST value - exactly like the
+//   user asked ("if entered safely return 0 or last value").
 const rotationFieldRules = (_axis: AxisKey, v: number): number | null =>
-  Number.isFinite(v) ? normalizeRotationValue(v) : null;
+  Number.isFinite(v) && v >= 0 && v < 360 ? v : null;
 
 // ─── BodyMover Editor ───
 
@@ -885,14 +883,92 @@ function WorldSettingsPanel() {
   );
 }
 
+// ─── Object Variables Editor ───
+// Per-object variable manager. Variables are stored on the part itself
+// (part.objectVariables) so they're scoped to that part only. They can be
+// read/written from WeildCode using the existing set_variable / change_variable
+// actions and when_variable_equals / when_variable_changes triggers with the
+// new scope="object" param.
+
+function ObjectVariablesEditor({ partId }: { partId: string }) {
+  const { objects, setObjectVariable, deleteObjectVariable, addConsoleMessage } = useStudioStore();
+  const [newName, setNewName] = useState('');
+  const [newValue, setNewValue] = useState('0');
+
+  const part = useMemo(() => objects.get(partId), [objects, partId]);
+  if (!part || !isPart(part)) return null;
+
+  const vars = part.objectVariables || {};
+  const entries = Object.entries(vars);
+
+  const handleAdd = () => {
+    const name = newName.trim();
+    if (!name) return;
+    const numVal = Number(newValue);
+    const value: number | string = !isNaN(numVal) && newValue.trim() !== '' ? numVal : newValue;
+    setObjectVariable(partId, name, value);
+    addConsoleMessage('info', `Object variable "${name}" = ${value} (on ${part.name})`);
+    setNewName('');
+    setNewValue('0');
+  };
+
+  return (
+    <div className="space-y-1.5">
+      {/* Existing variables */}
+      {entries.length === 0 && (
+        <div className="text-[9px] text-white/25 text-center py-1.5 bg-white/[0.02] rounded border border-white/5">
+          No object variables
+        </div>
+      )}
+      {entries.map(([name, value]) => (
+        <div key={name} className="flex items-center gap-1.5 px-1.5 py-1 bg-white/5 rounded">
+          <Variable className="w-2.5 h-2.5 text-violet-400/60 shrink-0" />
+          <span className="text-[10px] text-white/70 flex-1 font-mono truncate">{name}</span>
+          <span className="text-[10px] text-violet-400 font-mono truncate max-w-[60px]">= {String(value)}</span>
+          <button
+            onClick={() => { deleteObjectVariable(partId, name); addConsoleMessage('info', `Deleted object variable "${name}"`); }}
+            className="text-white/30 hover:text-red-400 transition-colors shrink-0"
+            title="Delete variable"
+          >
+            <Trash2 className="w-2.5 h-2.5" />
+          </button>
+        </div>
+      ))}
+
+      {/* Add new variable */}
+      <div className="flex gap-1 pt-1 border-t border-white/5">
+        <input
+          type="text"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }}
+          placeholder="name"
+          className="flex-1 min-w-0 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70 placeholder:text-white/20 focus:outline-none focus:border-violet-400/40"
+        />
+        <input
+          type="text"
+          value={newValue}
+          onChange={(e) => setNewValue(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }}
+          placeholder="value"
+          className="w-14 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70 placeholder:text-white/20 focus:outline-none focus:border-violet-400/40"
+        />
+        <button
+          onClick={handleAdd}
+          className="px-2 py-1 bg-violet-500/15 hover:bg-violet-500/25 rounded text-violet-400 border border-violet-500/20 transition-colors"
+          title="Add variable"
+        >
+          <Plus className="w-3 h-3" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main Properties Panel ───
 
 export function PropertiesPanel() {
   const { selectedIds, objects, updateObject, addBodyMover, addConsoleMessage, ungroupSelected, deleteSelected } = useStudioStore();
-  // v2.0: block code editor for the selected object. The editor is open
-  // while codePartId matches the current selection - selection changes
-  // close it automatically (derived state, no effects needed).
-  const [codePartId, setCodePartId] = useState<string | null>(null);
 
   const selectedPart = useMemo(() => {
     if (selectedIds.length !== 1) return null;
@@ -932,11 +1008,6 @@ export function PropertiesPanel() {
     addBodyMover(selectedPart.id, mover);
     addConsoleMessage('info', `Added ${type} to ${selectedPart.name}`);
   }, [selectedPart, addBodyMover, addConsoleMessage]);
-
-  // v2.0 block code status for the selected part
-  const hasCode = !!selectedPart?.blockCode;
-  const hasLegacyRules = (selectedPart?.rules || []).length > 0;
-  const showCode = codePartId !== null && codePartId === selectedPart?.id;
 
   if (selectedIds.length === 0) {
     return (
@@ -1432,36 +1503,26 @@ export function PropertiesPanel() {
           </button>
         </div>
 
-        {/* ─── Block Code (v2.0) ─── */}
-        {/* The old rules editor + object variables editor are retired - all
-            behavior for this object now lives in its BLOCK CODE workspace.
-            Legacy rules auto-convert the first time the editor opens. */}
+        {/* ─── Object Variables ─── */}
+        {/* Per-object variables: scoped to this part only (vs Globals which are universal).
+            Use them in WeildCode via set_variable / when_variable_equals with scope="object". */}
         <Separator className="bg-white/5" />
         <div className="space-y-1.5">
           <div className="flex items-center gap-1.5">
-            <Code2 className="w-3 h-3 text-amber-400/80" />
-            <Label className="text-[10px] text-amber-400/80 uppercase font-semibold tracking-wider">Block Code</Label>
+            <Variable className="w-3 h-3 text-violet-400/70" />
+            <Label className="text-[10px] text-violet-400/70 uppercase font-semibold tracking-wider">Object Variables</Label>
           </div>
           <p className="text-[9px] text-white/30 leading-snug">
-            Drag-and-drop blocks to give this object behavior: events, actions, math, variables and more.
+            Scoped to this object only. In WeildCode, use <code className="text-violet-400/70">scope=&quot;object&quot;</code> with <code className="text-violet-400/70">set_variable</code> / <code className="text-violet-400/70">when_variable_equals</code>.
           </p>
-          <button
-            onClick={() => selectedPart && setCodePartId(selectedPart.id)}
-            className="w-full flex items-center justify-center gap-1.5 px-2 py-2 rounded text-[10px] font-semibold bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 hover:border-amber-500/40 transition-colors text-amber-300"
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            {hasLegacyRules ? 'Open Code Editor (converts old rules)' : 'Open Code Editor'}
-          </button>
-          {(hasCode || hasLegacyRules) && (
-            <p className="text-[9px] text-white/25 text-center">
-              {hasCode ? 'This object has block code.' : 'This object has old rules that will convert automatically.'}
-            </p>
-          )}
+          <ObjectVariablesEditor partId={selectedPart.id} />
         </div>
 
-        {showCode && selectedPart && (
-          <BlockCodeEditor scope="object" partId={selectedPart.id} onClose={() => setCodePartId(null)} />
-        )}
+        {/* ─── WeildCode Logic ─── */}
+
+        <Separator className="bg-white/5" />
+
+        <LogicPanel partId={selectedPart.id} />
       </div>
     </div>
   );

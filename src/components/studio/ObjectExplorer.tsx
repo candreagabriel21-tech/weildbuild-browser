@@ -205,17 +205,7 @@ export function ObjectExplorer() {
   const selectedIds = useStudioStore((s) => s.selectedIds);
 
   const allObjects = Array.from(objects.values());
-  // v2.0: GROUPS SHOW UP HERE TOO. A group (StudioModel) is a real object
-  // the player can select and transform as one part - hiding it from the
-  // explorer made grouped builds unmanageable (the group could only be
-  // reached by clicking its children in the 3D view). Groups render through
-  // the same TreeNode, which already supports expanding children, Ungroup
-  // via right click, and the folder icon.
-  const primitiveObjects = allObjects.filter((obj) => {
-    if (obj.parentId !== null) return false;
-    if (isPart(obj)) return !obj.isCharacterPart && !obj.isCharacterRoot;
-    return 'children' in obj; // v2.0: groups are listed like any other object
-  });
+  const primitiveObjects = allObjects.filter((obj) => obj.parentId === null && isPart(obj) && !obj.isCharacterPart && !(obj as StudioPart).isCharacterRoot);
   const characterParts = allObjects.filter((obj) => isPart(obj) && obj.isCharacterPart) as StudioPart[];
   // v13.7: the CharacterRoot is a REAL part now (selectable, movable,
   // resizable, rotatable like every other part).
@@ -248,19 +238,15 @@ export function ObjectExplorer() {
 
   // ─── Folder-level batch actions ───
   // Toggle showInWorld for all parts in a list
-  // v2.0: both helpers now tolerate groups in the list (a group's eye/delete
-  // acts through removeObject, which already deletes its children; visibility
-  // toggling only applies to real parts).
-  const toggleVisibilityForParts = (parts: StudioObject[]) => {
+  const toggleVisibilityForParts = (parts: StudioPart[]) => {
     const store = useStudioStore.getState();
-    const realParts = parts.filter(isPart);
     // If any part is hidden, show all. If all are visible, hide all.
-    const anyHidden = realParts.some((p) => p.showInWorld === false);
+    const anyHidden = parts.some((p) => p.showInWorld === false);
     const newState = anyHidden; // if any hidden → show all (true); if all shown → hide all (false)
-    realParts.forEach((p) => store.updateObject(p.id, { showInWorld: newState } as any));
+    parts.forEach((p) => store.updateObject(p.id, { showInWorld: newState } as any));
   };
-  // Delete all objects in a list (parts and groups both work)
-  const deleteParts = (parts: StudioObject[]) => {
+  // Delete all parts in a list
+  const deleteParts = (parts: StudioPart[]) => {
     const store = useStudioStore.getState();
     parts.forEach((p) => store.removeObject(p.id));
   };
@@ -287,8 +273,8 @@ export function ObjectExplorer() {
           icon={<Box className="w-3.5 h-3.5" />}
           count={primitiveObjects.length + treeInstances.length + waterBodies.length}
           accentColor="text-blue-400/70"
-          onToggleVisibility={() => toggleVisibilityForParts(primitiveObjects)}
-          onDelete={() => { deleteParts(primitiveObjects); deleteAllTrees(); deleteAllWater(); }}
+          onToggleVisibility={() => toggleVisibilityForParts(primitiveObjects as StudioPart[])}
+          onDelete={() => { deleteParts(primitiveObjects as StudioPart[]); deleteAllTrees(); deleteAllWater(); }}
         >
           {primitiveObjects.length === 0 && treeInstances.length === 0 && waterBodies.length === 0 ? (
             <div className="px-4 py-6 text-center"><Box className="w-6 h-6 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">No primitives yet</p><p className="text-[10px] text-white/15">Insert a part to begin</p></div>

@@ -4,9 +4,6 @@ import { WeildCodeRule } from './weildcode-types';
 // Circular import is safe: both modules only touch each other INSIDE functions
 // at runtime, never during module initialization.
 import { weildCodeEngine } from './weildcode-engine';
-// v2.0: the block code runtime owns play-mode events now (the classic engine
-// above is kept for reference). Same safe circular-import pattern.
-import { wbRuntime } from './blockcode/runtime-client';
 import type {
   TerrainHeightmap as TerrainHeightmapV2,
   TerrainGeneratorConfig,
@@ -230,13 +227,6 @@ export interface StudioPart {
   /** Item key override (e.g. "FACE-1", "SHIRT-3") for face/chest/legs parts. */
   avatarItemKey?: string;
   rules?: WeildCodeRule[];
-  /**
-   * v2.0 BLOCK CODE: this object's block code, serialized as a JSON string
-   * ({v:1, ws:<Blockly workspace state>}). Set from the block code editor.
-   * Legacy rules (above) auto-convert to this at play time, so old games
-   * keep working and become editable in the block editor.
-   */
-  blockCode?: string | null;
   /** True when the part has been negated (acts as a solid-modeling cutout). */
   negated?: boolean;
   /** Color the part had before being negated - used by "De-negate" to restore. */
@@ -442,10 +432,6 @@ export interface StudioStore {
   globalVariables: Record<string, number | string | boolean>;
   globalTimers: GlobalTimer[];
 
-  // v2.0 BLOCK CODE: the game-wide code workspace (JSON string).
-  // Runs game events: when the game starts, player joins/leaves, chat, timers.
-  gameCode: string | null;
-
   // Clipboard
   clipboard: ClipboardEntry | null;
 
@@ -480,8 +466,8 @@ export interface StudioStore {
   // Edit), this holds that game's identity. While set, the Publish and Save
   // flows UPDATE that game (PUT /games) instead of creating a new one (POST).
   // Cleared when the user leaves the editor back to the platform.
-  editingPublishedGame: { id: string; name: string; description: string; isPublic: boolean; multiplayer?: boolean; max_players?: number } | null;
-  setEditingPublishedGame: (info: { id: string; name: string; description: string; isPublic: boolean; multiplayer?: boolean; max_players?: number } | null) => void;
+  editingPublishedGame: { id: string; name: string; description: string; isPublic: boolean } | null;
+  setEditingPublishedGame: (info: { id: string; name: string; description: string; isPublic: boolean } | null) => void;
 
   // Undo/Redo
   undoStack: string[];
@@ -681,9 +667,6 @@ export interface StudioStore {
   addRule: (partId: string, rule: WeildCodeRule) => void;
   removeRule: (partId: string, ruleId: string) => void;
   updateRule: (partId: string, ruleId: string, updates: Partial<WeildCodeRule>) => void;
-  // v2.0 block code management
-  setGameCode: (code: string | null) => void;
-  setPartBlockCode: (partId: string, code: string | null) => void;
 
 }
 
@@ -1062,8 +1045,6 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   showCharacterPreview: true,
   globalVariables: {},
   globalTimers: [],
-  // v2.0 block code: the game-wide workspace (JSON string)
-  gameCode: null,
   clipboard: null,
   physicsSettings: {
     gravity: -35,
@@ -1133,12 +1114,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     // that deletes its own part can't loop forever.
     const doomed = get().objects.get(id);
     if (doomed && isPart(doomed)) {
-      try { wbRuntime.handleDestroyed(id); } catch { /* never let code break deleting */ }
+      try { weildCodeEngine.handleDestroyed(id); } catch { /* never let rules break deleting */ }
       // Also fire for child parts inside a deleted group - they are destroyed too.
       collectDescendants(get().objects, id).forEach((childId) => {
         const child = get().objects.get(childId);
         if (child && isPart(child)) {
-          try { wbRuntime.handleDestroyed(childId); } catch { /* ignore */ }
+          try { weildCodeEngine.handleDestroyed(childId); } catch { /* ignore */ }
         }
       });
     }
@@ -1241,7 +1222,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
             const before = (obj as any)[key];
             const after = (mergedUpdates as any)[key];
             if (JSON.stringify(before) !== JSON.stringify(after)) {
-              try { wbRuntime.handlePropertyChanged(id, key); } catch { /* ignore */ }
+              try { weildCodeEngine.handlePropertyChanged(id, key); } catch { /* ignore */ }
             }
           }
         }
@@ -2841,24 +2822,6 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       ...obj,
       rules: existingRules.map((r) => r.id === ruleId ? { ...r, ...updates } : r),
     } as StudioPart);
-    set({ objects: newObjects, objectsVersion: state.objectsVersion + 1 });
-  },
-
-  // ─── v2.0 Block code management ───
-  setGameCode: (code) => {
-    set({ gameCode: code });
-  },
-
-  setPartBlockCode: (partId, code) => {
-    const state = get();
-    const obj = state.objects.get(partId);
-    if (!obj || !isPart(obj)) return;
-    const newObjects = new Map(state.objects);
-    // Saving block code makes it the single source of truth: the legacy
-    // rules on this part retire (the block editor converted them on open,
-    // so nothing is lost).
-    newObjects.set(partId, { ...obj, blockCode: code, rules: code ? [] : obj.rules } as StudioPart);
-    // Bump objectsVersion so save/publish snapshots pick up the new code.
     set({ objects: newObjects, objectsVersion: state.objectsVersion + 1 });
   },
 

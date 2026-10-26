@@ -6,8 +6,6 @@ import { useStudioStore, StudioPart, StudioObject, isPart, PartType, MaterialTyp
 import type { UserData, GameData, PrimitiveData } from '@/lib/store';
 import { apiFetch } from '@/lib/store';
 import { snapshotStudioState, restoreStudioState, isValidStudioState, findStudioSpawn, type StudioProjectState } from '@/lib/studio-project';
-// v2.0: publish stores the world encrypted (same bytes as .wbworld exports).
-import { buildWbworldPayload, encryptWbworldB64, hydrateGameWorld } from '@/lib/wbworld';
 import { captureStudioThumbnail } from '@/components/studio/Viewport3D';
 
 // ==================== DATA FORMAT BRIDGE ====================
@@ -369,9 +367,6 @@ export default function WeildCreateStudio({
       try {
         const game = await apiFetch(`/games?id=${encodeURIComponent(editGameId)}`) as GameData;
         if (cancelled) return;
-        // v2.0: games published with encrypted storage carry world_b64
-        // instead of plain studioState - hydrate before reading.
-        await hydrateGameWorld(game);
         const store = useStudioStore.getState();
         if (!game || !game.id) {
           store.addConsoleMessage('error', 'Could not load that game. It may have been deleted.');
@@ -398,8 +393,6 @@ export default function WeildCreateStudio({
           name: game.name || 'Untitled Game',
           description: game.description || '',
           isPublic: game.public !== false,
-          multiplayer: (game as any).multiplayer !== false && ((game as any).max_players ?? 10) > 1,
-          max_players: (game as any).max_players ?? 10,
         });
       } catch (e: any) {
         useStudioStore.getState().addConsoleMessage('error', `Failed to load game for editing: ${e.message}`);
@@ -529,40 +522,19 @@ export default function WeildCreateStudio({
       }
       setPublishing(true);
       const customEvent = e as CustomEvent;
-      const { name, description, multiplayer, maxPlayers } = customEvent.detail || {};
+      const { name, description, isPublic } = customEvent.detail || {};
       const state = useStudioStore.getState();
       const editing = state.editingPublishedGame;
-      // v2.0: the dialog's Multiplayer/Singleplayer choice writes the world
-      // settings FIRST so the whole publish payload derives from it (max
-      // players drives instance caps on the server, and multiplayer=false
-      // makes published games run fully local with no game host at all).
-      const players = multiplayer === false ? 1 : Math.max(2, Math.min(10, Math.round(maxPlayers ?? 10) || 10));
-      state.setWorldSettings({ maxPlayers: players });
       const gameData = studioStateToGameData(
         state.objects,
         name || editing?.name || 'Untitled Game',
         description ?? editing?.description ?? '',
         user.username,
       );
-      // v2.0: the Public checkbox is retired. New games publish as public;
-      // updating an old private game quietly keeps its visibility.
-      (gameData as any).public = editing ? (editing.isPublic !== false) : true;
-      // v2.0: publish stores the world as the SAME encrypted bytes .wbworld
-      // exports use (base64-wrapped). ~80% smaller and unreadable to casual
-      // database peeking. Plain studioState is no longer embedded.
-      const payload = buildWbworldPayload(
-        gameData.name || 'Untitled Game',
-        gameData.description || '',
-      );
-      try {
-        (gameData as any).world_b64 = await encryptWbworldB64(payload);
-        // Explicit NULL (not delete!): the server MERGES extra_data on update,
-        // so a stale plain studioState from an older publish would otherwise
-        // linger forever and shadow the fresh encrypted blob.
-        (gameData as any).studioState = null;
-      } catch {
-        // Encryption failing (ancient browser?) falls back to plain JSON.
-        state.addConsoleMessage('warn', 'Could not encrypt the world, publishing as plain JSON.');
+      if (!isPublic) {
+        (gameData as any).public = false;
+      } else {
+        (gameData as any).public = true;
       }
       // 1.0.2 GAME THUMBNAILS: capture a studio-view photo of the project
       // at publish time - the lobby cards show real pictures instead of
@@ -582,9 +554,7 @@ export default function WeildCreateStudio({
               id: editing.id,
               name: result.name || name || editing.name,
               description: description ?? editing.description,
-              isPublic: editing.isPublic !== false,
-              multiplayer: players > 1,
-              max_players: players,
+              isPublic: isPublic !== false,
             });
             state.addConsoleMessage('success', `Updated published game: ${result.name} (${result.id})`);
           } else {

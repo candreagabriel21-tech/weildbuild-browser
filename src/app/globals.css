@@ -404,21 +404,3 @@ html:not([data-native-app]) .wb-native-splash {
   animation: wb-rise-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
-
-/* ─── v2.0: no accidental text selection inside the studio editor ───
-   The editor UI is a canvas-like surface: dragging parts, rubber-band
-   selecting and orbiting the camera used to highlight random labels and
-   button text along the way. This turns text selection OFF across the
-   whole studio, while keeping real text fields (inputs, textareas) fully
-   selectable so typing, renaming and copy-paste still work. */
-.studio-root,
-.studio-root * {
-  user-select: none;
-  -webkit-user-select: none;
-}
-.studio-root input,
-.studio-root textarea,
-.studio-root [contenteditable="true"] {
-  user-select: text;
-  -webkit-user-select: text;
-}
