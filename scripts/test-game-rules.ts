@@ -173,6 +173,39 @@ async function main() {
   assert.ok(msgs.includes('DELAYED'), `wait resumed and printed (got ${msgs})`);
   console.log('✓ game-rule wait + resume');
 
+  // ── 9. v1.6 set_variable VALUE resolution (block editor) ──
+  // A value can be a number, a VARIABLE NAME reference, or a block-built
+  // math expression. Plain text stays text.
+  weildCodeEngine.stop();
+  useStudioStore.setState({ gameRules: [], globalVariables: { score: 41, name: 'Bob' } });
+  useStudioStore.getState().clearScreenMessages();
+
+  const setVar = (name: string, value: any, scope = 'global') =>
+    ruleWith({ type: 'on_player_join', params: {} }, [
+      blankAction('set_variable', { variableName: name, value, scope }),
+    ]);
+  useStudioStore.setState({ gameRules: [setVar('points', 7), setVar('copy', 'score'), setVar('calc', 'score + 1'), setVar('label', 'hello')] });
+
+  weildCodeEngine.start();
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.handlePlayerJoined('Bob');
+  let g = { ...useStudioStore.getState().globalVariables };
+  assert.ok(g.points === 7, `number value (got ${JSON.stringify(g.points)})`);
+  assert.ok(g.copy === 41, `variable-name reference copies the value (got ${JSON.stringify(g.copy)})`);
+  assert.ok(g.calc === 42, `math expression evaluates (got ${JSON.stringify(g.calc)})`);
+  assert.ok(g.label === 'hello', `plain text stays text (got ${JSON.stringify(g.label)})`);
+  console.log('✓ set_variable values: number, variable reference, math expression, text');
+
+  // change_variable with a variable NAME in the expression (block-built shape)
+  useStudioStore.setState({ gameRules: [ruleWith({ type: 'on_player_join', params: {} }, [
+    blankAction('change_variable', { variableName: 'total', expression: 'score + 1', mode: 'set', scope: 'global' }),
+  ])] });
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.handlePlayerJoined('Bob');
+  g = { ...useStudioStore.getState().globalVariables };
+  assert.ok(g.total === 42, `change_variable resolves names in expressions (got ${JSON.stringify(g.total)})`);
+  console.log('✓ change_variable resolves variable names in expressions');
+
   weildCodeEngine.stop();
   console.log('\n✓ game rules + new part actions: ALL PASS');
 }

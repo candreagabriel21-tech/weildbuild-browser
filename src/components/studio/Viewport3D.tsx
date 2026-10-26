@@ -4593,7 +4593,7 @@ export function Viewport3D() {
                 style={{ width: `${loadProgress.total > 0 ? Math.round((loadProgress.mounted / loadProgress.total) * 100) : 0}%` }}
               />
             </div>
-            <div className="text-[10px] text-white/30">Optimizing - distant parts will load as you move around</div>
+            <div className="text-[10px] text-white/30">Optimizing. Distant parts will load as you move around</div>
           </div>
         </div>
       )}

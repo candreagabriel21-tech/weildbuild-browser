@@ -190,7 +190,7 @@ export function InventoryView({
                           variant="outline"
                           className="h-7 border-indigo-500/50 text-indigo-400 hover:bg-indigo-600/20 text-xs"
                           onClick={() => onEditGame(game)}
-                          title="Open this game in the Studio - publishing will update it"
+                          title="Open this game in the Studio. Publishing will update it"
                         >
                           <Pencil className="w-3 h-3 mr-1" /> Edit
                         </Button>

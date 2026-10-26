@@ -57,11 +57,10 @@ import {
   Lightbulb,
   CloudRain,
   Wind,
-  Layers,
 } from 'lucide-react';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { BlockEditorDialog } from './BlockEditor';
+import { CodeEditorDialog } from './CodeEditor';
 
 // ─── Icon helpers - replace emojis with proper Lucide icons ───
 
@@ -173,8 +172,8 @@ export function LogicPanel({ partId }: { partId: string }) {
   });
   const { addRule, removeRule, updateRule, addConsoleMessage } = useStudioStore();
   const [showModePicker, setShowModePicker] = useState(false);
-  // v1.5: the Blockly-style block editor (drag-and-drop rule building).
-  const [showBlockEditor, setShowBlockEditor] = useState(false);
+  // v1.6: the real Blockly code editor (drag-and-drop rule building).
+  const [showCodeEditor, setShowCodeEditor] = useState(false);
 
   if (!part) return null;
 
@@ -190,9 +189,9 @@ export function LogicPanel({ partId }: { partId: string }) {
   return (
     <div className="space-y-2">
 
-      {/* v1.5: the Blockly-style block editor dialog */}
-      {showBlockEditor && createPortal(
-        <BlockEditorDialog onClose={() => setShowBlockEditor(false)} />,
+      {/* v1.6: the Blockly code editor dialog */}
+      {showCodeEditor && createPortal(
+        <CodeEditorDialog onClose={() => setShowCodeEditor(false)} />,
         document.body,
       )}
       {/* Section header */}
@@ -202,13 +201,13 @@ export function LogicPanel({ partId }: { partId: string }) {
           <span className="text-[10px] font-semibold text-amber-400/80 uppercase tracking-wider">Logic</span>
         </div>
         <div className="flex items-center gap-1">
-          {/* v1.5: open the drag-and-drop BLOCK EDITOR for this part */}
+          {/* v1.6: open the Blockly CODE EDITOR for this part */}
           <button
-            onClick={() => setShowBlockEditor(true)}
+            onClick={() => setShowCodeEditor(true)}
             className="flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/20 transition-colors"
-            title="Open the Block Editor - build rules by dragging blocks"
+            title="Open the Code editor. Build rules by dragging blocks"
           >
-            <Layers className="w-3 h-3" /> Blocks
+            <Code className="w-3 h-3" /> Code
           </button>
         </div>
         <div className="relative">
@@ -933,7 +932,7 @@ function AdvancedRuleEditor({ partId, rule }: { partId: string; rule: WeildCodeR
               <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/60" />
               <div className="w-2.5 h-2.5 rounded-full bg-green-500/60" />
             </div>
-            <span className="text-[10px] font-mono text-green-400/60">WeildCode - Advanced Editor</span>
+            <span className="text-[10px] font-mono text-green-400/60">WeildCode, Advanced Editor</span>
             <div className="flex-1" />
             <button
               onClick={handleToggleFullscreen}

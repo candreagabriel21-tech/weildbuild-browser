@@ -556,9 +556,9 @@ class WeildCodeEngine {
       case 'set_variable': {
         const varName = action.params.variableName || '';
         if (!varName) break;
-        const rawValue = action.params.value ?? '0';
-        const numVal = Number(rawValue);
-        const value = !isNaN(numVal) && String(rawValue).trim() !== '' ? numVal : rawValue;
+        // v1.6: values can be numbers, plain text, a VARIABLE NAME reference,
+        // or a math expression built with blocks (e.g. "score + 1").
+        const value = this.resolveVariableValue('', action.params.value ?? '0');
         useStudioStore.getState().setGlobalVariable(varName, value);
         useStudioStore.getState().addConsoleMessage('info', `[WeildCode] Set variable "${varName}" = ${value} (game rule)`);
         break;
@@ -968,9 +968,9 @@ class WeildCodeEngine {
       case 'set_variable': {
         const varName = action.params.variableName || '';
         if (!varName) break;
-        const rawValue = action.params.value ?? '0';
-        const numVal = Number(rawValue);
-        const value = !isNaN(numVal) && String(rawValue).trim() !== '' ? numVal : rawValue;
+        // v1.6: numbers, plain text, variable-name references, and block-built
+        // math expressions are all valid values now.
+        const value = this.resolveVariableValue(partId, action.params.value ?? '0');
         const scope = action.params.scope || 'global';
         if (scope === 'object') {
           // Per-object variable - only this part can read/write it.
@@ -1502,58 +1502,17 @@ class WeildCodeEngine {
     const expression = String(action.params.expression || 'variable + 1');
     const mode = action.params.mode || 'set';
 
-    // Resolve the expression - replace common tokens with actual values
+    // "variable" always refers to the variable's own current value.
     let resolvedExpr = expression;
-
-    // Replace "variable" with the current value
     if (currentValue !== undefined) {
       resolvedExpr = resolvedExpr.replace(/\bvariable\b/g, String(currentValue));
     }
 
-    // Replace references to other variables by name.
-    // For scope=object, also resolve other object vars on the same part.
-    if (scope === 'object' && part && isPart(part) && part.objectVariables) {
-      for (const [name, val] of Object.entries(part.objectVariables)) {
-        if (name !== varName) {
-          resolvedExpr = resolvedExpr.replace(new RegExp(`\\b${name}\\b`, 'g'), String(val));
-        }
-      }
-    }
-    // Always allow referencing globals too (mixed scope).
-    for (const [name, val] of Object.entries(state.globalVariables)) {
-      if (name !== varName) {
-        resolvedExpr = resolvedExpr.replace(new RegExp(`\\b${name}\\b`, 'g'), String(val));
-      }
-    }
-
-    // Replace common math functions
-    resolvedExpr = resolvedExpr.replace(/\bsqrt\b/g, 'Math.sqrt');
-    resolvedExpr = resolvedExpr.replace(/\babs\b/g, 'Math.abs');
-    resolvedExpr = resolvedExpr.replace(/\bfloor\b/g, 'Math.floor');
-    resolvedExpr = resolvedExpr.replace(/\bceil\b/g, 'Math.ceil');
-    resolvedExpr = resolvedExpr.replace(/\bround\b/g, 'Math.round');
-    resolvedExpr = resolvedExpr.replace(/\bsin\b/g, 'Math.sin');
-    resolvedExpr = resolvedExpr.replace(/\bcos\b/g, 'Math.cos');
-    resolvedExpr = resolvedExpr.replace(/\btan\b/g, 'Math.tan');
-    resolvedExpr = resolvedExpr.replace(/\bpow\b/g, 'Math.pow');
-    resolvedExpr = resolvedExpr.replace(/\bmin\b/g, 'Math.min');
-    resolvedExpr = resolvedExpr.replace(/\bmax\b/g, 'Math.max');
-    resolvedExpr = resolvedExpr.replace(/\bPI\b/g, 'Math.PI');
-
-    // Replace timeOfDay with current world time
-    resolvedExpr = resolvedExpr.replace(/\btimeOfDay\b/g, String(state.worldSettings.timeOfDay));
-
-    // Safely evaluate the expression
-    let result: number;
-    try {
-      // Use Function constructor for safe-ish evaluation (no access to scope)
-      const fn = new Function(`"use strict"; return (${resolvedExpr})`);
-      result = Number(fn());
-      if (!isFinite(result)) {
-        state.addConsoleMessage('warn', `[WeildCode] change_variable: expression resulted in ${result}`);
-        return;
-      }
-    } catch (e) {
+    // Resolve names + functions + time, then evaluate.
+    // The target variable's own name stays a literal ("variable" already
+    // means its current value) so "score + 1" on score never double-reads.
+    const result = this.evalExpression(partId, resolvedExpr, varName);
+    if (result === null) {
       state.addConsoleMessage('warn', `[WeildCode] change_variable: failed to evaluate "${expression}"`);
       return;
     }
@@ -1576,6 +1535,100 @@ class WeildCodeEngine {
       state.setGlobalVariable(varName, newValue);
       state.addConsoleMessage('info', `[WeildCode] Changed variable "${varName}" to ${newValue} (mode: ${mode})`);
     }
+  }
+
+  // ─── v1.6: shared expression evaluator + value resolver ───
+  // Used by change_variable AND set_variable (block-built values).
+
+  /** Replace a whole-word token in an expression (regex-safe, no-throw). */
+  private replaceWordToken(expr: string, word: string, value: string): string {
+    try {
+      return expr.replace(new RegExp(`\\b${word}\\b`, 'g'), value);
+    } catch {
+      return expr; // variable name with regex-special chars: leave as-is
+    }
+  }
+
+  /**
+   * Evaluate a math expression against the current variables.
+   * Resolves: object variables on partId (when given), global variables,
+   * timeOfDay, and the safe math functions. Returns null when it cannot
+   * be evaluated to a finite number.
+   */
+  private evalExpression(partId: string, expr: string, excludeName?: string): number | null {
+    const state = useStudioStore.getState();
+    let resolvedExpr = expr;
+
+    if (partId) {
+      const part = state.objects.get(partId);
+      if (part && isPart(part) && part.objectVariables) {
+        for (const [name, val] of Object.entries(part.objectVariables)) {
+          if (name === excludeName) continue;
+          resolvedExpr = this.replaceWordToken(resolvedExpr, name, String(val));
+        }
+      }
+    }
+    for (const [name, val] of Object.entries(state.globalVariables)) {
+      if (name === excludeName) continue;
+      resolvedExpr = this.replaceWordToken(resolvedExpr, name, String(val));
+    }
+
+    resolvedExpr = resolvedExpr
+      .replace(/\bsqrt\b/g, 'Math.sqrt')
+      .replace(/\babs\b/g, 'Math.abs')
+      .replace(/\bfloor\b/g, 'Math.floor')
+      .replace(/\bceil\b/g, 'Math.ceil')
+      .replace(/\bround\b/g, 'Math.round')
+      .replace(/\bsin\b/g, 'Math.sin')
+      .replace(/\bcos\b/g, 'Math.cos')
+      .replace(/\btan\b/g, 'Math.tan')
+      .replace(/\bpow\b/g, 'Math.pow')
+      .replace(/\bmin\b/g, 'Math.min')
+      .replace(/\bmax\b/g, 'Math.max')
+      .replace(/\bPI\b/g, 'Math.PI')
+      .replace(/\btimeOfDay\b/g, String(state.worldSettings.timeOfDay));
+
+    try {
+      // Use Function constructor for safe-ish evaluation (no access to scope)
+      const fn = new Function(`"use strict"; return (${resolvedExpr})`);
+      const result = Number(fn());
+      if (!isFinite(result)) return null;
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Resolve a set_variable VALUE (v1.6, block editor):
+   *   "42"        -> 42                       (number)
+   *   "score"     -> the variable score's value (name reference)
+   *   "score + 1" -> evaluated result          (math expression)
+   *   "hello"     -> "hello"                   (plain text)
+   */
+  private resolveVariableValue(partId: string, rawValue: unknown): number | string {
+    const trimmed = String(rawValue ?? '').trim();
+    if (trimmed === '') return 0;
+    const numVal = Number(trimmed);
+    if (!isNaN(numVal)) return numVal;
+
+    const state = useStudioStore.getState();
+    if (partId) {
+      const part = state.objects.get(partId);
+      if (part && isPart(part)) {
+        const v = part.objectVariables?.[trimmed];
+        if (v !== undefined) return v as number | string;
+      }
+    }
+    const g = state.globalVariables[trimmed];
+    if (g !== undefined) return g as number | string;
+
+    // Looks like math? try to evaluate it.
+    if (/[+\-*\/^()]|\bsqrt\b|\babs\b|\bfloor\b|\bceil\b|\bround\b|\bsin\b|\bcos\b|\btan\b|\bmin\b|\bmax\b|\bpow\b|\bPI\b|\btimeOfDay\b/.test(trimmed)) {
+      const evaluated = this.evalExpression(partId, trimmed);
+      if (evaluated !== null) return evaluated;
+    }
+    return String(rawValue);
   }
 
   // ─── Variable Trigger Polling ───

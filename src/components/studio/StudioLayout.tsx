@@ -159,12 +159,12 @@ export function StudioLayout() {
         {simulationState.isSimulating && !playState.isPlaying && (
           <div className="ml-auto flex items-center gap-2 px-3 py-1 bg-amber-500/10 border border-amber-500/20 rounded-full">
             <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span className="text-[10px] text-amber-400 font-medium">Simulating - physics active, editor available</span>
+            <span className="text-[10px] text-amber-400 font-medium">Simulating. Physics active, editor available</span>
           </div>
         )}
         {activeTool === 'Group' && (
           <div className="ml-auto flex items-center gap-2 px-3 py-1 bg-violet-500/10 border border-violet-500/20 rounded-full">
-            <span className="text-[10px] text-violet-400 font-medium">Group Mode: {groupModeIds.length} parts selected - Click parts to add, Enter to confirm, Esc to cancel</span>
+            <span className="text-[10px] text-violet-400 font-medium">Group Mode: {groupModeIds.length} parts selected. Click parts to add, Enter to confirm, Esc to cancel</span>
           </div>
         )}
       </div>

@@ -495,7 +495,7 @@ export function NativeLaunchSplash() {
           </div>
           <span>Loading WeildBuild...</span>
         </div>
-        <div style={{ color: '#6b7089', fontWeight: 600, letterSpacing: '.4px' }}>1.0.0 - mobile</div>
+        <div style={{ color: '#6b7089', fontWeight: 600, letterSpacing: '.4px' }}>1.0.0, mobile</div>
       </div>
     </div>
   );

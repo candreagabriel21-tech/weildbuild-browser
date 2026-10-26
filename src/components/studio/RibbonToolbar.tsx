@@ -1,6 +1,6 @@
 'use client';
 
-import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart, GlobalTimer } from '@/lib/studio-store';
+import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart } from '@/lib/studio-store';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
 import {
@@ -76,18 +76,14 @@ import {
   Redo2,
   Compass,
   User,
-  Variable,
-  Timer,
-  PlusCircle,
-  MinusCircle,
   RefreshCw,
   Laptop,
   Save,
   HardDrive,
-  Layers,
+  Code,
 } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
-import { BlockEditorDialog } from './BlockEditor';
+import { CodeEditorDialog } from './CodeEditor';
 import { ColorPicker } from './ColorPicker';
 import { useState, useCallback, useMemo, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -624,189 +620,6 @@ function SpawnControl({ open, onToggle, onClose }: { open: boolean; onToggle: ()
             <button onClick={handleInsert} className="w-full text-[10px] px-2 py-1.5 bg-green-500/20 hover:bg-green-500/30 rounded text-green-400 font-semibold border border-green-500/20">
               Insert Spawn Point
             </button>
-          </div>
-        </PopupCard>
-      )}
-    </div>
-  );
-}
-
-// ─── Globals Control (Universal Variables & Timers) ───
-function GlobalsControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
-  const { globalVariables, setGlobalVariable, deleteGlobalVariable, globalTimers, addGlobalTimer, updateGlobalTimer, deleteGlobalTimer, addConsoleMessage } = useStudioStore();
-  const [newVarName, setNewVarName] = useState('');
-  const [newVarValue, setNewVarValue] = useState('0');
-  const [newTimerName, setNewTimerName] = useState('');
-  const [newTimerInterval, setNewTimerInterval] = useState('1');
-  const [newTimerRepeat, setNewTimerRepeat] = useState<'once' | 'every'>('every');
-  const [tab, setTab] = useState<'variables' | 'timers'>('variables');
-  const triggerRef = useRef<HTMLDivElement>(null);
-
-  const handleAddVariable = () => {
-    if (!newVarName.trim()) return;
-    // Try to parse as number, otherwise treat as string
-    const numVal = Number(newVarValue);
-    const value = !isNaN(numVal) && newVarValue.trim() !== '' ? numVal : newVarValue;
-    setGlobalVariable(newVarName.trim(), value);
-    addConsoleMessage('info', `Global variable "${newVarName.trim()}" = ${value}`);
-    setNewVarName('');
-    setNewVarValue('0');
-  };
-
-  const handleAddTimer = () => {
-    if (!newTimerName.trim()) return;
-    addGlobalTimer({
-      id: `timer_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      name: newTimerName.trim(),
-      interval: parseFloat(newTimerInterval) || 1,
-      repeat: newTimerRepeat,
-      enabled: true,
-    });
-    addConsoleMessage('info', `Global timer "${newTimerName.trim()}" added (${newTimerRepeat}, every ${newTimerInterval}s)`);
-    setNewTimerName('');
-    setNewTimerInterval('1');
-  };
-
-  return (
-    <div className="relative" ref={triggerRef}>
-      <ToolButton icon={<Globe className="w-4 h-4" />} label="Globals" active={open} onClick={onToggle} />
-      {open && (
-        <PopupCard className="min-w-[300px] max-h-[400px] overflow-y-auto" onClose={onClose} triggerRef={triggerRef}>
-          <div className="space-y-3">
-            <span className="text-[10px] text-violet-400 font-semibold">Globals - Universal Variables & Timers</span>
-
-            {/* Tab switcher */}
-            <div className="flex gap-1 border-b border-white/10 pb-1">
-              <button
-                onClick={() => setTab('variables')}
-                className={`flex-1 text-[9px] px-2 py-1 rounded-t transition-colors ${
-                  tab === 'variables' ? 'bg-violet-500/20 text-violet-400 border-b-2 border-violet-400' : 'text-white/40 hover:text-white/60'
-                }`}
-              >
-                Variables ({Object.keys(globalVariables).length})
-              </button>
-              <button
-                onClick={() => setTab('timers')}
-                className={`flex-1 text-[9px] px-2 py-1 rounded-t transition-colors ${
-                  tab === 'timers' ? 'bg-violet-500/20 text-violet-400 border-b-2 border-violet-400' : 'text-white/40 hover:text-white/60'
-                }`}
-              >
-                Timers ({globalTimers.length})
-              </button>
-            </div>
-
-            {tab === 'variables' && (
-              <>
-                {/* Existing variables */}
-                {Object.entries(globalVariables).length === 0 && (
-                  <div className="text-[9px] text-white/30 text-center py-2">No variables yet</div>
-                )}
-                {Object.entries(globalVariables).map(([name, value]) => (
-                  <div key={name} className="flex items-center gap-2 px-2 py-1.5 bg-white/5 rounded">
-                    <Variable className="w-3 h-3 text-violet-400/60" />
-                    <span className="text-[10px] text-white/70 flex-1 font-mono">{name}</span>
-                    <span className="text-[10px] text-violet-400 font-mono">= {String(value)}</span>
-                    <button
-                      onClick={() => { deleteGlobalVariable(name); addConsoleMessage('info', `Deleted variable "${name}"`); }}
-                      className="text-white/30 hover:text-red-400 transition-colors"
-                    >
-                      <MinusCircle className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-                {/* Add new variable */}
-                <div className="space-y-1 pt-1 border-t border-white/10">
-                  <span className="text-[9px] text-white/40">Add Variable</span>
-                  <div className="flex gap-1">
-                    <input
-                      type="text"
-                      value={newVarName}
-                      onChange={(e) => setNewVarName(e.target.value)}
-                      placeholder="Name"
-                      className="flex-1 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70 placeholder:text-white/20"
-                    />
-                    <input
-                      type="text"
-                      value={newVarValue}
-                      onChange={(e) => setNewVarValue(e.target.value)}
-                      placeholder="Value"
-                      className="w-16 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70 placeholder:text-white/20"
-                    />
-                  </div>
-                  <button onClick={handleAddVariable} className="w-full text-[9px] px-2 py-1 bg-violet-500/20 hover:bg-violet-500/30 rounded text-violet-400 font-semibold border border-violet-500/20">
-                    + Add Variable
-                  </button>
-                </div>
-              </>
-            )}
-
-            {tab === 'timers' && (
-              <>
-                {/* Existing timers */}
-                {globalTimers.length === 0 && (
-                  <div className="text-[9px] text-white/30 text-center py-2">No timers yet</div>
-                )}
-                {globalTimers.map((timer) => (
-                  <div key={timer.id} className="flex items-center gap-2 px-2 py-1.5 bg-white/5 rounded">
-                    <Timer className="w-3 h-3 text-violet-400/60" />
-                    <span className="text-[10px] text-white/70 flex-1 font-mono">{timer.name}</span>
-                    <span className="text-[9px] text-violet-400/60">{timer.repeat === 'every' ? `Every ${timer.interval}s` : `After ${timer.interval}s`}</span>
-                    <button
-                      onClick={() => updateGlobalTimer(timer.id, { enabled: !timer.enabled })}
-                      className={`text-[9px] px-1.5 py-0.5 rounded ${timer.enabled ? 'text-green-400 bg-green-500/10' : 'text-white/30 bg-white/5'}`}
-                    >
-                      {timer.enabled ? 'ON' : 'OFF'}
-                    </button>
-                    <button
-                      onClick={() => { deleteGlobalTimer(timer.id); addConsoleMessage('info', `Deleted timer "${timer.name}"`); }}
-                      className="text-white/30 hover:text-red-400 transition-colors"
-                    >
-                      <MinusCircle className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-                {/* Add new timer */}
-                <div className="space-y-1 pt-1 border-t border-white/10">
-                  <span className="text-[9px] text-white/40">Add Timer</span>
-                  <div className="flex gap-1">
-                    <input
-                      type="text"
-                      value={newTimerName}
-                      onChange={(e) => setNewTimerName(e.target.value)}
-                      placeholder="Timer name"
-                      className="flex-1 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70 placeholder:text-white/20"
-                    />
-                    <input
-                      type="number"
-                      value={newTimerInterval}
-                      onChange={(e) => setNewTimerInterval(e.target.value)}
-                      placeholder="Sec"
-                      min={0.1}
-                      step={0.1}
-                      className="w-14 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70"
-                    />
-                  </div>
-                  <div className="flex gap-1">
-                    {(['every', 'once'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        onClick={() => setNewTimerRepeat(mode)}
-                        className={`flex-1 text-[9px] px-2 py-1 rounded border transition-colors ${
-                          newTimerRepeat === mode
-                            ? 'bg-violet-500/20 text-violet-400 border-violet-500/30'
-                            : 'bg-white/5 text-white/40 border-white/10 hover:bg-white/10'
-                        }`}
-                      >
-                        {mode === 'every' ? 'Repeating' : 'Once'}
-                      </button>
-                    ))}
-                  </div>
-                  <button onClick={handleAddTimer} className="w-full text-[9px] px-2 py-1 bg-violet-500/20 hover:bg-violet-500/30 rounded text-violet-400 font-semibold border border-violet-500/20">
-                    + Add Timer
-                  </button>
-                </div>
-              </>
-            )}
           </div>
         </PopupCard>
       )}
@@ -1852,7 +1665,7 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full h-16 text-xs bg-white/5 border border-white/10 text-white p-2 rounded resize-none" />
         </div>
         <p className="text-[9px] text-white/40 bg-white/5 border border-white/10 rounded px-2 py-1.5">
-          Published games are public - everyone can play them. To keep a build private, save it to your device instead (File &gt; My Drafts).
+          Published games are public, everyone can play them. To keep a build private, save it to your device instead (File &gt; My Drafts).
         </p>
         <div className="flex gap-2">
           <button onClick={handlePublish} disabled={publishing} className="flex-1 text-[10px] px-2 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 rounded text-indigo-400 font-semibold border border-indigo-500/20 disabled:opacity-50">
@@ -2017,7 +1830,7 @@ function NewUniverseDialog({ onClose }: { onClose: () => void }) {
 // Lists every draft saved on THIS device (IndexedDB). Drafts are private
 // by design: encrypted .wbworld blobs that never touch a WeildBuild
 // server. Load restores the world 1:1 into the editor.
-function LocalDraftsDialog({ onClose }: { onClose: () => void }) {
+function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSaveDraft: () => void }) {
   const { addConsoleMessage } = useStudioStore();
   const [drafts, setDrafts] = useState<DraftMeta[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2092,24 +1905,28 @@ function LocalDraftsDialog({ onClose }: { onClose: () => void }) {
       <div className="bg-[#1e293b] border border-white/10 rounded-lg shadow-2xl p-4 w-[460px] max-h-[70vh] flex flex-col space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-white/90">My Drafts (this device)</h3>
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-              <HardDrive className="w-2.5 h-2.5" /> private - never uploaded
-            </span>
+            <h3 className="text-sm font-semibold text-white/90">My Drafts</h3>
           </div>
           <button onClick={onClose} className="text-white/40 hover:text-white"><X className="w-4 h-4" /></button>
         </div>
         <p className="text-[9px] text-white/35 leading-relaxed">
-          Drafts are stored privately in this browser (encrypted, on this device only). They are never sent to WeildBuild servers.
-          Publish a draft from the File tab to share it with everyone - published games are public.
+          Drafts live in this browser only (encrypted, on this device). Publish from the File tab to share a game with everyone.
         </p>
+        {/* v1.6: Save Draft lives INSIDE this dialog now (user request) */}
+        <button
+          onClick={onSaveDraft}
+          className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/25 text-[11px] font-semibold transition-colors"
+          title="Save the current world as a draft on this device"
+        >
+          <Save className="w-3.5 h-3.5" /> Save the current world as a draft
+        </button>
         {loading ? (
           <div className="py-6 text-center text-[10px] text-white/30">Loading drafts...</div>
         ) : drafts.length === 0 ? (
           <div className="py-6 text-center">
             <Laptop className="w-6 h-6 text-white/10 mx-auto mb-1" />
             <p className="text-[10px] text-white/25">No drafts on this device yet</p>
-            <p className="text-[10px] text-white/20">Use File &gt; Save Draft to keep a private copy of your world</p>
+            <p className="text-[10px] text-white/20">Save one with the button above</p>
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto studio-panel space-y-1 pr-1">
@@ -2882,8 +2699,9 @@ export function RibbonToolbar() {
             <RibbonGroup label="Project">
               <ToolButton icon={<FilePlus className="w-4 h-4" />} label="New" onClick={() => openPopup('newUniverse')} />
               <ToolButton icon={<Globe className="w-4 h-4" />} label="Published" onClick={() => openPopup('loadPublished')} />
-              <ToolButton icon={<Laptop className="w-4 h-4" />} label="My Drafts" onClick={() => openPopup('localDrafts')} title="Private builds saved on THIS device - they never leave it" />
-              <ToolButton icon={<Save className="w-4 h-4" />} label="Save Draft" onClick={() => void handleSaveDraft()} title="Save this world privately on this device (encrypted, device-only)" />
+              {/* v1.6: My Drafts is the home of drafts now. Save Draft lives
+                  inside the dialog (user request). */}
+              <ToolButton icon={<Laptop className="w-4 h-4" />} label="My Drafts" onClick={() => openPopup('localDrafts')} title="Drafts saved on this device. Save, load, rename or delete them here" />
               <ToolButton icon={<Trash2 className="w-4 h-4" />} label="Reset" onClick={() => openPopup('resetConfirm')} />
             </RibbonGroup>
             <Separator />
@@ -2916,10 +2734,10 @@ export function RibbonToolbar() {
             </RibbonGroup>
             <Separator />
             <RibbonGroup label="Edit">
-              {/* v1.5: the Blockly-style block editor - rules by drag-and-drop.
-                  With a part selected it edits that part's rules; without one
-                  it opens on GAME rules (player join/leave, chat). */}
-              <ToolButton icon={<Layers className="w-4 h-4" />} label="Blocks" active={activePopup === 'blockEditor'} onClick={() => openPopup('blockEditor')} title="Block Editor - build rules by dragging blocks (object or game rules)" />
+              {/* v1.6: the real Blockly code editor. With a part selected it
+                  edits that part's rules; without one it opens on GAME rules
+                  (player join/leave, chat). */}
+              <ToolButton icon={<Code className="w-4 h-4" />} label="Code" active={activePopup === 'blockEditor'} onClick={() => openPopup('blockEditor')} title="Code editor. Build rules by dragging blocks (object or game rules)" />
               <div className="relative" ref={materialTriggerRef}>
                 <ToolButton icon={<PaintBucket className="w-4 h-4" />} label="Material" active={activePopup === 'material'} onClick={() => openPopup('material')} />
                 {activePopup === 'material' && (
@@ -2958,22 +2776,6 @@ export function RibbonToolbar() {
                   }
                 });
               }} />
-            </RibbonGroup>
-            <Separator />
-            <RibbonGroup label="Test">
-              <ToolButton
-                icon={playState.isPlaying && !playState.isTestPlay ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                label={playState.isPlaying && !playState.isTestPlay ? 'Stop' : 'Test Run'}
-                active={playState.isPlaying && !playState.isTestPlay}
-                onClick={handlePlay}
-                size="md"
-              />
-              <ToolButton
-                icon={<Play className="w-4 h-4" />}
-                label="Test Play"
-                onClick={handleTestPlay}
-                title="Play your game FULL SCREEN (the real game player)"
-              />
             </RibbonGroup>
           </>
         )}
@@ -3238,10 +3040,6 @@ export function RibbonToolbar() {
               <SpawnControl open={activePopup === 'spawn'} onToggle={() => openPopup('spawn')} onClose={closePopup} />
             </RibbonGroup>
             <Separator />
-            <RibbonGroup label="Advanced">
-              <GlobalsControl open={activePopup === 'globals'} onToggle={() => openPopup('globals')} onClose={closePopup} />
-              <ToolButton icon={<Variable className="w-4 h-4" />} label="Vars" onClick={() => openPopup('globals')} />
-            </RibbonGroup>
           </>
         )}
 
@@ -3508,8 +3306,8 @@ export function RibbonToolbar() {
 
       {/* Load Published dialog */}
       {activePopup === 'loadPublished' && <LoadPublishedDialog onClose={closePopup} />}
-      {activePopup === 'localDrafts' && <LocalDraftsDialog onClose={closePopup} />}
-      {activePopup === 'blockEditor' && createPortal(<BlockEditorDialog onClose={closePopup} />, document.body)}
+      {activePopup === 'localDrafts' && <LocalDraftsDialog onClose={closePopup} onSaveDraft={() => { void handleSaveDraft(); }} />}
+      {activePopup === 'blockEditor' && createPortal(<CodeEditorDialog onClose={closePopup} />, document.body)}
 
     </div>
   );

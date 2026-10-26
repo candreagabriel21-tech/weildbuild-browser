@@ -346,7 +346,7 @@ export function ObjectExplorer() {
                 className={`flex items-center gap-1 py-1 px-2 cursor-pointer group transition-colors ${isCharacterPartSelected(characterRoot.id) ? 'bg-cyan-500/20 text-cyan-300 border-l-2 border-cyan-400' : 'text-white/60 hover:bg-white/5 hover:text-white/80 border-l-2 border-transparent'}`}
                 style={{ paddingLeft: '52px' }}
                 onClick={(e) => selectCharacterPart(characterRoot.id, e.shiftKey)}
-                title="The character's physics hitbox + spawn point. Select it and use Move / Rotate / Scale on it like any part - resize it to resize the whole character."
+                title="The character's physics hitbox + spawn point. Select it and use Move / Rotate / Scale on it like any part. Resize it to resize the whole character."
               >
                 <span className="text-cyan-400/70"><Box className="w-3 h-3" /></span>
                 <span className="text-xs truncate flex-1">CharacterRoot</span>
@@ -358,7 +358,7 @@ export function ObjectExplorer() {
                   >
                     {characterRoot.showInWorld === false ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                   </button>
-                  <span className="text-[9px] text-white/20" title="Required by the game engine - cannot be deleted"><Lock className="w-3 h-3" /></span>
+                  <span className="text-[9px] text-white/20" title="Required by the game engine. It cannot be deleted"><Lock className="w-3 h-3" /></span>
                 </div>
               </div>
             ) : (

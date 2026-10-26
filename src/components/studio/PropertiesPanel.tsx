@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { Box, Circle, Triangle, Cylinder, MapPin, Plus, Trash2, Zap, Link, ChevronDown, ChevronRight, Flame, Cloud, Lightbulb, Globe, Sun, Moon, CloudRain, CloudSnow, Eye, EyeOff, Clock, Star, Wind, FolderTree, Ungroup, Palette, Variable } from 'lucide-react';
+import { Box, Circle, Triangle, Cylinder, MapPin, Plus, Trash2, Zap, Link, ChevronDown, ChevronRight, Flame, Cloud, Lightbulb, Globe, Sun, Moon, CloudRain, CloudSnow, Eye, EyeOff, Clock, Star, Wind, FolderTree, Ungroup, Palette } from 'lucide-react';
 import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import { LogicPanel } from './LogicPanel';
 
@@ -731,7 +731,7 @@ function WorldSettingsPanel() {
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label className="text-[9px] text-white/30 uppercase">Time of Day</Label>
-                <span className={`text-[9px] font-mono ${timePeriod.color}`}>{timeLabel} - {timePeriod.label}</span>
+                <span className={`text-[9px] font-mono ${timePeriod.color}`}>{timeLabel}, {timePeriod.label}</span>
               </div>
               <Slider
                 value={[worldSettings.timeOfDay]}
@@ -880,88 +880,6 @@ function WorldSettingsPanel() {
         value={worldSettings.spawnPointPosition}
         onChange={(v) => setWorldSettings({ spawnPointPosition: v })}
       />
-    </div>
-  );
-}
-
-// ─── Object Variables Editor ───
-// Per-object variable manager. Variables are stored on the part itself
-// (part.objectVariables) so they're scoped to that part only. They can be
-// read/written from WeildCode using the existing set_variable / change_variable
-// actions and when_variable_equals / when_variable_changes triggers with the
-// new scope="object" param.
-
-function ObjectVariablesEditor({ partId }: { partId: string }) {
-  const { objects, setObjectVariable, deleteObjectVariable, addConsoleMessage } = useStudioStore();
-  const [newName, setNewName] = useState('');
-  const [newValue, setNewValue] = useState('0');
-
-  const part = useMemo(() => objects.get(partId), [objects, partId]);
-  if (!part || !isPart(part)) return null;
-
-  const vars = part.objectVariables || {};
-  const entries = Object.entries(vars);
-
-  const handleAdd = () => {
-    const name = newName.trim();
-    if (!name) return;
-    const numVal = Number(newValue);
-    const value: number | string = !isNaN(numVal) && newValue.trim() !== '' ? numVal : newValue;
-    setObjectVariable(partId, name, value);
-    addConsoleMessage('info', `Object variable "${name}" = ${value} (on ${part.name})`);
-    setNewName('');
-    setNewValue('0');
-  };
-
-  return (
-    <div className="space-y-1.5">
-      {/* Existing variables */}
-      {entries.length === 0 && (
-        <div className="text-[9px] text-white/25 text-center py-1.5 bg-white/[0.02] rounded border border-white/5">
-          No object variables
-        </div>
-      )}
-      {entries.map(([name, value]) => (
-        <div key={name} className="flex items-center gap-1.5 px-1.5 py-1 bg-white/5 rounded">
-          <Variable className="w-2.5 h-2.5 text-violet-400/60 shrink-0" />
-          <span className="text-[10px] text-white/70 flex-1 font-mono truncate">{name}</span>
-          <span className="text-[10px] text-violet-400 font-mono truncate max-w-[60px]">= {String(value)}</span>
-          <button
-            onClick={() => { deleteObjectVariable(partId, name); addConsoleMessage('info', `Deleted object variable "${name}"`); }}
-            className="text-white/30 hover:text-red-400 transition-colors shrink-0"
-            title="Delete variable"
-          >
-            <Trash2 className="w-2.5 h-2.5" />
-          </button>
-        </div>
-      ))}
-
-      {/* Add new variable */}
-      <div className="flex gap-1 pt-1 border-t border-white/5">
-        <input
-          type="text"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }}
-          placeholder="name"
-          className="flex-1 min-w-0 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70 placeholder:text-white/20 focus:outline-none focus:border-violet-400/40"
-        />
-        <input
-          type="text"
-          value={newValue}
-          onChange={(e) => setNewValue(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }}
-          placeholder="value"
-          className="w-14 text-[10px] px-2 py-1 bg-white/5 border border-white/10 rounded text-white/70 placeholder:text-white/20 focus:outline-none focus:border-violet-400/40"
-        />
-        <button
-          onClick={handleAdd}
-          className="px-2 py-1 bg-violet-500/15 hover:bg-violet-500/25 rounded text-violet-400 border border-violet-500/20 transition-colors"
-          title="Add variable"
-        >
-          <Plus className="w-3 h-3" />
-        </button>
-      </div>
     </div>
   );
 }
@@ -1509,21 +1427,6 @@ export function PropertiesPanel() {
             <Trash2 className="w-3 h-3" />
             Break Joints
           </button>
-        </div>
-
-        {/* ─── Object Variables ─── */}
-        {/* Per-object variables: scoped to this part only (vs Globals which are universal).
-            Use them in WeildCode via set_variable / when_variable_equals with scope="object". */}
-        <Separator className="bg-white/5" />
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5">
-            <Variable className="w-3 h-3 text-violet-400/70" />
-            <Label className="text-[10px] text-violet-400/70 uppercase font-semibold tracking-wider">Object Variables</Label>
-          </div>
-          <p className="text-[9px] text-white/30 leading-snug">
-            Scoped to this object only. In WeildCode, use <code className="text-violet-400/70">scope=&quot;object&quot;</code> with <code className="text-violet-400/70">set_variable</code> / <code className="text-violet-400/70">when_variable_equals</code>.
-          </p>
-          <ObjectVariablesEditor partId={selectedPart.id} />
         </div>
 
         {/* ─── WeildCode Logic ─── */}
