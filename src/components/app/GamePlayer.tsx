@@ -996,6 +996,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               yaw: Number(self.rotation?.[1]) || 0,
               hp: Number(self.hp ?? 100),
               dying: !!self.dying,
+              // v6.2.3: the server's anim flags ride along so the local
+              // player's own walk/jump/sprint FEEL comes from the exact same
+              // broadcast everyone else renders (server-driven character).
+              anim: self.anim,
             }
           : undefined,
         parts: Array.isArray(snap.parts)
