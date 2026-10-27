@@ -1014,10 +1014,26 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               rx: Number(p.rx) || 0, ry: Number(p.ry) || 0, rz: Number(p.rz) || 0,
             }))
           : undefined,
+        removed: Array.isArray(snap.removed)
+          ? snap.removed.filter((id: any) => typeof id === 'string')
+          : undefined,
         fx: Array.isArray(snap.fx)
           ? snap.fx.map((f: any) => ({ name: String(f.name), volume: Number(f.volume ?? 0.5) }))
           : undefined,
       });
+      // v6.2.7: parts the authority deleted (void falls, rule destroys).
+      // pushSnapshot already dropped their interpolation histories above;
+      // remove them from the store too so the meshes unmount and the
+      // collider cleanup in the physics pass sees them go. Without this a
+      // deleted part would freeze mid-air on every screen (the client no
+      // longer simulates parts to "cover" a missing deletion event).
+      if (Array.isArray(snap.removed)) {
+        const store = useStudioStore.getState();
+        for (const id of snap.removed) {
+          if (typeof id !== 'string') continue;
+          try { store.removeObject(id); } catch { /* never break the snapshot loop */ }
+        }
+      }
       // Rule-driven full part updates (color/size/transparency/...):
       // the server's engine is the authority, so its part records land in
       // the local store directly (updateObject merges + sanitizes).

@@ -13,7 +13,7 @@ import { SkySystem } from '@/components/studio/SkySystem';
 import { WeildBuildCharacter, DEFAULT_AVATAR, TOTAL_HEIGHT } from '@/components/shared/WeildBuildCharacter';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
 import { playSound } from '@/lib/sounds';
-import { drainPartCorrections, drainFx, reportClick } from '@/lib/netcode-bridge';
+import { drainFx, getPartHistories, reportClick, samplePartInterp, PART_INTERP_DELAY_MS } from '@/lib/netcode-bridge';
 import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
 
 // ─── Play Mode Input ───
@@ -2146,9 +2146,6 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
   const sleepCheckAccumRef = useRef(0);
   // v13.4: throttled store-sync accumulator (visual sync is imperative now)
   const storeSyncAccumRef = useRef({ t: 0 });
-  // v6.2.5: last time each part received a server correction (per-part
-  // time-aware blend, see the corrections block in the frame loop).
-  const partCorrAtRef = useRef<Map<string, number>>(new Map());
 
   // Initialize / rebuild physics world when play mode starts
   useEffect(() => {
@@ -2166,7 +2163,6 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       wasGroundedRef.current = new Map();
       bodyQueueRef.current = [];
       finishSetupRef.current = null;
-      partCorrAtRef.current = new Map();
       // v13.6: if a staged load was interrupted, clear the pending flag
       useStudioStore.getState().setPhysicsLoadPending(false);
       return;
@@ -2256,6 +2252,19 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     const currentUpdateObject = useStudioStore.getState().updateObject;
     const activeIds = activeIdsRef.current;
 
+    // ─── v6.2.7: server-driven parts flag (checked EVERY frame) ───
+    // In server-authoritative multiplayer the client does not simulate
+    // physical objects at all: unanchored parts are KINEMATIC and driven
+    // by the snapshot interpolation driver below. The flag is compared
+    // against the netcode mode each frame (not just at world build) so it
+    // is correct even if the mode was settled after play started, and the
+    // flip converts every existing part body in one pass.
+    const serverDriven = useStudioStore.getState().netcode.mode === 'server';
+    if (serverDriven !== world.serverDrivenParts) {
+      world.serverDrivenParts = serverDriven;
+      world.reapplyPartMotionType();
+    }
+
     // ─── v13.6: staged body creation (big maps) ───
     // 300 bodies per frame - the loading screen stays up until this drains.
     const bodyQueue = bodyQueueRef.current;
@@ -2279,7 +2288,15 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     // (5,801 x 2 Map lookups on the city map) just to find the few moving parts.
     for (const id of activeIds) {
       const obj = currentObjects.get(id);
-      if (!obj || !isPart(obj)) { activeIds.delete(id); continue; }
+      if (!obj || !isPart(obj)) {
+        // v6.2.7: the part was deleted while playing (singleplayer rule
+        // delete, or the authority's `removed` list in multiplayer) -
+        // drop its collider from the world too, not just from the active
+        // set (it used to linger as an invisible ghost wall until Stop).
+        if (world.bodies.has(id)) world.removeBody(id);
+        activeIds.delete(id);
+        continue;
+      }
       const body = world.bodies.get(id);
       if (!body) { activeIds.delete(id); continue; }
 
@@ -2403,19 +2420,24 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       // Unanchored parts below the world's void line are removed from the
       // physics world AND the scene. Stop Play brings them back (the play
       // snapshot is restored), exactly like test-playing in a classic studio editor.
-      const voidY = world.voidY;
-      const fallen: string[] = [];
-      for (const id of activeIds) {
-        const body = world.bodies.get(id);
-        if (!body || body.anchored) continue;
-        if (body.position.y < voidY) fallen.push(id);
-      }
-      if (fallen.length > 0) {
-        world.removeBodiesBulk(fallen);
-        const store = useStudioStore.getState();
-        for (const id of fallen) {
-          activeIds.delete(id);
-          store.removeObject(id); // fires when_destroyed rules; restored on Stop
+      // v6.2.7: NOT in server mode - the authority runs its own void check
+      // and broadcasts the deletion in the snapshot's `removed` list, so a
+      // local deletion can never race the server's copy of the same part.
+      if (!serverDriven) {
+        const voidY = world.voidY;
+        const fallen: string[] = [];
+        for (const id of activeIds) {
+          const body = world.bodies.get(id);
+          if (!body || body.anchored) continue;
+          if (body.position.y < voidY) fallen.push(id);
+        }
+        if (fallen.length > 0) {
+          world.removeBodiesBulk(fallen);
+          const store = useStudioStore.getState();
+          for (const id of fallen) {
+            activeIds.delete(id);
+            store.removeObject(id); // fires when_destroyed rules; restored on Stop
+          }
         }
       }
     }
@@ -2427,60 +2449,86 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       world.joints = [...storeJoints];
     }
 
-    // ─── v1.1 + v6.2.5: server-authoritative part corrections ───
-    // In multiplayer the server owns every part's transform. The local sim
-    // keeps predicting between snapshots (60 fps visuals); each snapshot's
-    // changed parts are blended onto the LOCAL cannon bodies so the
-    // prediction never drifts far. Removes any part the server deleted.
-    //
-    // v6.2.5: the blend is TIME-AWARE per part now (the old fixed 40% jump
-    // every snapshot phase-beat against the snapshot cadence - at 30 Hz it
-    // read as micro-stutter on fast objects). The factor converges at a
-    // constant rate: ~28% after a 33 ms gap, ~63% after 100 ms, snapping
-    // fully once the gap passes half a second - so a jittery stream still
-    // lands smoothly and a stalled one still converges. Teleport-class
-    // distances (> 20 studs, rule relocations) land exactly.
-    if (useStudioStore.getState().netcode.mode === 'server') {
-      const corrNow = performance.now();
-      const corrAt = partCorrAtRef.current;
-      const corrections = drainPartCorrections();
-      for (const c of corrections) {
-        const cannonBody = world.getCannonBody(c.id);
-        if (cannonBody) {
-          const dx = c.x - cannonBody.position.x;
-          const dy = c.y - cannonBody.position.y;
-          const dz = c.z - cannonBody.position.z;
-          const distSq = dx * dx + dy * dy + dz * dz;
-          let k: number;
-          if (distSq > 400) {
-            // Teleport-class: land exactly (a gliding relocation looks broken).
-            k = 1;
-          } else {
-            const last = corrAt.get(c.id) ?? 0;
-            const elapsed = Math.max(0.016, (corrNow - last) / 1000);
-            k = 1 - Math.exp(-10 * elapsed);
-          }
-          const nx = cannonBody.position.x + dx * k;
-          const ny = cannonBody.position.y + dy * k;
-          const nz = cannonBody.position.z + dz * k;
-          cannonBody.position.set(nx, ny, nz);
-          cannonBody.quaternion.setFromEuler(
-            c.rx * Math.PI / 180,
-            c.ry * Math.PI / 180,
-            c.rz * Math.PI / 180,
-          );
+    // ─── v6.2.7: server-driven parts (NO local object simulation) ───
+    // In multiplayer the gamehost owns every part's motion; the client
+    // does not simulate physical objects AT ALL anymore. The old local sim
+    // + per-snapshot correction blend fought each other (the "buzzing"
+    // objects), and the ground under the player's feet kept shifting, so
+    // the character pill fell off blocks and through surfaces mid-jump.
+    // Now every unanchored part body is KINEMATIC (the flag flip up top)
+    // and is driven here, every frame, from its timestamped snapshot
+    // history - the same buffered interpolation characters render
+    // through - so WHAT YOU SEE IS WHAT YOU STAND ON:
+    //   • position: a P-controlled velocity aims the body at this frame's
+    //     interpolated sample and the physics step integrates it onto the
+    //     track - the contact solver sees the platform's REAL velocity, so
+    //     a character standing on a drifting part gets carried, exactly
+    //     like the local sim used to do;
+    //   • rotation: set straight from the sample each frame;
+    //   • teleport-class gaps (> 20 studs) land exactly, velocity zeroed;
+    //   • the PhysicsBody mirror + the visual mesh follow the same sample
+    //     (ground checks, when_touched ranges, camera probes, rendering).
+    // Parts with no history yet (never corrected - idle since boot) simply
+    // stay where the world data put them, and rule-anchored parts are
+    // skipped (the store owns those through the slow pass, as always).
+    if (serverDriven) {
+      const renderT = performance.now() - PART_INTERP_DELAY_MS;
+      const histories = getPartHistories();
+      for (const [id, hist] of histories) {
+        if (hist.length === 0) continue;
+        const pb = world.bodies.get(id);
+        if (!pb || pb.anchored) continue;
+        const cannonBody = world.getCannonBody(id);
+        if (!cannonBody) continue; // not built yet / already removed
+        const s = samplePartInterp(hist, renderT);
+        if (!s) continue;
+        const dx = s.x - cannonBody.position.x;
+        const dy = s.y - cannonBody.position.y;
+        const dz = s.z - cannonBody.position.z;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq > 400) {
+          // Teleport-class (rule relocation, join-keyframe settle): land
+          // exactly - a gliding relocation looks broken. The interpolation
+          // buffers are pinned to the new spot too, or the mesh would
+          // streak from the old position over the next few frames.
+          cannonBody.position.set(s.x, s.y, s.z);
+          cannonBody.velocity.set(0, 0, 0);
+          cannonBody.previousPosition.copy(cannonBody.position);
+          cannonBody.interpolatedPosition.copy(cannonBody.position);
           cannonBody.wakeUp();
-          // Keep the local PhysicsBody mirror in step (ground checks etc).
-          const pb = world.bodies.get(c.id);
-          if (pb) {
-            pb.position = { x: nx, y: ny, z: nz };
-            pb.rotation = { x: c.rx, y: c.ry, z: c.rz };
+        } else {
+          // Aim at this frame's sample (a P-controller: any integration slop
+          // is corrected next frame; the stream never fights the body).
+          const invDt = dt > 1e-4 ? 1 / dt : 60;
+          let vx = dx * invDt, vy = dy * invDt, vz = dz * invDt;
+          const vSq = vx * vx + vy * vy + vz * vz;
+          if (vSq > 3600) { // 60 studs/s clamp - never fling the collider
+            const k = 60 / Math.sqrt(vSq);
+            vx *= k; vy *= k; vz *= k;
           }
-          corrAt.set(c.id, corrNow);
+          cannonBody.velocity.set(vx, vy, vz);
+          // Sleeping bodies ignore velocity - wake anything that moves.
+          if (vSq > 0.0001) cannonBody.wakeUp();
+        }
+        cannonBody.quaternion.setFromEuler(
+          s.rx * Math.PI / 180,
+          s.ry * Math.PI / 180,
+          s.rz * Math.PI / 180,
+        );
+        cannonBody.angularVelocity.set(0, 0, 0);
+        // Mirror + mesh follow the sample.
+        pb.position.x = s.x; pb.position.y = s.y; pb.position.z = s.z;
+        pb.rotation.x = s.rx; pb.rotation.y = s.ry; pb.rotation.z = s.rz;
+        const mesh = getRegisteredMesh(id);
+        if (mesh) {
+          mesh.position.set(s.x, s.y, s.z);
+          mesh.rotation.set(
+            s.rx * Math.PI / 180,
+            s.ry * Math.PI / 180,
+            s.rz * Math.PI / 180,
+          );
         }
       }
-      // Safety cap for huge worlds (stale ids cost nothing but memory).
-      if (corrAt.size > 8192) corrAt.clear();
       // Sound cues the server relayed (rule-driven sounds) play locally.
       for (const fx of drainFx()) {
         playSound(fx.name, fx.volume);
@@ -2490,10 +2538,12 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     // Step physics for all bodies (no character - just simulate gravity/collisions)
     world.step(dt);
 
-    // Update water state (only for active bodies - anchored parts don't float)
+    // Update water state (only for active bodies - anchored parts don't float).
+    // v6.2.7: skipped in server mode - buoyancy is part of the object
+    // simulation, which the authority owns; its snapshots carry the result.
     const currentTerrainSettings = useStudioStore.getState().terrainSettings;
     const currentShowTerrain = useStudioStore.getState().showTerrain;
-    if (currentShowTerrain && currentTerrainSettings.waterHeight) {
+    if (!serverDriven && currentShowTerrain && currentTerrainSettings.waterHeight) {
       for (const id of activeIds) {
         world.setWaterState(id, currentTerrainSettings.waterHeight);
       }
