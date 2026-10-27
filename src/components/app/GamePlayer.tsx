@@ -26,7 +26,7 @@ import { gameDataToStudioState } from "@/components/WeildCreateStudio";
 import { decodeGameWorld } from "@/lib/wbworld";
 import { weildCodeEngine } from "@/lib/weildcode-engine";
 import {
-  setInputSender, setClickSender, pushSnapshot, resetNetcodeBridge,
+  setInputSender, setClickSender, setStateSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
 import { playSound } from "@/lib/sounds";
 import { useToast } from "@/hooks/use-toast";
@@ -1005,6 +1005,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               // player's own walk/jump/sprint FEEL comes from the exact same
               // broadcast everyone else renders (server-driven character).
               anim: self.anim,
+              // v6.2.8: the velocity the server attached (client-report
+              // mode: your OWN reported velocity echoed back; used by the
+              // drift valve for dead reckoning instead of estimating it
+              // across snapshots).
+              velocity: Array.isArray(self.velocity) ? self.velocity : undefined,
             }
           : undefined,
         parts: Array.isArray(snap.parts)
@@ -1072,6 +1077,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     gameSocket.on("game:state", handleState);
 
     // Route the prediction loop's input reports (~20 Hz) to the authority.
+    // v6.2.8: SAVED stream - the server only consumes it in
+    // PLAYER_NETCODE_MODE=server-sim; the state reports below are the
+    // default (client-authoritative) channel. Both ride the same socket.
     setInputSender((input) => {
       if (instanceRef.current) {
         gameSocket.emit("game:input", {
@@ -1081,6 +1089,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           jump: input.jump,
           sprint: input.sprint,
           yaw: input.yaw,
+        });
+      }
+    });
+    // v6.2.8: the state report channel (Roblox-style relay, default) - the
+    // local controller's own simulation of YOUR character, shipped every
+    // 0.25 s (the bridge throttles; see reportState in netcode-bridge).
+    setStateSender((report) => {
+      if (instanceRef.current) {
+        gameSocket.emit("game:report", {
+          instanceId: instanceRef.current.instanceId,
+          ...report,
         });
       }
     });
@@ -1095,6 +1114,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     return () => {
       gameSocket.emit("game:leave", { instanceId, gameId: game.id });
       setInputSender(null);
+      setStateSender(null);
       setClickSender(null);
       gameSocket.off("connect", doJoin);
       gameSocket.off("game:players", handlePlayers);

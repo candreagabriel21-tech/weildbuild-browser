@@ -91,7 +91,7 @@ import {
   CHAR_WALK_SPEED, CHAR_SPRINT_MULT, CHAR_JUMP_SPEED, JUMP_COOLDOWN_SECONDS,
   JUMP_HORIZONTAL_KEEP, AIR_MOVE_FACTOR, AIR_RELEASE_DECAY,
 } from '@/lib/game-engine/character-constants';
-import { reportInput, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
+import { reportInput, reportState, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, CHAR_INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS, CLIENT_REPORT_INTERVAL_MS } from '@/lib/netcode-bridge';
 
 // ─── 1.0.1 (user request: "jumping and walking won't shoot the character
 // forward") ───
@@ -981,13 +981,17 @@ function GamePlayerCharacter({
     const len = Math.sqrt(inputX * inputX + inputZ * inputZ);
     const isWalking = len > 0.01;
 
-    // ─── v1.1 + v6.2.6: server-authoritative input reporting ───
-    // The RAW camera-relative unit direction goes to the authority - and
-    // the bridge flushes it the FRAME it changes (direction flips, sprint,
-    // jump presses) with the steady state riding 30 Hz, so the server's
-    // copy of you (the one everyone else watches) tracks your local
-    // movement at network speed. The local prediction below applies the
-    // same input INSTANTLY for your own view.
+    // ─── v1.1 + v6.2.6 + v6.2.8: server channels ───
+    // Two streams ride the same socket:
+    //   1. INPUT (SAVED, 30 Hz + instant edge flushes) - consumed only when
+    //      the server runs PLAYER_NETCODE_MODE=server-sim. Kept flowing so
+    //      the server can flip modes with zero client changes.
+    //   2. SELF STATE (v6.2.8, the Roblox-style relay, default) - your own
+    //      locally simulated transform + velocity + anim, shipped every
+    //      0.25 s (the bridge throttles). This is what everyone else sees.
+    //      Gated on the authority having introduced itself (selfNetRef.has)
+    //      so the first reports start from the server-assigned spawn slot,
+    //      not the world's marker (spawn-ring spacing stays meaningful).
     if (serverModeActive) {
       reportInput({
         x: isWalking ? inputX / len : 0,
@@ -996,6 +1000,22 @@ function GamePlayerCharacter({
         sprint: sprintRequested,
         yaw: playerRot.current,
       });
+      if (selfNetRef.current.has) {
+        const selfBody = charBodyRef.current;
+        reportState({
+          x: playerPos.current[0],
+          y: playerPos.current[1],
+          z: playerPos.current[2],
+          vx: selfBody ? selfBody.velocity.x : 0,
+          vy: selfBody ? selfBody.velocity.y : 0,
+          vz: selfBody ? selfBody.velocity.z : 0,
+          yaw: playerRot.current,
+          walking: isWalking && deathTimer.current <= 0,
+          sprint: isWalking && sprintRequested,
+          jumping: !isGrounded.current && deathTimer.current <= 0,
+          grounded: isGrounded.current,
+        });
+      }
     }
     jumpIntentRef.current = false;
 
@@ -1338,15 +1358,23 @@ function GamePlayerCharacter({
     if (selfCorr && selfCorr.seq > lastSelfSeqRef.current) {
       lastSelfSeqRef.current = selfCorr.seq;
       const s = selfNetRef.current;
-      // Server velocity estimate across snapshots (fallback when the
-      // authority drops mid-session and the local body resumes from here).
-      const prevX = s.has ? s.x : selfCorr.x;
-      const prevY = s.has ? s.y : selfCorr.y;
-      const prevZ = s.has ? s.z : selfCorr.z;
-      const dTs = Math.max(0.016, (selfCorr.receivedAt - s.receivedAt) / 1000);
-      s.vx = (selfCorr.x - prevX) / dTs;
-      s.vy = (selfCorr.y - prevY) / dTs;
-      s.vz = (selfCorr.z - prevZ) / dTs;
+      // Server velocity: v6.2.8 prefers the velocity the server ATTACHED to
+      // the entry (client-report mode echoes YOUR OWN reported velocity -
+      // exact, even mid-ramp); the across-snapshot finite difference stays
+      // as the fallback for older hosts that don't send one.
+      if (selfCorr.vel) {
+        s.vx = selfCorr.vel[0];
+        s.vy = selfCorr.vel[1];
+        s.vz = selfCorr.vel[2];
+      } else {
+        const prevX = s.has ? s.x : selfCorr.x;
+        const prevY = s.has ? s.y : selfCorr.y;
+        const prevZ = s.has ? s.z : selfCorr.z;
+        const dTs = Math.max(0.016, (selfCorr.receivedAt - s.receivedAt) / 1000);
+        s.vx = (selfCorr.x - prevX) / dTs;
+        s.vy = (selfCorr.y - prevY) / dTs;
+        s.vz = (selfCorr.z - prevZ) / dTs;
+      }
       s.has = true;
       s.x = selfCorr.x;
       s.y = selfCorr.y;
@@ -1429,7 +1457,11 @@ function GamePlayerCharacter({
       const nowMs = performance.now();
       const dyingNow = deathTimer.current > 0 || s.dying;
       if (!dyingNow) {
-        const lead = Math.min(0.25, 0.1 + (nowMs - s.receivedAt) / 1000);
+        // v6.2.8: the lead horizon covers a full report interval + margin
+        // (self entries arrive at the 0.25 s relay cadence now, not 33 ms),
+        // so the echoed position is dead-reckoned all the way up to "now"
+        // before it is compared against the local body.
+        const lead = Math.min(CLIENT_REPORT_INTERVAL_MS / 1000 + 0.15, 0.1 + (nowMs - s.receivedAt) / 1000);
         const ddx = playerPos.current[0] - (s.x + s.vx * lead);
         const ddy = playerPos.current[1] - (s.y + s.vy * lead);
         const ddz = playerPos.current[2] - (s.z + s.vz * lead);
@@ -2027,7 +2059,7 @@ function RemotePlayerCharacter({
     if (prev) {
       const dxT = d.position[0] - prev.x, dyT = d.position[1] - prev.y, dzT = d.position[2] - prev.z;
       if (
-        now - prev.t > INTERP_GAP_CAP_MS ||
+        now - prev.t > CHAR_INTERP_GAP_CAP_MS ||
         dxT * dxT + dyT * dyT + dzT * dzT > INTERP_TELEPORT_STUDS * INTERP_TELEPORT_STUDS
       ) {
         interpBuf.current = [];
@@ -2152,7 +2184,7 @@ function RemotePlayerCharacter({
     const sample = sampleInterp(
       interpBuf.current,
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) - REMOTE_INTERP_DELAY_MS,
-      INTERP_GAP_CAP_MS,
+      CHAR_INTERP_GAP_CAP_MS,
       INTERP_TELEPORT_STUDS,
     );
     if (sample) {
