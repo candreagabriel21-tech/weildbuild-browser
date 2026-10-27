@@ -2146,6 +2146,9 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
   const sleepCheckAccumRef = useRef(0);
   // v13.4: throttled store-sync accumulator (visual sync is imperative now)
   const storeSyncAccumRef = useRef({ t: 0 });
+  // v6.2.5: last time each part received a server correction (per-part
+  // time-aware blend, see the corrections block in the frame loop).
+  const partCorrAtRef = useRef<Map<string, number>>(new Map());
 
   // Initialize / rebuild physics world when play mode starts
   useEffect(() => {
@@ -2163,6 +2166,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       wasGroundedRef.current = new Map();
       bodyQueueRef.current = [];
       finishSetupRef.current = null;
+      partCorrAtRef.current = new Map();
       // v13.6: if a staged load was interrupted, clear the pending flag
       useStudioStore.getState().setPhysicsLoadPending(false);
       return;
@@ -2423,21 +2427,42 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       world.joints = [...storeJoints];
     }
 
-    // ─── v1.1: server-authoritative part corrections ───
+    // ─── v1.1 + v6.2.5: server-authoritative part corrections ───
     // In multiplayer the server owns every part's transform. The local sim
     // keeps predicting between snapshots (60 fps visuals); each snapshot's
     // changed parts are blended onto the LOCAL cannon bodies so the
     // prediction never drifts far. Removes any part the server deleted.
+    //
+    // v6.2.5: the blend is TIME-AWARE per part now (the old fixed 40% jump
+    // every snapshot phase-beat against the snapshot cadence - at 30 Hz it
+    // read as micro-stutter on fast objects). The factor converges at a
+    // constant rate: ~28% after a 33 ms gap, ~63% after 100 ms, snapping
+    // fully once the gap passes half a second - so a jittery stream still
+    // lands smoothly and a stalled one still converges. Teleport-class
+    // distances (> 20 studs, rule relocations) land exactly.
     if (useStudioStore.getState().netcode.mode === 'server') {
+      const corrNow = performance.now();
+      const corrAt = partCorrAtRef.current;
       const corrections = drainPartCorrections();
       for (const c of corrections) {
         const cannonBody = world.getCannonBody(c.id);
         if (cannonBody) {
-          // Snap-lerp: 40% toward the authority per snapshot frame keeps
-          // motion smooth without fighting the local prediction.
-          const nx = cannonBody.position.x + (c.x - cannonBody.position.x) * 0.4;
-          const ny = cannonBody.position.y + (c.y - cannonBody.position.y) * 0.4;
-          const nz = cannonBody.position.z + (c.z - cannonBody.position.z) * 0.4;
+          const dx = c.x - cannonBody.position.x;
+          const dy = c.y - cannonBody.position.y;
+          const dz = c.z - cannonBody.position.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+          let k: number;
+          if (distSq > 400) {
+            // Teleport-class: land exactly (a gliding relocation looks broken).
+            k = 1;
+          } else {
+            const last = corrAt.get(c.id) ?? 0;
+            const elapsed = Math.max(0.016, (corrNow - last) / 1000);
+            k = 1 - Math.exp(-10 * elapsed);
+          }
+          const nx = cannonBody.position.x + dx * k;
+          const ny = cannonBody.position.y + dy * k;
+          const nz = cannonBody.position.z + dz * k;
           cannonBody.position.set(nx, ny, nz);
           cannonBody.quaternion.setFromEuler(
             c.rx * Math.PI / 180,
@@ -2451,8 +2476,11 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
             pb.position = { x: nx, y: ny, z: nz };
             pb.rotation = { x: c.rx, y: c.ry, z: c.rz };
           }
+          corrAt.set(c.id, corrNow);
         }
       }
+      // Safety cap for huge worlds (stale ids cost nothing but memory).
+      if (corrAt.size > 8192) corrAt.clear();
       // Sound cues the server relayed (rule-driven sounds) play locally.
       for (const fx of drainFx()) {
         playSound(fx.name, fx.volume);

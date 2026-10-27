@@ -91,7 +91,7 @@ import {
   CHAR_WALK_SPEED, CHAR_SPRINT_MULT, CHAR_JUMP_SPEED, JUMP_COOLDOWN_SECONDS,
   JUMP_HORIZONTAL_KEEP, AIR_MOVE_FACTOR, AIR_RELEASE_DECAY,
 } from '@/lib/game-engine/character-constants';
-import { reportInput, getSelfCorrection, drainPartCorrections, drainFx, serverSnapshotAgeMs } from '@/lib/netcode-bridge';
+import { reportInput, getSelfCorrection, getSelfHistory, clearSelfHistory, sampleInterp, drainPartCorrections, drainFx, serverSnapshotAgeMs, SELF_INTERP_DELAY_MS, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
 
 // ─── 1.0.1 (user request: "jumping and walking won't shoot the character
 // forward") ───
@@ -195,25 +195,26 @@ const DEATH_DURATION = 1.35;
 const SCREAM_VOLUME = 0.77; // 40% louder than v13.7's 0.55
 const DEBRIS_LIFE = 1.15;   // seconds a debris bit flies before fading out
 
-// ─── v6.2.4: prediction reconciliation tuning ───
-// How far the authority's snapshot is dead-reckoned forward before it is
-// compared against the local prediction: the server position in a snapshot
-// is (snapshot age + input latency) behind RIGHT NOW, and a prediction that
-// is merely "ahead by the latency" is CORRECT, not drifted. Without this
-// lead every acceleration would get dragged backward toward the stale
-// server position - that was the "snappy, not straight" feel.
-const PREDICTION_LEAD_SECONDS = 0.13;
-// Position error under this (studs) is treated as "the prediction IS the
-// truth": ZERO correction is applied. This deadband is what keeps the two
-// simulations from ever fighting - the v6.2.2 bug blended positions 15x/s
-// unconditionally and the tug-of-war stuttered; here, in-sync movement
-// produces literally no interference at all (perfectly straight walking).
-const PREDICTION_DEADBAND = 0.45;
-// A jump (or a hard landing) is a velocity discontinuity the dead-reckoned
-// target cannot know about until the server's own version of the impulse
-// arrives in a snapshot or two. Corrections are relaxed for a moment after
-// ours so our jump is never yanked back down mid-air.
-const PREDICTION_IMPULSE_GRACE = 0.4;
+// ─── v6.2.5: pure server authority for your own character ───
+// The v6.2.4 prediction + reconciliation is GONE: even a "gently corrected"
+// local body micro-fights the authority (nudges, impulse-grace snaps, and
+// the local cannon world shoving the local pill read as "still chunky, and
+// it pushes me sometimes"). Your character is now EXACTLY what the server
+// says it is:
+//   • NO local character body exists in server mode - the local cannon
+//     world simulates parts only, so nothing local can ever push you.
+//   • Input reaches the authority the FRAME it changes (the bridge flushes
+//     direction changes, sprint flips and jump presses instantly; steady
+//     state rides a 30 Hz stream; the server fires jumps on message
+//     arrival).
+//   • Your transform renders from a TIMESTAMPED snapshot buffer with true
+//     interpolation (sampleInterp in netcode-bridge) at a fixed delay -
+//     the same class of smoothing everyone else gets. What you see is
+//     what everyone sees, and it is smooth by construction.
+//   • Singleplayer / Test Play / relay-only legacy instances keep the
+//     classic local body (identical math, unchanged feel). If the
+//     authority ever goes silent > 5 s mid-session, the local body is
+//     rebuilt AT the last server position and local prediction resumes.
 
 interface DeathBit {
   mesh: THREE.Mesh;
@@ -638,38 +639,47 @@ function GamePlayerCharacter({
   const lastSelfSeqRef = useRef(0);
   const lastServerHpRef = useRef(-1);
 
-  // ─── v6.2.4: PREDICTION + RECONCILIATION self (multiplayer) ───
-  // The v6.2.3 attempt removed the local character body entirely and
-  // rendered the self purely from server snapshots - one simulation, but
-  // the input had to make a full round trip (send → server tick → snapshot →
-  // exponential interpolation) before YOUR OWN character moved, so the
-  // controls felt snappy-late and walking looked crooked (a 15 Hz target
-  // chased by a lerp is a speed sawtooth).
-  // THE v6.2.4 MODEL (classic FPS netcode, tuned):
-  //   • The LOCAL pill body always exists - input is applied instantly, all
-  //     collisions are real, animations and sounds run the EXACT singleplayer
-  //     path (one code path, no double triggers).
-  //   • The server stays the authority for everyone ELSE and for the truth
-  //     (death, hp, teleports, respawns).
-  //   • Each snapshot reconciles the prediction against the authority with
-  //     an ERROR GATE: dead-reckoned target (server pos + server vel * lead)
-  //     → inside the deadband: no correction at all (straight, untouched
-  //     movement); small drift: a gentle 45% position nudge that keeps the
-  //     velocity; real divergence or teleports: a snap.
-  //   • Jump/landing impulses suppress corrections briefly (the server's
-  //     copy of the impulse is still in flight).
+  // ─── v6.2.5: PURE SERVER DRIVE state (multiplayer) ───
+  // The v6.2.3 attempt removed the local body but chased the latest
+  // snapshot with a 14/s exponential lerp - one simulation, but the chase
+  // rate fought the 15 Hz sample cadence (a speed sawtooth) and every input
+  // waited a full round trip. THE v6.2.5 MODEL:
+  //   • The LOCAL pill body does not exist while the authority is live -
+  //     the local cannon world simulates parts only, so nothing local can
+  //     ever push or shove your character.
+  //   • Input goes to the authority the frame it changes (see reportInput);
+  //     the server simulates you and broadcasts 30 Hz delta snapshots.
+  //   • The self transform renders from the timestamped history buffer via
+  //     sampleInterp at now - SELF_INTERP_DELAY_MS: true interpolation
+  //     between samples, never a chase - perfectly smooth by construction.
+  //   • The authority contributes the things only it can know (death,
+  //     respawn, hp) plus the anim flags that drive YOUR feel (jump sound
+  //     + stretch on the latch's rising edge, landing squash on the
+  //     falling edge, footsteps + sprint FOV from the walk/sprint flags).
+  //   • If the authority ever goes silent > 5 s (relay-only legacy
+  //     instances, a dead gamehost), the local body is rebuilt AT the
+  //     last server position and the classic singleplayer prediction
+  //     takes over seamlessly.
   const selfNetRef = useRef<{
     has: boolean;               // a self entry has arrived at least once
-    x: number; y: number; z: number;  // FEET position (authoritative)
+    x: number; y: number; z: number;  // FEET position (authoritative, latest)
     yaw: number;
     vx: number; vy: number; vz: number; // server velocity across snapshots
     dying: boolean;
+    anim?: { walking?: boolean; jumping?: boolean; sprint?: boolean };
     receivedAt: number;         // performance.now() of the last entry
   }>({ has: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, dying: false, receivedAt: 0 });
-  const prevSelfAnimRef = useRef<{ dying: boolean }>({ dying: false });
-  // Timestamp (performance.now) until which corrections stay relaxed after
-  // a local jump / hard landing (see PREDICTION_IMPULSE_GRACE).
-  const correctionSuppressUntil = useRef(0);
+  const prevSelfAnimRef = useRef<{ dying: boolean; jumping: boolean }>({ dying: false, jumping: false });
+  // Vertical speed implied by the interpolated samples right before a
+  // landing edge (sizes the landing squash + shake to the real fall).
+  const lastServerVyRef = useRef(0);
+  // The CharacterRoot part resolved once per physics world (spawn point +
+  // hitbox height feed the camera and the non-authority fallbacks even
+  // while the authority owns the body).
+  const charRootRef = useRef<import('@/lib/studio-store').StudioPart | null>(null);
+  const rootResolvedRef = useRef(false);
+  // Last frame's rendered feet position (velocity estimate for the store).
+  const prevRenderPosRef = useRef<[number, number, number] | null>(null);
 
   // ─── Round 7: hitbox debug view (/show char-hitbox) ───
   // Mirrored to a ref so the frame loop can create/remove the debug group
@@ -916,13 +926,15 @@ function GamePlayerCharacter({
     jumpCooldownTimer.current -= dt;
     if (isGrounded.current) coyoteTimer.current = 0.1;
 
-    // ─── v6.2.4: is the AUTHORITY alive? ───
+    // ─── v6.2.5: is the AUTHORITY alive? ───
     // While the gamehost's snapshots are fresh (it re-keyframes everyone at
     // least every 2s, so 5s of silence = the authority is gone) the server
-    // owns the TRUTH: death, hp, teleports and the reconciliation target.
-    // The local prediction body keeps running in every mode - that is the
-    // point (instant input, real collisions) - it is simply corrected toward
-    // the authority when it genuinely drifts (see the selfCorr block).
+    // owns EVERYTHING about your character: movement, collisions, jumps,
+    // death, hp. The local prediction body does not exist in that state;
+    // your transform renders from the interpolated snapshot stream. When
+    // the authority is NOT live (singleplayer, Test Play, relay-only legacy
+    // instances, the boot grace, or the authority died mid-session) the
+    // classic local body + prediction path runs unchanged.
     const serverModeActive = useStudioStore.getState().netcode.mode === 'server';
     const authorityLive = serverModeActive && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
 
@@ -954,11 +966,13 @@ function GamePlayerCharacter({
     const len = Math.sqrt(inputX * inputX + inputZ * inputZ);
     const isWalking = len > 0.01;
 
-    // ─── v1.1: server-authoritative input reporting (~20 Hz) ───
-    // The RAW camera-relative unit direction goes to the authority; the
-    // server runs the same movement math (character-constants.ts) on its own
-    // copy of the character, and the snapshots reconcile OUR local copy
-    // toward it only when it genuinely drifts (the selfCorr block).
+    // ─── v1.1 + v6.2.5: server-authoritative input reporting ───
+    // The RAW camera-relative unit direction goes to the authority - and
+    // the bridge flushes it the FRAME it changes (direction flips, sprint,
+    // jump presses) with the steady state riding 30 Hz, so the server
+    // starts moving you essentially at network speed. While the authority
+    // is live this is the ONLY thing that moves your character - there is
+    // no local prediction to reconcile.
     if (serverModeActive) {
       reportInput({
         x: isWalking ? inputX / len : 0,
@@ -970,9 +984,13 @@ function GamePlayerCharacter({
     }
     jumpIntentRef.current = false;
 
+    // ─── v6.2.5: local prediction math runs ONLY when the authority is
+    // NOT driving (singleplayer / Test Play / relay-only legacy instances /
+    // the boot grace / the authority died mid-session). While it IS live
+    // the server owns every aspect of the movement below.
+    if (!authorityLive) {
     // Input is applied to the local prediction body INSTANTLY below (the
-    // same code as singleplayer) - the authority runs the identical math on
-    // its copy and the snapshots reconcile the two (see the selfCorr block).
+    // same code as singleplayer).
     if (isWalking) {
       inputX = (inputX / len) * CHAR_WALK_SPEED * speedMult;
       inputZ = (inputZ / len) * CHAR_WALK_SPEED * speedMult;
@@ -1009,6 +1027,7 @@ function GamePlayerCharacter({
       if (Math.abs(walkPhase.current) < 0.05) walkPhase.current = 0;
       else walkPhase.current *= 0.5; // fast decay so limbs settle quickly
     }
+    } // (!authorityLive: local prediction math only)
 
     // ─── v13.6: CharacterRoot - the character's REAL physics body ───
     // The character is now a REAL body in the cannon-es world (an invisible
@@ -1027,11 +1046,11 @@ function GamePlayerCharacter({
     if (world && charBodyWorldRef.current !== world) {
       charBodyWorldRef.current = world;
       charBodyRef.current = null;
+      rootResolvedRef.current = false;
     }
-    // v6.2.4: the local prediction body EXISTS in server mode too (that is
-    // the fix for the snappy controls). The authority never removes it; the
-    // selfCorr block reconciles it when it genuinely drifts.
-    if (world && !charBodyRef.current && !useStudioStore.getState().loadProgress.physicsPending) {
+    // The CharacterRoot is resolved in EVERY mode (the camera height and
+    // the respawn point must exist even while the authority owns the body).
+    if (world && !rootResolvedRef.current && !useStudioStore.getState().loadProgress.physicsPending) {
       let rootPart: import('@/lib/studio-store').StudioPart | null = null;
       useStudioStore.getState().objects.forEach((obj) => {
         if (!rootPart && typeof obj === 'object' && obj !== null && 'isCharacterRoot' in obj && (obj as any).isCharacterRoot) {
@@ -1039,10 +1058,30 @@ function GamePlayerCharacter({
         }
       });
       const root = rootPart as import('@/lib/studio-store').StudioPart | null;
+      charRootRef.current = root;
       const feet = root
         ? { x: root.position.x, y: root.position.y - root.size.y / 2, z: root.position.z }
         : { x: spawnPosition[0], y: spawnPosition[1], z: spawnPosition[2] };
       spawnRef.current = [feet.x, feet.y, feet.z];
+      // Mirror the pill height clamp physics.ts applies (camera height +
+      // hitbox debug stay correct without a local body existing).
+      hitboxHRef.current = root
+        ? Math.max(0.4, Math.min(64, root.size.y))
+        : DEFAULT_CHARACTER_HITBOX_SIZE.y;
+      // 1.0: face the direction the CharacterRoot marker points in the
+      // editor (its Y rotation), so the rig starts in sync.
+      if (root && root.rotation.y !== 0) {
+        playerRot.current = root.rotation.y * Math.PI / 180;
+      }
+      rootResolvedRef.current = true;
+    }
+    // v6.2.5: the LOCAL prediction body exists ONLY when the authority is
+    // not driving - while it is live there is exactly ONE simulation of
+    // your character (the gamehost's) and nothing local can push you.
+    if (world && !charBodyRef.current && !authorityLive && rootResolvedRef.current
+        && !useStudioStore.getState().loadProgress.physicsPending) {
+      const root = charRootRef.current;
+      const feet = { x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] };
       // If the physics world was ever rebuilt mid-session while snapshots
       // had already placed us somewhere, resume THERE - not back at the
       // world's spawn marker (that would teleport the player backwards).
@@ -1117,37 +1156,82 @@ function GamePlayerCharacter({
       }
     }
 
-    if (authorityLive) {
-      // ─── v6.2.4: authority-driven EVENTS only ───
-      // Movement, collisions, jump feel, footsteps and landing feedback all
-      // come from the LOCAL prediction body below (the exact singleplayer
-      // path - instant input, one animation path, no double triggers). The
-      // authority contributes the things only it can know: death, respawn
-      // and health.
-      const s = selfNetRef.current;
-
-      // Death straight from the authority's flag - the SAME startDeath() the
-      // singleplayer death uses (debris burst, scream, explosion sound,
-      // camera shake). This is the fix for "no death animation or sound for
-      // yourself": the timer alone never exploded the body.
-      if (s.dying && !prevSelfAnimRef.current.dying) {
-        startDeath();
-        shakeAmount.current = animationsEnabled ? 0.9 : 0;
-      }
-      // Respawn (or an authority heal mid-death): end the local death state
-      // and SNAP the prediction body to the authoritative position - no
-      // ghost glide from the death spot to the spawn point.
-      if (!s.dying && prevSelfAnimRef.current.dying) {
-        deathTimer.current = 0;
-        walkPhase.current = 0;
-        squashRef.current = 1;
-        if (body) world!.teleportCharacterBody({ x: s.x, y: s.y, z: s.z });
-        playerPos.current = [s.x, s.y, s.z];
-        wasGroundedRef.current = true;
-      }
-      prevSelfAnimRef.current.dying = s.dying;
+    if (authorityLive && charBodyRef.current && world) {
+      // ─── v6.2.5: authority rising edge - REMOVE the local prediction
+      // body from the cannon world entirely. From this moment there is
+      // exactly ONE simulation of your character (the gamehost's); the
+      // local world simulates parts only, so nothing local can ever push,
+      // shove or fight you. Local when_touched state dies with the body
+      // (the server fires the authoritative triggers).
+      world.removeCharacterBody();
+      charBodyRef.current = null;
+      touchedPartsRef.current.clear();
+      wasGroundedRef.current = true;
+      isGrounded.current = true;
+      isJumping.current = false;
+      coyoteTimer.current = 0;
+      jumpBufferTimer.current = 0;
+      jumpCooldownTimer.current = 0;
+      prevRenderPosRef.current = null;
     }
-    if (body) {
+    if (authorityLive) {
+      // ─── v6.2.5: PURE SERVER DRIVE - your character renders from the
+      // timestamped snapshot buffer, exactly like everyone else sees it.
+      // The sample runs SELF_INTERP_DELAY_MS behind arrival time: with the
+      // 30 Hz snapshot stream that always spans 3+ live samples, so the
+      // motion between two snapshots is a straight, smooth line - never a
+      // chase, never a correction, never a fight.
+      const sample = sampleInterp(
+        getSelfHistory(),
+        performance.now() - SELF_INTERP_DELAY_MS,
+        INTERP_GAP_CAP_MS,
+        INTERP_TELEPORT_STUDS,
+      );
+      const s = selfNetRef.current;
+      if (sample) {
+        playerPos.current = [sample.x, sample.y, sample.z];
+        playerRot.current = sample.yaw;
+        playerVelY.current = sample.vy;
+        if (Math.abs(sample.vy) > 0.5) lastServerVyRef.current = sample.vy;
+      } else if (s.has) {
+        // No sample yet this frame (first snapshot in flight): hold the
+        // latest authoritative transform.
+        playerPos.current = [s.x, s.y, s.z];
+        playerRot.current = s.yaw;
+        playerVelY.current = s.vy;
+      }
+      // Horizontal velocity estimate for the store + rules (EMA of the
+      // frame-to-frame movement; purely informational).
+      if (prevRenderPosRef.current) {
+        const instVx = (playerPos.current[0] - prevRenderPosRef.current[0]) / dt;
+        const instVz = (playerPos.current[2] - prevRenderPosRef.current[2]) / dt;
+        playerVelX.current += (instVx - playerVelX.current) * 0.25;
+        playerVelZ.current += (instVz - playerVelZ.current) * 0.25;
+      }
+      prevRenderPosRef.current = [playerPos.current[0], playerPos.current[1], playerPos.current[2]];
+
+      // Feel + animation from the server's flags (the same broadcast
+      // everyone else renders - one source of truth for the walk cycle,
+      // the jump pose, the sprint FOV, the footsteps).
+      const anim = s.anim;
+      const srvWalking = !!anim?.walking && deathTimer.current <= 0;
+      const srvSprint = !!anim?.sprint;
+      const srvJumping = !!anim?.jumping && deathTimer.current <= 0;
+      // Grounded estimate: the jump latch covers jumps; a free fall shows
+      // up as vertical speed. (Footsteps + head bob gate on this.)
+      isGrounded.current = !srvJumping && Math.abs(playerVelY.current) < 2.5 && deathTimer.current <= 0;
+      isJumping.current = srvJumping;
+      (window as any).__wbCharGrounded = isGrounded.current;
+      if (srvWalking && isGrounded.current) {
+        walkPhase.current += dt * 10 * (srvSprint ? CHAR_SPRINT_MULT : 1);
+      } else {
+        if (Math.abs(walkPhase.current) < 0.05) walkPhase.current = 0;
+        else walkPhase.current *= 0.5;
+      }
+      // The local-body-only flags stay off: nothing local touches or lands.
+      grounded = false;
+      justLanded = false;
+    } else if (body) {
       // 1.0: rotate the hitbox with the character (see syncHitboxYaw).
       // Also exposes the live hitbox/visual yaw for E2E assertions.
       syncHitboxYaw(body, playerRot.current);
@@ -1173,10 +1257,6 @@ function GamePlayerCharacter({
         coyoteTimer.current = 0;
         jumpBufferTimer.current = 0;
         jumpCooldownTimer.current = JUMP_COOLDOWN_SECONDS;
-        // v6.2.4: our jump impulse is instant, the authority's copy is still
-        // in flight (~1-2 snapshots) - relax reconciliation for a moment so
-        // the correction never yanks the jump back down.
-        correctionSuppressUntil.current = performance.now() + PREDICTION_IMPULSE_GRACE * 1000;
         // E2E testability hook (same family as __wbPlayCamera): counts real
         // jumps + stamps when each fired, so the 0.5s cooldown can be
         // asserted by timing presses relative to a REAL jump.
@@ -1259,8 +1339,9 @@ function GamePlayerCharacter({
       wasGroundedRef.current = grounded;
       isGrounded.current = grounded;
       isJumping.current = !grounded && body.velocity.y > 0;
-    } else {
-      // Physics world still loading (big map): stand at spawn, hold state
+    } else if (!authorityLive) {
+      // Physics world still loading (big map): stand at spawn, hold state.
+      // (Never in authority mode - the server already owns the transform.)
       playerPos.current = [...spawnPosition];
       playerVelY.current = 0;
       wasGroundedRef.current = true;
@@ -1268,22 +1349,20 @@ function GamePlayerCharacter({
       isJumping.current = false;
     }
 
-    // ─── v1.1 + v6.2.4: apply the authoritative self state ───
-    // Copies the latest snapshot into selfNetRef (server velocity estimate,
-    // health, death flags) and reconciles the LOCAL prediction body toward
-    // the authority with an ERROR GATE (deadband → nothing; small drift →
-    // gentle nudge; real divergence → snap). The old v6.2.2 25%-per-snapshot
-    // blend against a live local body (constant fighting = the stutter) and
-    // the old v6.2.3 body-removal (zero fighting, but round-trip input lag)
-    // are both gone: in-sync prediction gets ZERO interference.
+    // ─── v1.1 + v6.2.5: apply the authoritative self state ───
+    // Copies the latest snapshot into selfNetRef (velocity estimate, anim
+    // flags, health, death flags) and fires the authority-driven EVENTS
+    // exactly once per change: jump feel, landing feedback, death, respawn.
+    // There is NO reconciliation anymore - no local body exists to correct
+    // while the authority is live (the v6.2.2 blend-fight and the v6.2.4
+    // error-gate are both gone; what you see is purely the interpolated
+    // snapshot stream).
     const selfCorr = getSelfCorrection();
     if (selfCorr && selfCorr.seq > lastSelfSeqRef.current) {
       lastSelfSeqRef.current = selfCorr.seq;
       const s = selfNetRef.current;
-      // Server velocity estimate across snapshots - feeds the dead-reckoned
-      // correction target below (where the authority is HEADING, so a
-      // prediction that is merely ahead by the input latency is not dragged
-      // back toward stale data).
+      // Server velocity estimate across snapshots (fallback when the
+      // authority drops mid-session and the local body resumes from here).
       const prevX = s.has ? s.x : selfCorr.x;
       const prevY = s.has ? s.y : selfCorr.y;
       const prevZ = s.has ? s.z : selfCorr.z;
@@ -1297,6 +1376,7 @@ function GamePlayerCharacter({
       s.z = selfCorr.z;
       s.yaw = selfCorr.yaw;
       s.dying = !!selfCorr.dying;
+      s.anim = selfCorr.anim;
       s.receivedAt = selfCorr.receivedAt;
       // Health is server-owned in multiplayer.
       if (selfCorr.hp !== lastServerHpRef.current) {
@@ -1308,58 +1388,61 @@ function GamePlayerCharacter({
       }
       // The authority healed/respawned mid-death (hp back above 0, dying
       // cleared): cancel the rest of the local death animation. The
-      // authorityLive block's respawn edge snaps the position.
+      // respawn edge below snaps the position.
       if (!selfCorr.dying && selfCorr.hp > 0 && deathTimer.current > 0) {
         deathTimer.current = 0;
         walkPhase.current = 0;
         squashRef.current = 1;
       }
 
-      // ── v6.2.4: THE RECONCILIATION (local prediction vs authority) ──
-      if (authorityLive && body && !s.dying && deathTimer.current <= 0) {
-        // Dead-reckoned target: the snapshot's position pushed forward by
-        // the input latency. Comparing the local body against the RAW
-        // snapshot would call every latency-induced lead "drift".
-        const tx = selfCorr.x + s.vx * PREDICTION_LEAD_SECONDS;
-        const ty = selfCorr.y + s.vy * PREDICTION_LEAD_SECONDS;
-        const tz = selfCorr.z + s.vz * PREDICTION_LEAD_SECONDS;
-        const lx = body.interpolatedPosition.x;
-        const ly = body.interpolatedPosition.y - hitboxHRef.current / 2;
-        const lz = body.interpolatedPosition.z;
-        const dx = tx - lx;
-        const dy = ty - ly;
-        const dz = tz - lz;
-        const err = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (performance.now() < correctionSuppressUntil.current) {
-          // Our jump / hard landing impulse is still in flight - only a
-          // GROSS desync may interrupt it (teleport-class corrections).
-          if (err > 6) {
-            world!.teleportCharacterBody({ x: selfCorr.x, y: selfCorr.y, z: selfCorr.z });
-            playerPos.current = [selfCorr.x, selfCorr.y, selfCorr.z];
-          }
-        } else if (err > 20) {
-          // Teleport / respawn / rule-driven relocation: snap hard.
-          world!.teleportCharacterBody({ x: selfCorr.x, y: selfCorr.y, z: selfCorr.z });
-          playerPos.current = [selfCorr.x, selfCorr.y, selfCorr.z];
-          playerVelY.current = 0;
-        } else if (err > 2) {
-          // Real divergence (blocked by a locally-misplaced part etc.):
-          // snap to the dead-reckoned target, keep simulating from there.
-          world!.teleportCharacterBody({ x: tx, y: ty, z: tz });
-        } else if (err > PREDICTION_DEADBAND) {
-          // Gentle convergence: 45% of the error, velocity PRESERVED (a
-          // position nudge, never a velocity fight - momentum continues).
-          const k = 0.45;
-          const nx = lx + dx * k;
-          const ny = ly + dy * k + hitboxHRef.current / 2;
-          const nz = lz + dz * k;
-          body.position.set(nx, ny, nz);
-          body.previousPosition.copy(body.position);
-          body.interpolatedPosition.copy(body.position);
-          body.wakeUp();
+      // ── v6.2.5: authority-driven EVENTS (fire exactly once per change) ──
+      if (authorityLive) {
+        const nowJumping = !!selfCorr.anim?.jumping && !selfCorr.dying;
+
+        // Jump rising edge - the exact frame the server's impulse lifted
+        // you (the v6.2.4 latch guarantees exactly one rising edge per
+        // hop): the same jump feel the singleplayer path has.
+        if (nowJumping && !prevSelfAnimRef.current.jumping) {
+          squashRef.current = animationsEnabled ? 1.25 : 1; // stretch up
+          playSound('jump', 0.4);
+          (window as any).__wbJumpCount = (((window as any).__wbJumpCount) || 0) + 1;
+          (window as any).__wbJumpAt = performance.now();
         }
-        // else: inside the deadband - the prediction IS the truth. Zero
-        // interference is exactly what makes walking perfectly straight.
+        // Jump falling edge = THE LANDING (the latch clears on the first
+        // grounded tick): squash + shake sized by the fall speed measured
+        // from the interpolated samples.
+        if (!nowJumping && prevSelfAnimRef.current.jumping) {
+          const impact = Math.abs(lastServerVyRef.current);
+          if (animationsEnabled) {
+            squashRef.current = impact > 18 ? 0.72 : impact > 8 ? 0.85 : 0.92;
+            if (impact > 18) shakeAmount.current = Math.min(1, impact * 0.04);
+          }
+        }
+        prevSelfAnimRef.current.jumping = nowJumping;
+
+        // Death straight from the authority's flag - the SAME startDeath()
+        // the singleplayer death uses (debris burst, scream, explosion
+        // sound, camera shake): what YOU see is what everyone sees.
+        if (selfCorr.dying && !prevSelfAnimRef.current.dying) {
+          startDeath();
+          shakeAmount.current = animationsEnabled ? 0.9 : 0;
+        }
+        // Respawn (or an authority heal mid-death): end the local death
+        // state, drop the interpolation history (no glide from the death
+        // spot to the spawn point) and snap to the authoritative position.
+        if (!selfCorr.dying && prevSelfAnimRef.current.dying) {
+          deathTimer.current = 0;
+          walkPhase.current = 0;
+          squashRef.current = 1;
+          clearSelfHistory();
+          playerPos.current = [selfCorr.x, selfCorr.y, selfCorr.z];
+          playerRot.current = selfCorr.yaw;
+          playerVelY.current = 0;
+          lastServerVyRef.current = 0;
+          wasGroundedRef.current = true;
+          prevRenderPosRef.current = null;
+        }
+        prevSelfAnimRef.current.dying = !!selfCorr.dying;
       }
     }
 
@@ -1430,8 +1513,10 @@ function GamePlayerCharacter({
     // like "when the player steps on this block" (placed on world parts)
     // NEVER fired. Now we fire on the WORLD parts the player overlaps, once
     // per contact (enter fires, leave re-arms).
-    // v6.2.4: the grounded flag always comes from the local prediction
-    // body now (singleplayer and multiplayer share the one path).
+    // v6.2.5: while the authority is live, when_touched('player') is the
+    // SERVER's call (its own touch checks fire the rules engine there);
+    // `grounded`/`justLanded` are local-body flags and stay false, so this
+    // whole block naturally only runs in local-prediction modes.
     if (grounded || justLanded) {
       const newlyTouched: string[] = [];
       const stillTouched = new Set<string>();
@@ -1456,13 +1541,13 @@ function GamePlayerCharacter({
     }
 
     // ─── Landing feedback ───
+    // (Local prediction path only - the authority-driven landing squash +
+    // shake fires from the server's jump-latch falling edge in the selfCorr
+    // block above.)
     if (justLanded) {
       if (landedHard) {
         shakeAmount.current = animationsEnabled ? Math.min(1, impactSpeed * 2) : 0;
         squashRef.current = animationsEnabled ? 0.75 : 1; // squash on hard land
-        // v6.2.4: a hard landing is a velocity discontinuity the authority
-        // sees 1-2 snapshots later - relax reconciliation for a moment.
-        correctionSuppressUntil.current = performance.now() + PREDICTION_IMPULSE_GRACE * 1000;
       } else {
         squashRef.current = animationsEnabled ? 0.9 : 1; // gentle squash on soft land
       }
@@ -1492,9 +1577,12 @@ function GamePlayerCharacter({
     // WeildCode rules (teleport_player, teleport_player_to_part) set
     // playState.teleportPosition to request a teleport. We pick it up here,
     // move the character hitbox to the new position, and clear the request.
+    // v6.2.5: while the authority is live the SERVER owns teleports (its
+    // snapshot carries the new position; the interpolation buffer snaps on
+    // it) - the local request is only honored in local-prediction modes.
     {
       const tp = useStudioStore.getState().playState.teleportPosition;
-      if (tp) {
+      if (tp && !authorityLive) {
         if (body) world!.teleportCharacterBody({ x: tp.x, y: tp.y, z: tp.z });
         playerPos.current = [tp.x, tp.y, tp.z];
         playerVelX.current = 0;
@@ -1522,11 +1610,12 @@ function GamePlayerCharacter({
       lastHPRef.current = currentHp;
     }
 
-    // v6.2.4: walking/sprint for feedback systems - always the LOCAL input
-    // (the singleplayer path; the server's anim flags now only describe
-    // OTHER players' characters and never drive our own feel).
-    const effectiveWalking = isWalking;
-    const effectiveSprint = isSprinting;
+    // v6.2.5: walking/sprint for feedback systems. In authority mode the
+    // SERVER's anim flags are the one source of truth (the same broadcast
+    // everyone else renders); in local-prediction modes it is the local
+    // input (the classic singleplayer path).
+    const effectiveWalking = authorityLive ? !!selfNetRef.current.anim?.walking : isWalking;
+    const effectiveSprint = authorityLive ? !!selfNetRef.current.anim?.sprint : isSprinting;
 
     // ─── Footstep sounds ───
     if (isGrounded.current && effectiveWalking && deathTimer.current <= 0) {
@@ -1608,9 +1697,9 @@ function GamePlayerCharacter({
     // ─── v13.6: throttled store sync (~4Hz) ───
     // Keeps playState.characterPosition near-current for the physics sleep
     // range (centered on the player, not the spawn) and WeildCode rules,
-    // without per-frame store writes. v6.2.4: the live local prediction
-    // velocities are always available now (they drive the character in
-    // every mode).
+    // without per-frame store writes. v6.2.5: in authority mode the
+    // velocities are estimates from the interpolated snapshot stream (the
+    // local body does not exist).
     if (now - lastStoreSync.current > 250) {
       lastStoreSync.current = now;
       useStudioStore.getState().setPlayState({
@@ -1866,8 +1955,17 @@ function RemotePlayerCharacter({
   const walkPhaseRef = useRef(0);
   const isJumpingRef = useRef(false);
 
-  // Smooth-interpolation target (positions arrive at ~15Hz; lerping them
-  // each frame turns the old "shot upwards" teleports into smooth arcs).
+  // v6.2.5: TRUE buffered interpolation. Every network push lands in a
+  // timestamped buffer; the frame loop samples it at now -
+  // REMOTE_INTERP_DELAY_MS and linearly interpolates between the two
+  // surrounding samples. The old exponential chase (12/s toward the latest
+  // target) fought the snapshot cadence and produced a subtle speed
+  // sawtooth; sampling a fixed delay behind a 30 Hz stream is smooth by
+  // construction, no matter the arrival jitter.
+  const interpBuf = useRef<Array<{ t: number; x: number; y: number; z: number; yaw: number }>>([]);
+
+  // Smooth-interpolation target (the LATEST push - kept for the death
+  // respawn snap + the legacy anim fallback below).
   const targetPos = useRef(new THREE.Vector3(...player.position));
   const targetRotY = useRef(player.rotation[1] || 0);
 
@@ -1904,6 +2002,29 @@ function RemotePlayerCharacter({
   const applyRemoteUpdate = useCallback((d: {
     position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
   }) => {
+    // v6.2.5: append to the interpolation buffer. A time gap larger than
+    // the cap (the player went idle - delta snapshots skip unchanged
+    // players - or a packet hole) drops the stale samples so the render
+    // picks up the FRESH position instead of creeping between two distant
+    // points; a teleport-class distance clears it to snap immediately.
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = interpBuf.current[interpBuf.current.length - 1];
+    if (prev) {
+      const dxT = d.position[0] - prev.x, dyT = d.position[1] - prev.y, dzT = d.position[2] - prev.z;
+      if (
+        now - prev.t > INTERP_GAP_CAP_MS ||
+        dxT * dxT + dyT * dyT + dzT * dzT > INTERP_TELEPORT_STUDS * INTERP_TELEPORT_STUDS
+      ) {
+        interpBuf.current = [];
+      }
+    }
+    interpBuf.current.push({
+      t: now,
+      x: d.position[0], y: d.position[1], z: d.position[2],
+      yaw: d.rotation?.[1] || 0,
+    });
+    if (interpBuf.current.length > 48) interpBuf.current.splice(0, interpBuf.current.length - 48);
+
     targetPos.current.set(d.position[0], d.position[1], d.position[2]);
     targetRotY.current = d.rotation?.[1] || 0;
     if (d.anim) animRef.current = d.anim;
@@ -2009,19 +2130,34 @@ function RemotePlayerCharacter({
     const g = groupRef.current;
     if (!g) return;
 
-    // ── Position: smooth interpolation toward the latest network target ──
-    // A >20-stud gap means a teleport (respawn / checkpoint / WeildCode
-    // teleport) - snap instead of streaking across the map.
-    if (g.position.distanceTo(targetPos.current) > 20) {
-      g.position.copy(targetPos.current);
+    // ── Position: TRUE interpolation from the timestamped buffer ──
+    // Render at a fixed delay behind arrival; holes and teleports hold
+    // then snap (see sampleInterp). Falls back to the old exponential
+    // chase only if the buffer is somehow empty (first frame).
+    const sample = sampleInterp(
+      interpBuf.current,
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - REMOTE_INTERP_DELAY_MS,
+      INTERP_GAP_CAP_MS,
+      INTERP_TELEPORT_STUDS,
+    );
+    if (sample) {
+      // Never streak across the map (teleport snaps land here as a jump).
+      if (g.position.distanceTo(targetPos.current) > 20) {
+        g.position.copy(targetPos.current);
+      } else {
+        g.position.set(sample.x, sample.y, sample.z);
+      }
+      g.rotation.y = sample.yaw;
     } else {
-      g.position.lerp(targetPos.current, 1 - Math.exp(-12 * delta));
+      if (g.position.distanceTo(targetPos.current) > 20) {
+        g.position.copy(targetPos.current);
+      } else {
+        g.position.lerp(targetPos.current, 1 - Math.exp(-12 * delta));
+      }
+      const diff = targetRotY.current - g.rotation.y;
+      const wrapped = Math.atan2(Math.sin(diff), Math.cos(diff));
+      g.rotation.y += wrapped * Math.min(1, delta * 12);
     }
-
-    // ── Rotation: shortest-arc smoothing ──
-    const diff = targetRotY.current - g.rotation.y;
-    const wrapped = Math.atan2(Math.sin(diff), Math.cos(diff));
-    g.rotation.y += wrapped * Math.min(1, delta * 12);
 
     // ── Walk / jump animation state ──
     // Prefer the broadcast anim state (server v1.4.5+, fed by the live
