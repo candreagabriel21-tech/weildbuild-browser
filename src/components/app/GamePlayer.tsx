@@ -890,26 +890,45 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         : undefined;
       // Remote players: everyone except me, fed into the same rendering
       // path game:playerMoved used (position/rotation/anim per socket id).
+      // v6.2.1 LAG FIX: this used to call setRemotePlayers on EVERY
+      // snapshot (~15 Hz), re-rendering the ENTIRE GamePlayer tree
+      // (viewport + HUD + chat + every part) 15x/second - the exact
+      // anti-pattern the 1.0.1 multiplayer lag fix removed from
+      // game:playerMoved. Now the positions flow through the subscriber
+      // registry (ZERO re-renders) and setRemotePlayers fires ONLY when
+      // the roster itself changes (a player joined/left).
       if (Array.isArray(snap.players)) {
-        const map = new Map(remotePlayersRef.current);
+        const map = remotePlayersRef.current;
+        let rosterChanged = false;
+        const seen = new Set<string>();
         for (const p of snap.players) {
-          if (p.socketId === mySocketId) continue;
+          if (!p || typeof p.socketId !== 'string' || p.socketId === mySocketId) continue;
+          seen.add(p.socketId);
           const existing = map.get(p.socketId);
           map.set(p.socketId, {
             socketId: p.socketId,
             username: p.username ?? existing?.username ?? 'Player',
-            avatar: existing?.avatar ?? ({} as any),
+            avatar: existing?.avatar ?? DEFAULT_AVATAR,
             position: p.position ?? existing?.position ?? [0, 0, 0],
             rotation: p.rotation ?? existing?.rotation ?? [0, 0, 0],
             anim: p.anim ?? existing?.anim,
           });
+          if (!existing) rosterChanged = true; // first time we see this player
           remoteUpdateSubsRef.current.get(p.socketId)?.({
             position: p.position ?? existing?.position,
             rotation: p.rotation ?? existing?.rotation,
             anim: p.anim ?? existing?.anim,
           });
         }
-        setRemotePlayers(Array.from(map.values()));
+        // Drop players the snapshot no longer lists (left during a
+        // reconnect window / missed game:playerLeft).
+        for (const id of Array.from(map.keys())) {
+          if (!seen.has(id)) {
+            map.delete(id);
+            rosterChanged = true;
+          }
+        }
+        if (rosterChanged) setRemotePlayers(Array.from(map.values()));
       }
       // Self + parts + fx go to the prediction/reconciliation bridge.
       pushSnapshot({

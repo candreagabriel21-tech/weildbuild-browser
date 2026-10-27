@@ -1177,6 +1177,15 @@ function GamePlayerCharacter({
           playerVelX.current = 0;
           playerVelZ.current = 0;
           playerVelY.current = 0;
+          // v6.2.1: a snap while the death animation plays IS the server
+          // respawn (the spawn point is always >2 studs from the death
+          // spot) - end the local death animation so the body reappears
+          // instantly at the spawn point instead of staying invisible.
+          if (deathTimer.current > 0) {
+            deathTimer.current = 0;
+            walkPhase.current = 0;
+            squashRef.current = 1;
+          }
         } else if (distSq > 0.0004) {
           // Soft correction: blend 25% toward the authority per frame.
           const bx = body.position.x + (selfCorr.x - body.position.x) * 0.25;
@@ -1196,7 +1205,19 @@ function GamePlayerCharacter({
         });
       }
       if (selfCorr.dying && deathTimer.current <= 0) {
-        deathTimer.current = 0.9; // local death ANIMATION only; server respawns
+        // v6.2.1: DEATH_DURATION (1.35s) now matches the server's
+        // DEATH_ANIMATION_SECONDS - the local explosion ends exactly when
+        // the authority respawns the hitbox (was 0.9 vs 1.35: 0.45s of
+        // dead air where the body was gone but not yet respawned).
+        deathTimer.current = DEATH_DURATION; // local death ANIMATION only; server respawns
+      }
+      // v6.2.1: the authority healed/respawned us mid-death (hp back
+      // above 0, dying cleared) - cancel the rest of the local death
+      // animation instead of staying exploded.
+      if (!selfCorr.dying && selfCorr.hp > 0 && deathTimer.current > 0) {
+        deathTimer.current = 0;
+        walkPhase.current = 0;
+        squashRef.current = 1;
       }
     }
 
