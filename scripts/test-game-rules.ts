@@ -207,6 +207,127 @@ async function main() {
   console.log('✓ change_variable resolves variable names in expressions');
 
   weildCodeEngine.stop();
+
+  // ── 10. v1.7 value-block params on ANY action (tagged objects) ──
+  // Compiled block values: {__wb_var} references, {__wb_expr} expressions.
+  // Object variables on the acting part win over globals of the same name.
+  useStudioStore.setState({ globalVariables: { score: 10, speed: 3 } as any });
+  useStudioStore.getState().updateObject('brick', {
+    objectVariables: { speed: 5 },
+    rules: [ruleWith({ type: 'when_clicked', params: {} }, [
+      // move by x = {__wb_var: speed} (object var 5 wins over global 3)
+      blankAction('move', { mode: 'offset', position: { x: { __wb_var: 'speed' }, y: 0, z: 0 } }),
+      // message = {__wb_var: score} + duration = {__wb_expr: "1 + 2"}
+      blankAction('print_message', { message: { __wb_var: 'score' }, position: 'bottom', textColor: '#ffffff', fontStyle: 'normal', fontSize: 24, backgroundColor: '#000000', duration: { __wb_expr: '1 + 2' } }),
+      // unknown variable reads as 0 (never throws)
+      blankAction('change_transparency', { transparency: { __wb_var: 'missing' } }),
+    ])] } as any);
+  const before = { ...((useStudioStore.getState().objects.get('brick') as any).position) };
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.start();
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.handleClick('brick');
+  const after = { ...((useStudioStore.getState().objects.get('brick') as any).position) };
+  assert.ok(after.x - before.x === 5, `vector axis resolves the OBJECT variable first (got ${after.x - before.x})`);
+  msgs = useStudioStore.getState().screenMessages.map((m: any) => m.message);
+  assert.ok(msgs.includes('10'), `text param resolves a variable reference (got ${msgs})`);
+  const printed = useStudioStore.getState().screenMessages[0];
+  assert.ok(printed && printed.duration === 3, `number param evaluates an expression (got ${printed && printed.duration})`);
+  assert.equal((useStudioStore.getState().objects.get('brick') as any).transparency, 0, 'unknown variable degrades to 0, clamped');
+  console.log('✓ value-block params: variable refs + expressions on any action');
+
+  // set_variable with a TAGGED value (compiled from blocks)
+  useStudioStore.setState({ gameRules: [ruleWith({ type: 'on_player_join', params: {} }, [
+    blankAction('set_variable', { variableName: 'sum', value: { __wb_expr: 'score + 2' }, scope: 'global' }),
+    blankAction('set_variable', { variableName: 'mirror', value: { __wb_var: 'score' }, scope: 'global' }),
+  ])] });
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.handlePlayerJoined('Bob');
+  g = { ...useStudioStore.getState().globalVariables };
+  assert.ok(g.sum === 12 && g.mirror === 10, `tagged set_variable values (got ${JSON.stringify(g)})`);
+  console.log('✓ set_variable: tagged {__wb_expr} + {__wb_var} values');
+
+  // ── 11. v1.7 performance guards ──
+  // a) repeat is capped (1..1000): a 1e9 count completes instantly.
+  useStudioStore.setState({ gameRules: [] });
+  useStudioStore.getState().updateObject('brick', {
+    rules: [ruleWith({ type: 'when_clicked', params: {} }, [
+      blankAction('repeat', { count: 1e9, children: [] }),
+      blankAction('print_message', { message: 'DONE', position: 'bottom', textColor: '#ffffff', fontStyle: 'normal', fontSize: 24, backgroundColor: '#000000', duration: 1 }),
+    ])] } as any);
+  const t0 = Date.now();
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.handleClick('brick');
+  const elapsed = Date.now() - t0;
+  msgs = useStudioStore.getState().screenMessages.map((m: any) => m.message);
+  assert.ok(msgs.includes('DONE'), `capped repeat still completes the stack (got ${msgs})`);
+  assert.ok(elapsed < 500, `repeat 1e9 capped: finished in ${elapsed}ms`);
+  console.log('✓ perf: repeat count is capped');
+
+  // b) when_touched debounce: 100 rapid touches fire the rule ~once.
+  let touchCount = 0;
+  useStudioStore.getState().updateObject('brick', {
+    rules: [ruleWith({ type: 'when_touched', params: { filter: 'any' } }, [
+      blankAction('change_variable', { variableName: 'touchCount', expression: 'variable + 1', mode: 'add', scope: 'global' }),
+    ])] } as any);
+  useStudioStore.setState({ globalVariables: { touchCount: 0 } as any });
+  useStudioStore.getState().clearScreenMessages();
+  for (let i = 0; i < 100; i++) weildCodeEngine.handleTouch('brick', 'player');
+  touchCount = useStudioStore.getState().globalVariables.touchCount as number;
+  assert.ok(touchCount >= 1 && touchCount <= 5, `100 same-moment touches fired ${touchCount} time(s), not 100`);
+  console.log('✓ perf: when_touched debounced');
+
+  // c) repeat_every does not re-fire children when already running.
+  useStudioStore.setState({ globalVariables: { boots: 0 } as any });
+  const repEvery = blankAction('repeat_every', { intervalSeconds: 5, maxRepeats: 0 });
+  repEvery.children = [
+    blankAction('change_variable', { variableName: 'boots', expression: 'variable + 1', mode: 'add', scope: 'global' }),
+  ];
+  useStudioStore.getState().updateObject('brick', {
+    rules: [ruleWith({ type: 'when_clicked', params: {} }, [repEvery])] } as any);
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.handleClick('brick'); // first fire: children run once
+  weildCodeEngine.handleClick('brick'); // re-trigger while running: NO re-fire
+  weildCodeEngine.handleClick('brick');
+  const boots = useStudioStore.getState().globalVariables.boots as number;
+  assert.equal(boots, 1, `running repeat_every is refreshed, not re-fired (got ${boots})`);
+  console.log('✓ perf: repeat_every re-trigger refreshes the timer only');
+
+  // d) tiny timer intervals are clamped to 0.1s (the value is stored >= 0.1).
+  const timerRule = ruleWith({ type: 'on_timer', params: { intervalSeconds: 0.001, repeat: 'every' } }, [
+    blankAction('change_variable', { variableName: 'ticks', expression: 'variable + 1', mode: 'add', scope: 'global' }),
+  ]);
+  useStudioStore.setState({ globalVariables: { ticks: 0 } as any });
+  useStudioStore.getState().updateObject('brick', { rules: [timerRule] } as any);
+  useStudioStore.getState().clearScreenMessages();
+  weildCodeEngine.fireTrigger('brick', 'on_timer'); // boots the timer via setupTimer
+  await new Promise((r) => setTimeout(r, 300));
+  const ticks = useStudioStore.getState().globalVariables.ticks as number;
+  assert.ok(ticks <= 6, `0.001s timer clamped to ~0.1s (${ticks} fires in 300ms)`);
+  console.log('✓ perf: on_timer interval clamped');
+
+  // e) body movers are capped per part (16).
+  useStudioStore.getState().updateObject('brick', {
+    rules: [ruleWith({ type: 'when_clicked', params: {} }, [
+      blankAction('add_body_mover', { moverType: 'BodyForce', x: 1, y: 1, z: 1, enabled: true }),
+    ])] } as any);
+  for (let i = 0; i < 30; i++) weildCodeEngine.handleClick('brick');
+  const moverCount = ((useStudioStore.getState().objects.get('brick') as any).bodyMovers || []).length;
+  assert.equal(moverCount, 16, `body movers capped at 16 (got ${moverCount})`);
+  console.log('✓ perf: body movers capped per part');
+
+  // f) screen messages are capped (8 concurrent).
+  useStudioStore.getState().updateObject('brick', {
+    rules: [ruleWith({ type: 'when_clicked', params: {} }, [
+      blankAction('print_message', { message: 'SPAM', position: 'bottom', textColor: '#ffffff', fontStyle: 'normal', fontSize: 24, backgroundColor: '#000000', duration: 10 }),
+    ])] } as any);
+  useStudioStore.getState().clearScreenMessages();
+  for (let i = 0; i < 25; i++) weildCodeEngine.handleClick('brick');
+  const onScreen = useStudioStore.getState().screenMessages.length;
+  assert.equal(onScreen, 8, `screen messages capped at 8 (got ${onScreen})`);
+  console.log('✓ perf: screen messages capped');
+
+  weildCodeEngine.stop();
   console.log('\n✓ game rules + new part actions: ALL PASS');
 }
 

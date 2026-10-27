@@ -1828,8 +1828,8 @@ function NewUniverseDialog({ onClose }: { onClose: () => void }) {
 
 // ─── v1.4: Local Drafts Dialog (on-device private games) ───
 // Lists every draft saved on THIS device (IndexedDB). Drafts are private
-// by design: encrypted .wbworld blobs that never touch a WeildBuild
-// server. Load restores the world 1:1 into the editor.
+// by design: plain local data that never touches a WeildBuild server.
+// Load restores the world 1:1 into the editor.
 function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSaveDraft: () => void }) {
   const { addConsoleMessage } = useStudioStore();
   const [drafts, setDrafts] = useState<DraftMeta[]>([]);
@@ -1910,7 +1910,7 @@ function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSa
           <button onClick={onClose} className="text-white/40 hover:text-white"><X className="w-4 h-4" /></button>
         </div>
         <p className="text-[9px] text-white/35 leading-relaxed">
-          Drafts live in this browser only (encrypted, on this device). Publish from the File tab to share a game with everyone.
+          Drafts live in this browser only (saved on this device, never uploaded). Publish from the File tab to share a game with everyone.
         </p>
         {/* v1.6: Save Draft lives INSIDE this dialog now (user request) */}
         <button
@@ -2018,13 +2018,13 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
       const game = await apiFetch(`/games?id=${gameId}`);
 
       // ─── PRIMARY PATH: full studio state (1:1 restore) ───
-      // v1.1: games ship their world as an encrypted .wbworld blob
-      // (world_b64) - decodeGameWorld decrypts it (and still covers legacy
-      // plain-JSON rows). The studioState snapshot is the SINGLE source of
-      // truth - it captures every object (including character parts +
-      // baseplate), all joints, world settings, terrain, WeildCode rules,
-      // etc. Using restoreStudioState here means the editor reloads EXACTLY
-      // what was saved when the game was published.
+      // v2.0: games ship their world as PLAIN studioState JSON; older
+      // v1.x rows (encrypted world_b64 blobs) are decrypted by the
+      // decodeGameWorld fallback. The studioState snapshot is the SINGLE
+      // source of truth - it captures every object (including character
+      // parts + baseplate), all joints, world settings, terrain,
+      // WeildCode rules, etc. Using restoreStudioState here means the
+      // editor reloads EXACTLY what was saved when the game was published.
       const studioState = await decodeGameWorld(game);
       if (studioState) {
         restoreStudioState(studioState);
@@ -2458,8 +2458,8 @@ export function RibbonToolbar() {
   };
 
   // ─── v1.4: on-device private drafts (IndexedDB) ───
-  // Saves the current world privately on THIS device as an encrypted
-  // .wbworld blob. Nothing is uploaded - the server never sees it.
+  // Saves the current world privately on THIS device as plain local
+  // data. Nothing is uploaded - the server never sees it.
   const handleSaveDraft = async () => {
     try {
       const s = useStudioStore.getState();
@@ -2474,7 +2474,7 @@ export function RibbonToolbar() {
       });
       addConsoleMessage(
         "success",
-        `Draft "${meta.name}" saved on this device (${meta.objectCount} objects, ${(meta.bytesLen / 1024).toFixed(1)} KB, encrypted). Private drafts never leave your device.`,
+        `Draft "${meta.name}" saved on this device (${meta.objectCount} objects, ${(meta.bytesLen / 1024).toFixed(1)} KB). Private drafts never leave your device.`,
       );
     } catch (err: any) {
       addConsoleMessage("error", `Draft save failed: ${err?.message || err}`);

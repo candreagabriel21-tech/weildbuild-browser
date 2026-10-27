@@ -14,9 +14,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { Box, Circle, Triangle, Cylinder, MapPin, Plus, Trash2, Zap, Link, ChevronDown, ChevronRight, Flame, Cloud, Lightbulb, Globe, Sun, Moon, CloudRain, CloudSnow, Eye, EyeOff, Clock, Star, Wind, FolderTree, Ungroup, Palette } from 'lucide-react';
+import { Box, Circle, Triangle, Cylinder, MapPin, Plus, Trash2, Zap, Link, ChevronDown, ChevronRight, Flame, Cloud, Lightbulb, Globe, Sun, Moon, CloudRain, CloudSnow, Eye, EyeOff, Clock, Star, Wind, FolderTree, Ungroup, Palette, Code } from 'lucide-react';
 import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
-import { LogicPanel } from './LogicPanel';
+import { createPortal } from 'react-dom';
+import { CodeEditorDialog } from './CodeEditor';
 
 // ─── Deferred Color Picker ───
 // Stores pending color in local state while the user drags the picker.
@@ -889,6 +890,10 @@ function WorldSettingsPanel() {
 export function PropertiesPanel() {
   const { selectedIds, objects, updateObject, addBodyMover, addConsoleMessage, ungroupSelected, deleteSelected } = useStudioStore();
 
+  // v1.7: the Logic panel is retired. The Code editor (blocks) is the only
+  // way to build rules now, opened from THIS header next to Properties.
+  const [showCodeEditor, setShowCodeEditor] = useState(false);
+
   const selectedPart = useMemo(() => {
     if (selectedIds.length !== 1) return null;
     const obj = objects.get(selectedIds[0]);
@@ -1089,8 +1094,22 @@ export function PropertiesPanel() {
 
   return (
     <div className="h-full flex flex-col border-l" style={{ background: 'var(--wb-bg-card-solid)', borderColor: 'var(--wb-border-subtle)' }}>
-      <div className="flex items-center px-3 py-2 border-b border-white/5">
+      {/* v1.7: Code button lives right next to the Properties title now
+          (it used to sit at the bottom of the retired Logic panel). */}
+      {showCodeEditor && createPortal(
+        <CodeEditorDialog onClose={() => setShowCodeEditor(false)} />,
+        document.body,
+      )}
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-white/5">
         <h3 className="text-xs font-semibold text-white/60 uppercase tracking-wider">Properties</h3>
+        <div className="flex-1" />
+        <button
+          onClick={() => setShowCodeEditor(true)}
+          className="flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/20 transition-colors"
+          title={`Code rules on "${selectedPart.name}". Build them by dragging blocks`}
+        >
+          <Code className="w-3 h-3" /> Code
+        </button>
       </div>
       <div className="flex-1 overflow-y-auto studio-panel p-3 space-y-3">
         {/* Name & Type */}
@@ -1428,12 +1447,6 @@ export function PropertiesPanel() {
             Break Joints
           </button>
         </div>
-
-        {/* ─── WeildCode Logic ─── */}
-
-        <Separator className="bg-white/5" />
-
-        <LogicPanel partId={selectedPart.id} />
       </div>
     </div>
   );

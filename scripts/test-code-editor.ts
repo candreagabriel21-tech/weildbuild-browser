@@ -75,6 +75,8 @@ function parseXml(src: string): XmlNode {
 class MockBlock {
   type: string;
   fields = new Map<string, string>();
+  /** Simulated real-Blockly field objects (variable models). */
+  fieldObjects = new Map<string, any>();
   next: MockBlock | null = null;
   values = new Map<string, MockBlock | null>();
   statements = new Map<string, MockBlock | null>();
@@ -86,6 +88,8 @@ class MockBlock {
   constructor(type: string) { this.type = type; }
 
   getFieldValue(name: string): string { return this.fields.get(name) ?? ''; }
+  /** Real Blockly 13: getField returns the field object (with .variable). */
+  getField(name: string): any { return this.fieldObjects.get(name) ?? null; }
   getNextBlock(): MockBlock | null { return this.next; }
   getInputTargetBlock(name: string): MockBlock | null { return this.values.get(name) ?? this.statements.get(name) ?? null; }
 }
@@ -310,7 +314,8 @@ console.log('3) Round trip of variable rules (set/change through blocks)');
 
 console.log('4) Special cases');
 {
-  // vector3 + boolean + select params
+  // vector3 + boolean + select params (v1.7: number/text sockets are
+  // VALUE INPUTS; the mock feeds them literal blocks like Blockly does)
   const ws = new MockWorkspace();
   const trig = new MockBlock('wb_trigger_when_touched');
   trig.fields.set('p___enabled', 'TRUE');
@@ -318,12 +323,17 @@ console.log('4) Special cases');
   trig.y = 0;
   const mover = new MockBlock('wb_action_add_body_mover');
   mover.fields.set('p_moverType', 'BodyForce');
-  mover.fields.set('p_x', '0');
-  mover.fields.set('p_y', '10');
-  mover.fields.set('p_z', '0');
   mover.fields.set('p_enabled', 'TRUE');
+  const num = (v: string) => {
+    const b = new MockBlock('wb_math_number');
+    b.fields.set('NUM', v);
+    return b;
+  };
+  mover.values.set('p_x', num('0'));
+  mover.values.set('p_y', num('10'));
+  mover.values.set('p_z', num('0'));
   const rel = new MockBlock('wb_action_modify_player_health');
-  rel.fields.set('p_health', '-10');
+  rel.values.set('p_health', num('-10'));
   rel.fields.set('p_relative', 'TRUE');
   trig.next = mover;
   mover.next = rel;
@@ -337,9 +347,9 @@ console.log('4) Special cases');
 
   // teleport_player vector3_relative keeps its relative flags from defaults
   const tp = new MockBlock('wb_action_teleport_player');
-  tp.fields.set('p_position_x', '5');
-  tp.fields.set('p_position_y', '0');
-  tp.fields.set('p_position_z', '-2');
+  tp.values.set('p_position_x', num('5'));
+  tp.values.set('p_position_y', num('0'));
+  tp.values.set('p_position_z', num('-2'));
   rel.next = tp;
   const { rules: c2 } = compileWorkspace(ws);
   const tpParams = c2[0].actions[2].params;
@@ -372,6 +382,156 @@ console.log('4) Special cases');
   const ws2 = workspaceFromRules(weird);
   const { rules: c4 } = compileWorkspace(ws2);
   check('XML-escaped params round trip', jsonCmp(c4, weird), JSON.stringify(c4));
+}
+
+console.log('5) v1.7 value blocks in rule params (number + text sockets)');
+{
+  const ws = new MockWorkspace();
+  const trig = new MockBlock('wb_trigger_when_clicked');
+  trig.fields.set('p___enabled', 'TRUE');
+
+  // wait seconds = arithmetic(2 + 3)          -> { __wb_expr: "2 + 3" }
+  const waitB = new MockBlock('wb_action_wait');
+  const arith = new MockBlock('wb_math_arithmetic');
+  arith.fields.set('OP', '+');
+  const two = new MockBlock('wb_math_number'); two.fields.set('NUM', '2');
+  const three = new MockBlock('wb_math_number'); three.fields.set('NUM', '3');
+  arith.values.set('A', two);
+  arith.values.set('B', three);
+  waitB.values.set('p_seconds', arith);
+
+  // print message = get variable "score"      -> { __wb_var: "score" }
+  const printB = new MockBlock('wb_action_print_message');
+  printB.fields.set('p_position', 'bottom');
+  printB.fields.set('p_textColor', '#ffffff');
+  printB.fields.set('p_fontStyle', 'normal');
+  printB.fields.set('p_backgroundColor', '#000000');
+  const getScore = new MockBlock('wb_var_get');
+  getScore.fields.set('VAR', 'score');
+  printB.values.set('p_message', getScore);
+  const fsNum = new MockBlock('wb_math_number'); fsNum.fields.set('NUM', '32');
+  printB.values.set('p_fontSize', fsNum);
+
+  // explode radius = plain number block        -> 12 (literal)
+  const boom = new MockBlock('wb_action_explode');
+  const rNum = new MockBlock('wb_math_number'); rNum.fields.set('NUM', '12');
+  boom.values.set('p_radius', rNum);
+  const pNum = new MockBlock('wb_math_number'); pNum.fields.set('NUM', '500000');
+  boom.values.set('p_pressure', pNum);
+
+  // text block plugged into a text socket      -> plain literal string
+  const nameB = new MockBlock('wb_action_show_name');
+  nameB.fields.set('p_color', '#ffff00');
+  const txt = new MockBlock('wb_text'); txt.fields.set('TEXT', 'Goodbye');
+  nameB.values.set('p_text', txt);
+  const durNum = new MockBlock('wb_math_number'); durNum.fields.set('NUM', '4');
+  nameB.values.set('p_duration', durNum);
+
+  trig.next = waitB; waitB.next = printB; printB.next = boom; boom.next = nameB;
+  ws.blocks.push(trig);
+  const { rules: compiled, warnings } = compileWorkspace(ws);
+  check('no warnings', warnings.length === 0, warnings.join(' | '));
+  const a = compiled[0].actions;
+  check('math expression param', jsonCmp(a[0].params.seconds, { __wb_expr: '2 + 3' }), JSON.stringify(a[0].params));
+  check('variable reference param', jsonCmp(a[1].params.message, { __wb_var: 'score' }), JSON.stringify(a[1].params));
+  check('plain number stays literal', a[1].params.fontSize === 32);
+  check('literal radius + pressure', a[2].params.radius === 12 && a[2].params.pressure === 500000);
+  check('text block -> literal string', a[3].params.text === 'Goodbye');
+
+  // ── Round trip: tagged values decompile to blocks and back EXACTLY ──
+  const ws2 = workspaceFromRules(compiled);
+  const { rules: again } = compileWorkspace(ws2);
+  check('value-block params round trip 1:1', jsonCmp(again, compiled), JSON.stringify(again, null, 1));
+
+  // variableName params are variable dropdown FIELDS (plain strings)
+  const trig2 = new MockBlock('wb_trigger_when_variable_equals');
+  trig2.fields.set('p___enabled', 'TRUE');
+  trig2.fields.set('p_variableName', 'lives');
+  trig2.fields.set('p_scope', 'global');
+  const valTxt = new MockBlock('wb_text'); valTxt.fields.set('TEXT', '3');
+  trig2.values.set('p_value', valTxt);
+  const ciNum = new MockBlock('wb_math_number'); ciNum.fields.set('NUM', '0.5');
+  trig2.values.set('p_checkInterval', ciNum);
+  ws.blocks = [trig2];
+  const { rules: c2 } = compileWorkspace(ws);
+  check('variableName stays a field', c2[0].trigger.params.variableName === 'lives');
+  check('trigger text + number sockets', c2[0].trigger.params.value === '3' && c2[0].trigger.params.checkInterval === 0.5);
+
+  // vector3 axis with a variable reference
+  const mv = new MockBlock('wb_action_move');
+  mv.fields.set('p_mode', 'offset');
+  const getSpeed = new MockBlock('wb_var_get'); getSpeed.fields.set('VAR', 'step');
+  const zero1 = new MockBlock('wb_math_number'); zero1.fields.set('NUM', '0');
+  mv.values.set('p_position_x', getSpeed);
+  mv.values.set('p_position_y', zero1);
+  const one1 = new MockBlock('wb_math_number'); one1.fields.set('NUM', '0');
+  mv.values.set('p_position_z', one1);
+  trig2.next = mv;
+  const { rules: c3 } = compileWorkspace(ws);
+  const mvPos = c3[0].actions[0].params.position;
+  check('vector3 axis accepts a variable ref', jsonCmp(mvPos.x, { __wb_var: 'step' }) && mvPos.y === 0 && mvPos.z === 0, JSON.stringify(mvPos));
+}
+
+console.log('6) v1.7.1 Blockly 13 semantics: variable fields carry IDs, names live on the model');
+{
+  const ws = new MockWorkspace();
+  const trig = new MockBlock('wb_trigger_when_clicked');
+  trig.fields.set('p___enabled', 'TRUE');
+
+  // Real Blockly 13: getFieldValue('VAR') returns the variable ID; the
+  // field object's .variable.name holds the NAME the user sees.
+  const fakeId = 'A+S~`]@?fZ.z]SZ{16$1';
+  const mkVarField = (name: string, id: string) => ({ variable: { name, getId: () => id }, getText: () => name });
+
+  const set = new MockBlock('wb_var_set');
+  set.fields.set('SCOPE', 'global');
+  set.fields.set('VAR', fakeId); // what getFieldValue returns
+  set.fieldObjects.set('VAR', mkVarField('lives', fakeId));
+  const two = new MockBlock('wb_math_number'); two.fields.set('NUM', '3');
+  set.values.set('TO', two);
+  trig.next = set;
+
+  const getScore = new MockBlock('wb_var_get');
+  getScore.fields.set('VAR', 'id-xyz');
+  getScore.fieldObjects.set('VAR', mkVarField('score', 'id-xyz'));
+
+  const printB = new MockBlock('wb_action_print_message');
+  printB.fields.set('p_position', 'bottom');
+  printB.fields.set('p_textColor', '#ffffff');
+  printB.fields.set('p_fontStyle', 'normal');
+  printB.fields.set('p_backgroundColor', '#000000');
+  printB.values.set('p_message', getScore);
+  const fsNum = new MockBlock('wb_math_number'); fsNum.fields.set('NUM', '20');
+  printB.values.set('p_fontSize', fsNum);
+  const durNum = new MockBlock('wb_math_number'); durNum.fields.set('NUM', '2');
+  printB.values.set('p_duration', durNum);
+  set.next = printB;
+
+  // variableName trigger param with the same semantics
+  const trigVar = new MockBlock('wb_trigger_when_variable_equals');
+  trigVar.fields.set('p___enabled', 'TRUE');
+  trigVar.fields.set('p_variableName', 'id-abc');
+  trigVar.fieldObjects.set('p_variableName', mkVarField('score', 'id-abc'));
+  trigVar.fields.set('p_scope', 'global');
+  const valTxt = new MockBlock('wb_text'); valTxt.fields.set('TEXT', '10');
+  trigVar.values.set('p_value', valTxt);
+  const ciNum = new MockBlock('wb_math_number'); ciNum.fields.set('NUM', '0.5');
+  trigVar.values.set('p_checkInterval', ciNum);
+
+  ws.blocks.push(trigVar);
+  ws.blocks.push(trig);
+  const { rules: compiled } = compileWorkspace(ws);
+  const ruleVar = compiled.find((r) => r.trigger.type === 'when_variable_equals')!;
+  check('trigger variableName reads the NAME', ruleVar.trigger.params.variableName === 'score', JSON.stringify(ruleVar.trigger.params));
+  const ruleAct = compiled.find((r) => r.trigger.type === 'when_clicked')!;
+  check('wb_var_set reads the NAME', ruleAct.actions[0].params.variableName === 'lives');
+  check('value-block var ref reads the NAME', jsonCmp(ruleAct.actions[1].params.message, { __wb_var: 'score' }), JSON.stringify(ruleAct.actions[1].params));
+  check('select params still work (position)', ruleAct.actions[1].params.position === 'bottom');
+
+  // Decompile emits the NAME, and the mock (name-based) round trips it.
+  const ws2 = workspaceFromRules(compiled);
+  const { rules: again } = compileWorkspace(ws2);
+  check('variable names survive the round trip', jsonCmp(again, compiled), JSON.stringify(again, null, 1));
 }
 
 // ─── Result ───

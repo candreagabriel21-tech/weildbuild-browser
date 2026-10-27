@@ -52,6 +52,9 @@ import { buildToolboxXml, CustomTemplate } from '@/lib/blockly/wb-toolbox';
 
 const CUSTOM_KEY = 'wb-block-templates';
 
+/** Module-level guard: the colour field registers once per page load. */
+let colourFieldRegistered = false;
+
 function loadTemplates(): CustomTemplate[] {
   try {
     const raw = localStorage.getItem(CUSTOM_KEY);
@@ -174,6 +177,47 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
       } catch {
         if (!disposed) setFailed(true);
         return;
+      }
+      // v1.7 FIX: Blockly 13 dropped FieldColour from the main bundle, and
+      // the @blockly/field-colour plugin registers into a DIFFERENT
+      // module instance ("blockly/core" vs "blockly"). Register a compact
+      // dropdown-based colour picker HERE, on the same Blockly instance
+      // the editor uses, so every colour parameter works again.
+      try {
+        if (Blockly.fieldRegistry && !colourFieldRegistered) {
+          const COLOURS: [string, string][] = [
+            ['#ffffff', 'White'], ['#000000', 'Black'], ['#999999', 'Grey'],
+            ['#ff0000', 'Red'], ['#ff6600', 'Orange'], ['#ffcc00', 'Amber'],
+            ['#ffff00', 'Yellow'], ['#37e62e', 'Green'], ['#00cccc', 'Turquoise'],
+            ['#4a90d9', 'Blue'], ['#3333ff', 'Bright Blue'], ['#6633ff', 'Violet'],
+            ['#ff99ff', 'Pink'], ['#663333', 'Brown'], ['#4ff7f5', 'Aqua'],
+            ['#ffeb3b', 'Light Yellow'], ['#ff6666', 'Light Red'], ['#666666', 'Dark Grey'],
+          ];
+          class WbFieldColour extends Blockly.FieldDropdown {
+            constructor(value?: string) {
+              // FieldDropdown's 2nd ctor arg is a VALIDATOR, so the value
+              // is applied after construction.
+              super(COLOURS as any);
+              if (typeof value === 'string' && value !== '') {
+                try { this.setValue(value); } catch { /* keep default */ }
+              }
+            }
+            static fromJson(opts: { colour?: string }) {
+              return new WbFieldColour(opts.colour);
+            }
+            // Accept ANY colour string: custom colours from older rules
+            // keep working even when they are not in the quick-pick list.
+            doClassValidation_(v: unknown): string | null {
+              return typeof v === 'string' && v !== '' ? v : null;
+            }
+          }
+          Blockly.fieldRegistry.register('field_colour', WbFieldColour);
+          colourFieldRegistered = true;
+        }
+      } catch (e) {
+        // TEMP DEBUG (remove before shipping)
+        console.error('[wb-colour-field] registration failed:', e);
+        /* colour params degrade to skipped fields */
       }
       if (disposed || !divRef.current) return;
 

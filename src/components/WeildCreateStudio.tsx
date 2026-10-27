@@ -7,7 +7,7 @@ import type { UserData, GameData, PrimitiveData } from '@/lib/store';
 import { apiFetch } from '@/lib/store';
 import { snapshotStudioState, restoreStudioState, isValidStudioState, findStudioSpawn, type StudioProjectState } from '@/lib/studio-project';
 import { captureStudioThumbnail } from '@/components/studio/Viewport3D';
-import { buildWorldB64, decodeGameWorld } from '@/lib/wbworld';
+import { buildPublishStudioState, decodeGameWorld } from '@/lib/wbworld';
 import {
   saveLocalDraft, loadLocalDraft, getCurrentDraftId, setCurrentDraftId,
 } from '@/lib/local-drafts';
@@ -177,13 +177,11 @@ export function primitiveToStudioPart(prim: PrimitiveData): StudioPart {
 /**
  * Serialize the studio state to a saveable Partial<GameData>.
  *
- * v1.1: this now builds LIGHT METADATA ONLY (name, spawn point, world
- * settings, multiplayer flags). The world itself travels as an
- * encrypted .wbworld blob - see buildPublishGameData() - the exact
- * bytes File > Export writes. The legacy `primitives` array and the
- * plain `studioState` JSON are no longer uploaded; the server stores
- * them only on legacy rows (pre-migration) and still serves them to
- * old readers.
+ * v2.0: this now builds LIGHT METADATA ONLY (name, spawn point, world
+ * settings, multiplayer flags). The world itself travels as PLAIN
+ * studioState JSON - see buildPublishGameData() - and the server stores
+ * it that way (encryption only happens on File > Export, per the
+ * user's decision).
  */
 export function studioStateToGameData(
   objects: Map<string, StudioObject>,
@@ -239,10 +237,9 @@ export function studioStateToGameData(
 }
 
 /**
- * v1.1: the full publish payload - light metadata + the world as an
- * encrypted .wbworld blob (base64). Same bytes File > Export writes;
- * the server stores the blob verbatim in game_worlds and never sees
- * plain JSON. Smaller uploads, smaller rows, more games per database.
+ * v2.0: the full publish payload - light metadata + the world as PLAIN
+ * studioState JSON. The server stores exactly this (no encryption on
+ * the working copy); File > Export is the only encrypted format now.
  */
 export async function buildPublishGameData(
   objects: Map<string, StudioObject>,
@@ -251,7 +248,7 @@ export async function buildPublishGameData(
   creator: string = '',
 ): Promise<Partial<GameData>> {
   const gameData = studioStateToGameData(objects, name, description, creator);
-  (gameData as any).world_b64 = await buildWorldB64(name, description);
+  (gameData as any).studioState = buildPublishStudioState(name, description);
   return gameData;
 }
 
@@ -448,8 +445,8 @@ export default function WeildCreateStudio({
           store.addConsoleMessage('error', 'You can only edit your own games.');
           return;
         }
-        // v1.1: the world arrives as an encrypted .wbworld blob
-        // (world_b64); decodeGameWorld also covers legacy plain-JSON rows.
+        // v2.0: the world arrives as PLAIN studioState JSON; older
+        // v1.x rows (encrypted world_b64) are decrypted by the fallback.
         const studioState = await decodeGameWorld(game);
         if (studioState) {
           restoreStudioState(studioState);
@@ -496,8 +493,8 @@ export default function WeildCreateStudio({
     try {
       const state = useStudioStore.getState();
       const editing = state.editingPublishedGame;
-      // v1.1: the world ships as an encrypted .wbworld blob - the same
-      // bytes File > Export writes (see buildPublishGameData).
+      // v2.0: the world ships as PLAIN studioState JSON (see
+      // buildPublishGameData). File > Export stays encrypted.
       const gameData = await buildPublishGameData(
         state.objects,
         editing?.name || 'Untitled Game',
@@ -602,8 +599,8 @@ export default function WeildCreateStudio({
       const { name, description, isPublic } = customEvent.detail || {};
       const state = useStudioStore.getState();
       const editing = state.editingPublishedGame;
-      // v1.1: the world ships as an encrypted .wbworld blob - the same
-      // bytes File > Export writes (see buildPublishGameData).
+      // v2.0: the world ships as PLAIN studioState JSON (see
+      // buildPublishGameData). File > Export stays encrypted.
       const gameData = await buildPublishGameData(
         state.objects,
         name || editing?.name || 'Untitled Game',

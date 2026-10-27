@@ -1,7 +1,9 @@
-// Roundtrip test for the on-device private drafts (v1.4).
+// Roundtrip test for the on-device private drafts (v2.0).
 // Runs the real local-drafts module (IndexedDB via fake-indexeddb, the
-// real studio store, the real encrypted .wbworld format) in plain Node:
-//   save -> list -> load (1:1 restore) -> rename -> delete -> pointer.
+// real studio store) in plain Node:
+//   save (PLAIN v2.0 storage) -> list -> load (1:1 restore) -> rename
+//   -> delete -> pointer, PLUS the v1.x legacy path (encrypted .wbworld
+//   draft from an older install still loads) and corrupt handling.
 // Usage: npx tsx scripts/test-local-drafts.ts
 
 import assert from "node:assert";
@@ -57,10 +59,11 @@ async function main() {
   assert.ok(meta1.id, "save returns an id");
   assert.equal(meta1.name, 'Sky Islands');
   assert.equal(meta1.objectCount, 1);
-  assert.ok(meta1.bytesLen > 35, "the draft carries an encrypted world blob");
+  assert.ok(meta1.bytesLen > 100, "the draft carries the world data");
   assert.equal(getCurrentDraftId(), meta1.id, "pointer follows the saved draft");
 
-  // The stored record must be ENCRYPTED (no plaintext object data).
+  // The stored record is PLAIN JSON (v2.0): studioState object present,
+  // no encrypted blob.
   const db = (globalThis as any).indexedDB;
   const rawDb: IDBDatabase = await new Promise((resolve) => {
     const req = db.open('weildbuild-drafts');
@@ -71,9 +74,10 @@ async function main() {
     const req = tx.objectStore('drafts').get(meta1.id);
     req.onsuccess = () => resolve(req.result);
   });
-  // base64("WBWD1" + version 1 + flags 1) === "V0JXRDEB..."
-  assert.ok(record.world_b64.startsWith('V0JXRDE'), "stored blob starts with the WBWD1 header (base64)");
-  assert.ok(!record.world_b64.includes('Sky'), "no plaintext names in the stored blob");
+  assert.ok(record.studioState && typeof record.studioState === 'object', "v2.0 stores a plain studioState object");
+  assert.ok(Array.isArray(record.studioState.objects), "plain objects array present");
+  assert.equal(record.world_b64, undefined, "no legacy encrypted blob on fresh saves");
+  assert.ok(record.studioState.objects.some((o: any) => o.name === 'Block'), "plain data carries the object names");
 
   // ── 3. Mutate the store, then load the draft back (1:1 restore) ──
   useStudioStore.getState().loadProject({ objects: [] });
@@ -129,12 +133,47 @@ async function main() {
   // ── 8. Corrupted draft fails safely (no throw past the API) ──
   await new Promise<void>((resolve) => {
     const tx = rawDb.transaction('drafts', 'readwrite');
-    tx.objectStore('drafts').put({ ...list3[0], id: 'corrupt', world_b64: 'V0JXRAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' });
+    tx.objectStore('drafts').put({ ...list3[0], id: 'corrupt', studioState: { objects: 'not-an-array' } });
     tx.oncomplete = () => resolve();
   });
-  await assert.rejects(() => loadLocalDraft('corrupt'), /corrupt/i, "corrupt draft rejected with a clean message");
+  await assert.rejects(() => loadLocalDraft('corrupt'), /loadable/i, "corrupt draft rejected with a clean message");
 
-  console.log("✓ local drafts: save / encrypted-at-rest / restore / list / update / rename / delete / corrupt-handling ALL PASS");
+  // ── 9. v1.x legacy draft (encrypted .wbworld blob) still loads ──
+  const { buildWbworldPayload, encryptWbworld, bytesToBase64 } = await import("../src/lib/wbworld");
+  const payload = buildWbworldPayload('Legacy Draft', '');
+  const legacyB64 = bytesToBase64(await encryptWbworld(payload));
+  await new Promise<void>((resolve) => {
+    const tx = rawDb.transaction('drafts', 'readwrite');
+    tx.objectStore('drafts').put({
+      id: 'legacy1', name: 'Legacy Draft', description: '', createdAt: 1, updatedAt: 1,
+      objectCount: payload.studioState.objects.length, bytesLen: legacyB64.length, world_b64: legacyB64,
+    });
+    tx.oncomplete = () => resolve();
+  });
+  useStudioStore.getState().loadProject({ objects: [] });
+  const legacy = await loadLocalDraft('legacy1');
+  assert.equal(legacy.name, 'Legacy Draft', "legacy encrypted draft loads");
+  assert.ok(useStudioStore.getState().objects.size >= 1, "legacy draft restored its objects");
+
+  // Saving the legacy draft again upgrades it to plain v2.0 storage.
+  const upgraded = await saveLocalDraft({ id: 'legacy1', name: 'Legacy Draft' });
+  const rec2: any = await new Promise((resolve) => {
+    const tx = rawDb.transaction('drafts', 'readonly');
+    const req = tx.objectStore('drafts').get('legacy1');
+    req.onsuccess = () => resolve(req.result);
+  });
+  assert.equal(upgraded.id, 'legacy1', "upgrade keeps the id");
+  assert.ok(rec2.studioState && !rec2.world_b64, "re-save upgrades the record to plain storage");
+
+  // A corrupt legacy blob still fails cleanly.
+  await new Promise<void>((resolve) => {
+    const tx = rawDb.transaction('drafts', 'readwrite');
+    tx.objectStore('drafts').put({ id: 'corruptlegacy', name: 'x', description: '', createdAt: 1, updatedAt: 1, objectCount: 0, bytesLen: 10, world_b64: 'V0JXRAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' });
+    tx.oncomplete = () => resolve();
+  });
+  await assert.rejects(() => loadLocalDraft('corruptlegacy'), /corrupt/i, "corrupt legacy blob rejected cleanly");
+
+  console.log("✓ local drafts: save / plain-at-rest / restore / list / update / rename / delete / legacy-encrypted / corrupt-handling ALL PASS");
 }
 
 main().catch((e) => {

@@ -269,13 +269,14 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     };
   }, [isMultiplayerSession]);
 
-  // ─── v1.1: decode the game's world before play starts ───
-  // Games saved after the format switch ship their studio state as an
-  // encrypted .wbworld blob (`world_b64`) - the same bytes a File >
-  // Export writes. decodeGameWorld is async (AES-GCM + inflate) and also
-  // covers legacy plain-JSON rows, so the play effect below just waits
-  // for `decodedState` and never cares which storage generation the game
-  // came from. Test Play skips this entirely (state already in the store).
+  // ─── v2.0: resolve the game's world before play starts ───
+  // Games ship their studio state as PLAIN JSON (`studioState`) - the
+  // fast path reads it synchronously. Games fetched from a v1.x server
+  // (pre-migration) may still carry an encrypted .wbworld blob
+  // (`world_b64`); decodeGameWorld decrypts those asynchronously, so the
+  // play effect below just waits for `decodedState` and never cares
+  // which storage generation the game came from. Test Play skips this
+  // entirely (state already in the store).
   const [decodedState, setDecodedState] = useState<StudioProjectState | null | undefined>(
     isTestPlay || !game.world_b64 ? (game.studioState && isValidStudioState(game.studioState) ? game.studioState as StudioProjectState : null) : undefined,
   );
@@ -313,13 +314,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       // The WeildCreateStudio component left the user's WIP scene in the
       // store before calling onTestPlay. We just need to start play mode.
     } else if (game.world_b64 && decodedState === undefined && !decodeFailed) {
-      // ─── v1.1: still decrypting the .wbworld blob ───
+      // ─── v1.x row: still decrypting the .wbworld blob ───
       // Bail for this frame; the effect re-runs the moment decoding
       // finishes (decodedState flips from undefined to a state or null).
       return;
     } else if (decodedState && isValidStudioState(decodedState)) {
       // ─── Published game with full studio state ───
-      // (v1.1: decoded from the encrypted .wbworld blob when present)
+      // (v2.0: plain JSON, or decrypted from a v1.x world_b64 blob)
       // Save current editor state so we can restore it when the user exits.
       savedEditorStateRef.current = snapshotStudioState();
       // Load the published game's full state into the store. This replaces
