@@ -283,6 +283,124 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     };
   }, [isMultiplayerSession]);
 
+  // ─── Multiplayer: placement on a game-host mini server (v6.2.4: declared BEFORE the heavy
+  // world-load effect on purpose - effects run in declaration order, so the
+  // placement request is already on the wire while the main thread is still
+  // restoring the studio state; the loading screen curtain and the connection
+  // now start together) ───
+  //
+  //  1. POST /instances/join on the Main Server → it picks an existing
+  //     instance of this game with room left (fullest first, Server 1
+  //     before Server 2) or spins up a fresh one, and returns
+  //     { instanceId, socketUrl, token }.
+  //  2. We connect DIRECTLY to that game host with our session ticket -
+  //     the host verifies the ticket locally (same AUTH_SECRET).
+  //
+  // Test Play skips all of this and stays fully local.
+  useEffect(() => {
+    if (isTestPlay) { setServerStatus("solo"); return; }
+
+    let cancelled = false;
+    let s: Socket | null = null;
+    let attempts = 0;
+
+    const join = async () => {
+      try {
+        setServerStatus("connecting");
+        // 1. Ask the Main Server where this game is running
+        const placement = await apiFetch("/instances/join", {
+          method: "POST",
+          body: JSON.stringify({ gameId: game.id }),
+        });
+        if (cancelled) return;
+        const { instanceId, socketUrl, token } = placement as { instanceId: string; socketUrl: string; token?: string };
+        instanceRef.current = { instanceId };
+
+        // 2. Connect straight to that game host with our ticket
+        s = io(socketUrl, {
+          transports: ["websocket", "polling"],
+          auth: token ? { token } : undefined,
+          reconnection: true,
+          reconnectionAttempts: 20,
+          reconnectionDelay: 1000,
+          reconnectionDelayMax: 10000,
+          timeout: 30000, // v13.11: a waking free-tier host can take 30s+ to answer the handshake
+        });
+        if (cancelled) { s.close(); return; }
+        setGameSocket(s);
+        // v13.11 HONEST STATUS: "offline" used to flash on the very FIRST
+        // connect_error — but during a free-tier cold start the first
+        // handshake attempts are EXPECTED to fail while the host boots.
+        // Show "waking server…" (connecting) until the socket has either
+        // connected once, failed several times in a row, or given up.
+        let everConnected = false;
+        let initialErrors = 0;
+        s.on("connect", () => {
+          everConnected = true;
+          initialErrors = 0;
+          setServerStatus("connected");
+        });
+        s.on("disconnect", () => setServerStatus("connecting"));
+        s.on("connect_error", (err) => {
+          console.warn("[gamehost] connection error:", err.message);
+          if (everConnected || ++initialErrors >= 3) setServerStatus("offline");
+          // else: still the initial handshake (host may be cold-booting) —
+          // keep showing "waking server…" instead of scaring everyone.
+        });
+        s.io.on("reconnect_failed", () => setServerStatus("offline"));
+        // Mini server full or gone (e.g. it emptied and got deleted) →
+        // ask the Main Server for a fresh placement.
+        s.on("game:error", (err: { code?: string; message?: string }) => {
+          // v6.2.2: this account is already playing in another window. The
+          // server kicks this socket; show a clear warning (no auto-retry,
+          // no reconnect loop - the popup's Leave button exits the game).
+          if (err.code === "duplicate_session") {
+            setDuplicateWarning(
+              err.message || "You are already playing this game in another window. Close that one, then join again."
+            );
+            setServerStatus("offline");
+            try { s?.close(); } catch { /* already gone */ }
+            return;
+          }
+          if ((err.code === "room_full" || err.code === "instance_not_found") && attempts < 3 && !cancelled) {
+            attempts++;
+            s?.close();
+            setGameSocket(null);
+            setTimeout(() => { if (!cancelled) void join(); }, 1000);
+          } else {
+            toast({ title: "Server issue", description: err.message || "Could not join the game server" });
+          }
+        });
+      } catch (e: any) {
+        if (cancelled) return;
+        console.warn("[gameplayer] placement failed:", e.message);
+        setServerStatus("offline");
+        // Free-tier game hosts can be waking up (cold start) - retry gently.
+        if (attempts < 2) {
+          attempts++;
+          setTimeout(() => { if (!cancelled) void join(); }, 3000);
+        } else {
+          // v13.11: after the retries are exhausted, SHOW the server's own
+          // message — v1.4.2 join errors name the exact fix (e.g. "No game
+          // hosts are registered... set MAIN_SERVER_URL..."), and that
+          // belongs in front of the user, not just the console.
+          toast({ title: "Could not reach the game server", description: e.message || "Please try again in a minute." });
+        }
+      }
+    };
+    void join();
+
+    return () => {
+      cancelled = true;
+      if (s) {
+        if (instanceRef.current) s.emit("game:leave", { instanceId: instanceRef.current.instanceId, gameId: game.id });
+        s.disconnect();
+      }
+      setGameSocket(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.id, isTestPlay]);
+
   // ─── v2.0: resolve the game's world before play starts ───
   // Games ship their studio state as PLAIN JSON (`studioState`) - the
   // fast path reads it synchronously. Games fetched from a v1.x server
@@ -689,119 +807,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     /* server-authoritative: nothing to send */
   }, []);
 
-  // ─── Multiplayer: placement on a game-host mini server ───
-  //
-  //  1. POST /instances/join on the Main Server → it picks an existing
-  //     instance of this game with room left (fullest first, Server 1
-  //     before Server 2) or spins up a fresh one, and returns
-  //     { instanceId, socketUrl, token }.
-  //  2. We connect DIRECTLY to that game host with our session ticket -
-  //     the host verifies the ticket locally (same AUTH_SECRET).
-  //
-  // Test Play skips all of this and stays fully local.
-  useEffect(() => {
-    if (isTestPlay) { setServerStatus("solo"); return; }
-
-    let cancelled = false;
-    let s: Socket | null = null;
-    let attempts = 0;
-
-    const join = async () => {
-      try {
-        setServerStatus("connecting");
-        // 1. Ask the Main Server where this game is running
-        const placement = await apiFetch("/instances/join", {
-          method: "POST",
-          body: JSON.stringify({ gameId: game.id }),
-        });
-        if (cancelled) return;
-        const { instanceId, socketUrl, token } = placement as { instanceId: string; socketUrl: string; token?: string };
-        instanceRef.current = { instanceId };
-
-        // 2. Connect straight to that game host with our ticket
-        s = io(socketUrl, {
-          transports: ["websocket", "polling"],
-          auth: token ? { token } : undefined,
-          reconnection: true,
-          reconnectionAttempts: 20,
-          reconnectionDelay: 1000,
-          reconnectionDelayMax: 10000,
-          timeout: 30000, // v13.11: a waking free-tier host can take 30s+ to answer the handshake
-        });
-        if (cancelled) { s.close(); return; }
-        setGameSocket(s);
-        // v13.11 HONEST STATUS: "offline" used to flash on the very FIRST
-        // connect_error — but during a free-tier cold start the first
-        // handshake attempts are EXPECTED to fail while the host boots.
-        // Show "waking server…" (connecting) until the socket has either
-        // connected once, failed several times in a row, or given up.
-        let everConnected = false;
-        let initialErrors = 0;
-        s.on("connect", () => {
-          everConnected = true;
-          initialErrors = 0;
-          setServerStatus("connected");
-        });
-        s.on("disconnect", () => setServerStatus("connecting"));
-        s.on("connect_error", (err) => {
-          console.warn("[gamehost] connection error:", err.message);
-          if (everConnected || ++initialErrors >= 3) setServerStatus("offline");
-          // else: still the initial handshake (host may be cold-booting) —
-          // keep showing "waking server…" instead of scaring everyone.
-        });
-        s.io.on("reconnect_failed", () => setServerStatus("offline"));
-        // Mini server full or gone (e.g. it emptied and got deleted) →
-        // ask the Main Server for a fresh placement.
-        s.on("game:error", (err: { code?: string; message?: string }) => {
-          // v6.2.2: this account is already playing in another window. The
-          // server kicks this socket; show a clear warning (no auto-retry,
-          // no reconnect loop - the popup's Leave button exits the game).
-          if (err.code === "duplicate_session") {
-            setDuplicateWarning(
-              err.message || "You are already playing this game in another window. Close that one, then join again."
-            );
-            setServerStatus("offline");
-            try { s?.close(); } catch { /* already gone */ }
-            return;
-          }
-          if ((err.code === "room_full" || err.code === "instance_not_found") && attempts < 3 && !cancelled) {
-            attempts++;
-            s?.close();
-            setGameSocket(null);
-            setTimeout(() => { if (!cancelled) void join(); }, 1000);
-          } else {
-            toast({ title: "Server issue", description: err.message || "Could not join the game server" });
-          }
-        });
-      } catch (e: any) {
-        if (cancelled) return;
-        console.warn("[gameplayer] placement failed:", e.message);
-        setServerStatus("offline");
-        // Free-tier game hosts can be waking up (cold start) - retry gently.
-        if (attempts < 2) {
-          attempts++;
-          setTimeout(() => { if (!cancelled) void join(); }, 3000);
-        } else {
-          // v13.11: after the retries are exhausted, SHOW the server's own
-          // message — v1.4.2 join errors name the exact fix (e.g. "No game
-          // hosts are registered... set MAIN_SERVER_URL..."), and that
-          // belongs in front of the user, not just the console.
-          toast({ title: "Could not reach the game server", description: e.message || "Please try again in a minute." });
-        }
-      }
-    };
-    void join();
-
-    return () => {
-      cancelled = true;
-      if (s) {
-        if (instanceRef.current) s.emit("game:leave", { instanceId: instanceRef.current.instanceId, gameId: game.id });
-        s.disconnect();
-      }
-      setGameSocket(null);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.id, isTestPlay]);
 
   // Socket event handlers for multiplayer + chat - bound to the
   // game-host socket once placement succeeded
@@ -1117,6 +1122,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             (PhysicsSimulation, WeildCode engine, SkySystem, TerrainMesh,
             PartMesh, etc.) for 1:1 compatibility - PLUS the old GameWorld
             character controller + orbital follow-cam that you loved.
+            v6.2.4: loadingStatus shows the multiplayer connection progress
+            ON the loading curtain (the connect starts the instant the
+            curtain appears; text uses . and , only).
             ═══════════════════════════════════════════════════════════════ */}
         <StudioPlayViewport
           remotePlayers={remotePlayers}
@@ -1131,6 +1139,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           animationsEnabled={animationsEnabled}
           loadingTitle={moderateText(game.name)}
           loadingSubtitle={game.creator}
+          loadingStatus={isTestPlay ? undefined : serverStatus === "connecting"
+            ? "Waking the game server"
+            : serverStatus === "offline"
+              ? "Server offline. Retrying"
+              : serverStatus === "connected"
+                ? "Connected. Building the world"
+                : undefined}
           showCharacterHitboxes={showHitboxes}
           showRemoteHpBars={showHpBars}
         />

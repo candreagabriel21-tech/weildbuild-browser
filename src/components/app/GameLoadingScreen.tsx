@@ -49,12 +49,15 @@ const FADE_OUT_MS = 450;
 export function GameLoadingScreen({
   gameName,
   creator,
+  statusLine,
   ready,
   onDone,
   fixed = false,
 }: {
   gameName: string;
   creator?: string;
+  /** v6.2.4: small live status line (multiplayer connection progress). */
+  statusLine?: string;
   /** True once the world is mounted + physics staged. */
   ready: boolean;
   /** Fired when the screen has fully faded out. */
@@ -319,6 +322,28 @@ export function GameLoadingScreen({
           >
             By {creator || 'Unknown'}
           </p>
+
+          {/* v6.2.4: live connection status (the multiplayer placement and
+              connect start the instant this curtain appears - show it). */}
+          {statusLine && (
+            <p
+              data-testid="wb-game-loading-status"
+              style={{
+                color: '#6f7492',
+                fontSize: 'clamp(11px, 1.8vw, 14px)',
+                fontWeight: 500,
+                margin: '10px 0 0',
+                textAlign: 'center',
+                maxWidth: '86vw',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                letterSpacing: '.2px',
+              }}
+            >
+              {statusLine}
+            </p>
+          )}
 
           {/* sliding load bar */}
           <div

@@ -2322,12 +2322,15 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       }
     }
 
-    // ─── SLOW PATH (every 0.5 s): rare changes on anchored parts ───
+    // ─── SLOW PATH (v6.2.4: every 0.15 s): rare changes on anchored parts ───
     // - anchored toggles (properties panel during play)
     // - WeildCode move/resize on anchored parts
     // - newly created unanchored parts (when_created create_part)
+    // The old 0.5 s cadence left rule-spawned parts as pass-through ghosts
+    // for up to half a second ("characters sometimes pass through unanchored
+    // parts"); 0.15 s shrinks that window to a blink.
     fullPassAccumRef.current += dt;
-    if (fullPassAccumRef.current >= 0.5) {
+    if (fullPassAccumRef.current >= 0.15) {
       fullPassAccumRef.current = 0;
       currentObjects.forEach((obj) => {
         if (!isPart(obj) || obj.isCharacterPart || obj.isCharacterRoot) return;
@@ -2343,6 +2346,9 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
         if (body.anchored !== obj.anchored) {
           body.anchored = obj.anchored;
           body._anchoredDirty = true;
+          // v6.2.4: push the flip into the CANNON body too (type + mass) -
+          // the mirror flag alone left the boot-time body type in place.
+          try { world.refreshBodyAnchored(obj); } catch { /* never kill the pass */ }
           if (obj.anchored) {
             activeIds.delete(obj.id);
           } else {
