@@ -35,7 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings } from "@/lib/visual-settings";
+import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { setActiveDmChat } from "@/lib/notifications";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
@@ -77,6 +77,20 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // broken: set 20% in Settings, join a game, get 80% again.
   // v1.9.4 (user request): the default volume is 100%, not 80%.
   const [gameVolume, setGameVolume] = useState(() => (typeof window === "undefined" ? 100 : loadVisualSettings().volume));
+  // v6.2.2: floating HP bars over other players' heads (user setting;
+  // defaults on, lives in the device's visual settings so it also has a
+  // home in the main Settings screen).
+  const [showHpBars, setShowHpBars] = useState(() => (typeof window === "undefined" ? true : loadVisualSettings().show_player_hp_bars !== false));
+  useEffect(() => {
+    const onVisualSettings = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail && typeof detail.show_player_hp_bars === "boolean") {
+        setShowHpBars(detail.show_player_hp_bars);
+      }
+    };
+    window.addEventListener(VISUAL_SETTINGS_CHANGED, onVisualSettings);
+    return () => window.removeEventListener(VISUAL_SETTINGS_CHANGED, onVisualSettings);
+  }, []);
   const [gameWorldHP, setGameWorldHP] = useState(100);
   const [gameWorldMaxHP, setGameWorldMaxHP] = useState(100);
   const gamePrimitives = game.primitives || [];
@@ -428,14 +442,20 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // registry straight into the remote characters' refs - ZERO React
   // re-renders. The remotePlayers LIST state only changes on join/leave.
   const remoteUpdateSubsRef = useRef<Map<string, (d: {
-    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"];
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
   }) => void>>(new Map());
   const subscribeRemoteUpdates = useCallback((socketId: string, cb: (d: {
-    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"];
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
   }) => void) => {
     remoteUpdateSubsRef.current.set(socketId, cb);
     return () => { remoteUpdateSubsRef.current.delete(socketId); };
   }, []);
+  // v6.2.2: the last time each remote player appeared in a game:state
+  // snapshot. Snapshots are DELTAS now (unchanged players are simply not
+  // listed), so "missing from this snapshot" no longer means "gone"; a
+  // player is only dropped after being unseen for several keyframe
+  // periods while snapshots keep arriving.
+  const rosterLastSeenRef = useRef<Map<string, number>>(new Map());
   // Track online player usernames
   const [onlinePlayers, setOnlinePlayers] = useState<string[]>([user.username]);
   // Chat bubbles for players (socketId -> last message, auto-fade)
@@ -452,6 +472,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const [gameSocket, setGameSocket] = useState<Socket | null>(null);
   const instanceRef = useRef<{ instanceId: string } | null>(null);
   const [serverStatus, setServerStatus] = useState<"connecting" | "connected" | "offline" | "solo">("connecting");
+  // v6.2.2: shown when the game host kicks us for a duplicate session
+  // (same account already playing in another window / our window was
+  // taken over by a newer one).
+  const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
   // ─── Per-target pending action tracking ───
   // Prevents spam-clicking in-game social buttons (Add Friend, Cancel,
@@ -729,6 +753,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         // Mini server full or gone (e.g. it emptied and got deleted) →
         // ask the Main Server for a fresh placement.
         s.on("game:error", (err: { code?: string; message?: string }) => {
+          // v6.2.2: this account is already playing in another window. The
+          // server kicks this socket; show a clear warning (no auto-retry,
+          // no reconnect loop - the popup's Leave button exits the game).
+          if (err.code === "duplicate_session") {
+            setDuplicateWarning(
+              err.message || "You are already playing this game in another window. Close that one, then join again."
+            );
+            setServerStatus("offline");
+            try { s?.close(); } catch { /* already gone */ }
+            return;
+          }
           if ((err.code === "room_full" || err.code === "instance_not_found") && attempts < 3 && !cancelled) {
             attempts++;
             s?.close();
@@ -784,17 +819,24 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // Receive current player list when joining
     const handlePlayers = (data: any[]) => {
       const players: string[] = [user.username];
+      const prevMap = remotePlayersRef.current;
       const newRemoteMap = new Map<string, RemotePlayerData>();
+      const now = Date.now();
       for (const p of data) {
         if (p.username !== user.username) {
           players.push(p.username);
+          // v6.2.2: keep the last known hp + seed the seen-at stamp so
+          // the delta-snapshot pruner never eats a player that simply
+          // has not changed since the roster was rebuilt.
+          rosterLastSeenRef.current.set(p.socketId, now);
           newRemoteMap.set(p.socketId, {
             socketId: p.socketId,
             username: p.username,
             position: p.position || [0, 0, 0],
             rotation: p.rotation || [0, 0, 0],
-            avatar: p.avatar || DEFAULT_AVATAR,
+            avatar: p.avatar || prevMap.get(p.socketId)?.avatar || DEFAULT_AVATAR,
             anim: p.anim,
+            hp: prevMap.get(p.socketId)?.hp,
           });
         }
       }
@@ -807,6 +849,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     const handlePlayerJoined = (data: any) => {
       if (data.username === user.username) return;
       const map = new Map(remotePlayersRef.current);
+      rosterLastSeenRef.current.set(data.socketId, Date.now());
       map.set(data.socketId, {
         socketId: data.socketId,
         username: data.username,
@@ -814,6 +857,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         rotation: data.rotation || [0, 0, 0],
         avatar: data.avatar || DEFAULT_AVATAR,
         anim: data.anim,
+        hp: map.get(data.socketId)?.hp,
       });
       remotePlayersRef.current = map;
       setRemotePlayers(Array.from(map.values()));
@@ -879,9 +923,15 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
 
     // ─── v1.1: SERVER-AUTHORITATIVE state snapshots ───
     // The gamehost simulates physics + rules for everyone and broadcasts
-    // game:state at ~15 Hz: every player's transform, changed part
+    // game:state at ~15 Hz: changed player transforms, changed part
     // transforms, sound cues relayed from the rules engine, and (for the
     // local player) authoritative health/death.
+    // v6.2.2: snapshots are DELTAS - a player that has not changed since
+    // its last broadcast is simply NOT LISTED (the server re-sends
+    // everyone every couple of seconds as a keyframe). A missing entry
+    // means "unchanged", never "gone"; game:playerLeft / game:players own
+    // the roster, and the pruner below is only a safety net for missed
+    // events.
     const handleState = (snap: any) => {
       if (!snap || typeof snap !== 'object') return;
       const mySocketId = gameSocket.id;
@@ -890,20 +940,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         : undefined;
       // Remote players: everyone except me, fed into the same rendering
       // path game:playerMoved used (position/rotation/anim per socket id).
-      // v6.2.1 LAG FIX: this used to call setRemotePlayers on EVERY
-      // snapshot (~15 Hz), re-rendering the ENTIRE GamePlayer tree
-      // (viewport + HUD + chat + every part) 15x/second - the exact
-      // anti-pattern the 1.0.1 multiplayer lag fix removed from
-      // game:playerMoved. Now the positions flow through the subscriber
-      // registry (ZERO re-renders) and setRemotePlayers fires ONLY when
-      // the roster itself changes (a player joined/left).
+      // v6.2.1 LAG FIX: positions flow through the subscriber registry
+      // (ZERO re-renders); setRemotePlayers fires ONLY when the roster
+      // itself changes (a player joined/left).
       if (Array.isArray(snap.players)) {
         const map = remotePlayersRef.current;
+        const lastSeen = rosterLastSeenRef.current;
+        const now = Date.now();
         let rosterChanged = false;
-        const seen = new Set<string>();
         for (const p of snap.players) {
           if (!p || typeof p.socketId !== 'string' || p.socketId === mySocketId) continue;
-          seen.add(p.socketId);
+          lastSeen.set(p.socketId, now);
           const existing = map.get(p.socketId);
           map.set(p.socketId, {
             socketId: p.socketId,
@@ -912,19 +959,26 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             position: p.position ?? existing?.position ?? [0, 0, 0],
             rotation: p.rotation ?? existing?.rotation ?? [0, 0, 0],
             anim: p.anim ?? existing?.anim,
+            hp: typeof p.hp === 'number' ? p.hp : existing?.hp,
           });
           if (!existing) rosterChanged = true; // first time we see this player
           remoteUpdateSubsRef.current.get(p.socketId)?.({
             position: p.position ?? existing?.position,
             rotation: p.rotation ?? existing?.rotation,
             anim: p.anim ?? existing?.anim,
+            hp: typeof p.hp === 'number' ? p.hp : undefined,
           });
         }
-        // Drop players the snapshot no longer lists (left during a
-        // reconnect window / missed game:playerLeft).
+        // Safety net: drop players the snapshots have not mentioned for a
+        // while (several keyframe periods) - e.g. a missed game:playerLeft
+        // during a reconnect window. Entries without a stamp yet (just
+        // added by the roster events) are left alone.
         for (const id of Array.from(map.keys())) {
-          if (!seen.has(id)) {
+          const seen = lastSeen.get(id);
+          if (seen === undefined) continue;
+          if (now - seen > 8000) {
             map.delete(id);
+            lastSeen.delete(id);
             rosterChanged = true;
           }
         }
@@ -1074,6 +1128,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           loadingTitle={moderateText(game.name)}
           loadingSubtitle={game.creator}
           showCharacterHitboxes={showHitboxes}
+          showRemoteHpBars={showHpBars}
         />
 
       {/* HUD - Game info top-left */}
@@ -1585,6 +1640,19 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1">Camera shake, squash &amp; stretch, FOV kick, head bob</p>
                   </div>
+                  {/* v6.2.2: floating HP bars over other players (user request). */}
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-slate-300">Other Players' HP Bars</span>
+                      <button
+                        onClick={() => { const next = !showHpBars; setShowHpBars(next); saveVisualSettings({ show_player_hp_bars: next }); }}
+                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${showHpBars ? "bg-gradient-to-r from-red-500 to-rose-500" : "bg-slate-700"}`}
+                      >
+                        <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${showHpBars ? "left-6" : "left-0.5"}`} />
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-1">Show the small health bar above other players' heads. Your own health stays in the corner HUD.</p>
+                  </div>
                   <Button variant="outline" className="w-full border-slate-600 text-slate-300" onClick={() => setShowInGameSettings(false)}>Close</Button>
                 </CardContent>
               </Card>
@@ -1608,6 +1676,43 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             sentRequests={new Set()}
             pendingActions={pendingSocial}
           />
+        )}
+      </AnimatePresence>
+
+      {/* v6.2.2: DUPLICATE SESSION WARNING. The game host kicks this socket
+          when the same account joins the same game twice (an active second
+          window is rejected; a parked one gets taken over by the new window).
+          Either way this side is out of the game: say it clearly and offer
+          the way back. Text uses . and , only (no em dashes or hyphens). */}
+      <AnimatePresence>
+        {duplicateWarning && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
+          >
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="max-w-md">
+              <Card className="bg-slate-900 border-amber-500/40">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-lg text-white flex items-center gap-2">
+                    <TriangleAlert className="w-5 h-5 text-amber-400" />
+                    Already Playing This Game
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-sm text-slate-300 leading-relaxed">{moderateText(duplicateWarning)}</p>
+                  <p className="text-xs text-slate-500">You were disconnected from this game. Only one window can play with the same account at a time.</p>
+                  <Button
+                    className="w-full bg-amber-600 hover:bg-amber-500 text-white"
+                    onClick={() => { setDuplicateWarning(null); onExit(); }}
+                  >
+                    Leave Game
+                  </Button>
+                </CardContent>
+              </Card>
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
       </div>{/* end relative flex-1 min-h-0 wrapper */}

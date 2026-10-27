@@ -248,4 +248,7 @@ export interface RemotePlayerData {
   avatar: AvatarData;
   /** Broadcast body-animation state (server v1.4.5+). */
   anim?: PlayerAnimState;
+  /** v6.2.2: server-known health (for the HP bar above their head).
+   * Undefined until the first snapshot that mentions this player. */
+  hp?: number;
 }

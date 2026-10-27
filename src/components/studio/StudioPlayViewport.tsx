@@ -1630,9 +1630,9 @@ function GamePlayerCharacter({
 
 /** 1.0.1: per-socketId live movement feed (see the MULTIPLAYER LAG FIX in
  * GamePlayer). Remote characters subscribe on mount and receive
- * position/rotation/anim pushes WITHOUT any React re-render. */
+ * position/rotation/anim/hp pushes WITHOUT any React re-render. */
 export type RemoteUpdateSubscriber = (socketId: string, cb: (d: {
-  position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"];
+  position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
 }) => void) => () => void;
 
 function RemotePlayers({
@@ -1640,17 +1640,20 @@ function RemotePlayers({
   chatBubbles,
   subscribeRemoteUpdates,
   showHitbox,
+  showHpBar,
 }: {
   players: RemotePlayerData[];
   chatBubbles: Record<string, string>;
   subscribeRemoteUpdates?: RemoteUpdateSubscriber;
   /** Round 7 "/show char-hitbox": draw each remote's collider (cyan). */
   showHitbox?: boolean;
+  /** v6.2.2: render the small HP bar above each remote's head. */
+  showHpBar?: boolean;
 }) {
   return (
     <>
       {players.map((p) => (
-        <RemotePlayerCharacter key={p.socketId} player={p} chatBubble={chatBubbles[p.socketId]} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showHitbox} />
+        <RemotePlayerCharacter key={p.socketId} player={p} chatBubble={chatBubbles[p.socketId]} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showHitbox} showHpBar={showHpBar} />
       ))}
     </>
   );
@@ -1675,12 +1678,15 @@ function RemotePlayerCharacter({
   chatBubble,
   subscribeRemoteUpdates,
   showHitbox,
+  showHpBar,
 }: {
   player: RemotePlayerData;
   chatBubble?: string;
   subscribeRemoteUpdates?: RemoteUpdateSubscriber;
   /** Round 7: cyan collider wireframe (default hitbox size). */
   showHitbox?: boolean;
+  /** v6.2.2: small HP bar above the head (fed by the live subscription). */
+  showHpBar?: boolean;
 }) {
   const { scene } = useThree();
   const groupRef = useRef<THREE.Group>(null);
@@ -1709,17 +1715,26 @@ function RemotePlayerCharacter({
   // everywhere a remote's exact hitbox is unknowable client-side).
   const hitboxMath = useMemo(() => hitboxPillMath(DEFAULT_CHARACTER_HITBOX_SIZE), []);
 
-  // New position/rotation/anim arrived from the server. 1.0.1: these now
+  // ── v6.2.2: remote HP (for the bar above the head) ──
+  // hp arrives with the ~15 Hz subscription pushes; the bar's inner div is
+  // nudged directly from useFrame (no React re-render), exactly like the
+  // movement refs.
+  const hpRef = useRef<number>(player.hp ?? -1);
+  const hpFillRef = useRef<HTMLDivElement | null>(null);
+  const lastHpPctRef = useRef<number>(-1);
+
+  // New position/rotation/anim/hp arrived from the server. 1.0.1: these now
   // arrive EITHER through the live subscription (no re-render - the normal
   // ~15Hz movement path) or through the player prop (join / full players
   // snapshot / late mount). Both funnel into the same refs.
   const animRef = useRef(player.anim);
   const applyRemoteUpdate = useCallback((d: {
-    position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"];
+    position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
   }) => {
     targetPos.current.set(d.position[0], d.position[1], d.position[2]);
     targetRotY.current = d.rotation?.[1] || 0;
     if (d.anim) animRef.current = d.anim;
+    if (typeof d.hp === 'number') hpRef.current = d.hp;
 
     // ── Remote death transitions (moved here from the old prop effect):
     // explode into bits when anim.dying turns on, snap-clean on respawn ──
@@ -1873,6 +1888,18 @@ function RemotePlayerCharacter({
       g.visible = true;
     }
 
+    // ── v6.2.2: HP bar fill (direct DOM nudge, zero re-renders) ──
+    if (showHpBar && hpFillRef.current) {
+      const maxHp = useStudioStore.getState().playState.characterMaxHealth || 100;
+      const pct = Math.max(0, Math.min(100, Math.round((hpRef.current < 0 ? maxHp : hpRef.current) / maxHp * 100)));
+      if (pct !== lastHpPctRef.current) {
+        lastHpPctRef.current = pct;
+        hpFillRef.current.style.width = `${pct}%`;
+        // Same color steps as the corner HUD bar.
+        hpFillRef.current.style.background = pct > 60 ? '#22c55e' : pct > 30 ? '#eab308' : '#ef4444';
+      }
+    }
+
     // Debris flight: gravity, spin, shrink-fade (mirrors the local version)
     const bits = debrisRef.current;
     for (let i = bits.length - 1; i >= 0; i--) {
@@ -1933,6 +1960,36 @@ function RemotePlayerCharacter({
           {player.username}
         </div>
       </Html>
+      {/* v6.2.2: the HP bar above the head (between the head and the
+          name tag). Small, dark, with the same green/amber/red steps the
+          corner HUD uses. The fill width is nudged from useFrame. */}
+      {showHpBar && (
+        <Html position={[0, 2.06, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }}>
+          <div
+            style={{
+              width: '54px',
+              height: '7px',
+              background: 'rgba(0,0,0,0.55)',
+              border: '1px solid rgba(255,255,255,0.35)',
+              borderRadius: '4px',
+              padding: '1px',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              ref={hpFillRef}
+              style={{
+                height: '100%',
+                width: '100%',
+                borderRadius: '2.5px',
+                background: '#22c55e',
+                transition: 'width 0.2s ease, background-color 0.2s ease',
+              }}
+            />
+          </div>
+        </Html>
+      )}
       {chatBubble && (
         <Html position={[0, 3.0, 0]} center distanceFactor={10} style={{ pointerEvents: 'none' }}>
           {/* 1.0.1 CHAT BUBBLE WIDTH FIX: drei's <Html> mounts its content
@@ -1978,6 +2035,7 @@ function PlayScene({
   spawnPosition,
   animationsEnabled,
   showCharacterHitboxes,
+  showRemoteHpBars,
 }: {
   onPositionUpdate?: (pos: [number, number, number], rot: number, anim?: PlayerAnimState) => void;
   remotePlayers: RemotePlayerData[];
@@ -1989,6 +2047,8 @@ function PlayScene({
   animationsEnabled: boolean;
   /** Round 7 "/show char-hitbox": collider wireframes on every character. */
   showCharacterHitboxes?: boolean;
+  /** v6.2.2: floating HP bars over remote players' heads. */
+  showRemoteHpBars?: boolean;
 }) {
   const objects = useStudioStore((s) => s.objects);
   // v13.4: progressive mount for big maps + distance culling during play
@@ -2047,7 +2107,7 @@ function PlayScene({
         showCharacterHitboxes={showCharacterHitboxes}
       />
 
-      <RemotePlayers players={remotePlayers} chatBubbles={chatBubbles} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showCharacterHitboxes} />
+      <RemotePlayers players={remotePlayers} chatBubbles={chatBubbles} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showCharacterHitboxes} showHpBar={showRemoteHpBars} />
 
       <JointVisualizer />
       <ExplosionVisuals />
@@ -2083,6 +2143,9 @@ export interface StudioPlayViewportProps {
    * (box + sled sphere) around every character — green for the local
    * player, cyan for remotes. */
   showCharacterHitboxes?: boolean;
+  /** v6.2.2: show a small HP bar above every OTHER player's head in
+   * multiplayer (user setting; your own HP stays in the corner HUD). */
+  showRemoteHpBars?: boolean;
 }
 
 export function StudioPlayViewport({
@@ -2099,6 +2162,7 @@ export function StudioPlayViewport({
   loadingTitle,
   loadingSubtitle,
   showCharacterHitboxes = false,
+  showRemoteHpBars = true,
 }: StudioPlayViewportProps) {
   // ─── Wire the HP bar to the real play state ───
   // The HP bar in GamePlayer reads from onHPChange(hp, max). Previously this
@@ -2157,6 +2221,7 @@ export function StudioPlayViewport({
           spawnPosition={spawnPosition}
           animationsEnabled={animationsEnabled}
           showCharacterHitboxes={showCharacterHitboxes}
+          showRemoteHpBars={showRemoteHpBars}
         />
       </Canvas>
       <ScreenMessageOverlay />

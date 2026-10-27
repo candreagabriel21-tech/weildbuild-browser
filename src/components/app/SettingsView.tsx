@@ -43,6 +43,8 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   const vs = loadVisualSettings(user.visual_settings as any);
   const [darkMode, setDarkMode] = useState(vs.dark_mode);
   const [animations, setAnimations] = useState(vs.animations);
+  // v6.2.2: floating HP bars over other players in multiplayer games.
+  const [showHpBars, setShowHpBars] = useState(vs.show_player_hp_bars !== false);
   const [reduceMotion, setReduceMotion] = useState(vs.reduce_motion);
   const [sidebarPosition, setSidebarPosition] = useState<string>(vs.sidebar_position);
   const [volume, setVolume] = useState(vs.volume);
@@ -294,6 +296,16 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             <button onClick={() => { setReduceMotion(!reduceMotion); applyVisual("reduce_motion", !reduceMotion); }}
               className={`w-11 h-6 rounded-full transition-all ${reduceMotion ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: reduceMotion ? "translateX(22px)" : "translateX(2px)" }} />
+            </button>
+          </div>
+          {/* v6.2.2 (user request): the HP bar above other players' heads in
+              multiplayer. Your own health stays in the corner HUD either way. */}
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
+            <div><p className="text-sm text-white">Other Players' HP Bars</p><p className="text-xs text-slate-400">Show the health bar above other players' heads in games</p></div>
+            <button onClick={() => { const next = !showHpBars; setShowHpBars(next); applyVisual("show_player_hp_bars", next); }}
+              data-testid="wb-hp-bars-toggle"
+              className={`w-11 h-6 rounded-full transition-all ${showHpBars ? "bg-indigo-500" : "bg-slate-600"}`}>
+              <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: showHpBars ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
           <div className="p-3 rounded-lg bg-slate-700/30">
