@@ -4,9 +4,11 @@ import { useEffect, useState, useRef, useCallback, Suspense } from "react";
 import { io, Socket } from "socket.io-client";
 import { motion, AnimatePresence } from "framer-motion";
 import { apiFetch, type UserData, type GameData } from "@/lib/store";
+import { mapSocketUrl } from "@/lib/server-config";
 import {
   DEFAULT_AVATAR,
   moderateText, mobileInputRef,
+  isGuestUsername,
   type RemotePlayerData,
   type PlayerAnimState,
 } from "./shared";
@@ -14,7 +16,7 @@ import { ViewProfileModal } from "./FriendsView";
 import { AvatarIcon } from "./AvatarComponents";
 import { MobileControls } from "./GameWorld";
 import { StudioPlayViewport } from "@/components/studio/StudioPlayViewport";
-import { useStudioStore } from "@/lib/studio-store";
+import { useStudioStore, isPart } from "@/lib/studio-store";
 import {
   snapshotStudioState,
   restoreStudioState,
@@ -26,7 +28,7 @@ import { gameDataToStudioState } from "@/components/WeildCreateStudio";
 import { decodeGameWorld } from "@/lib/wbworld";
 import { weildCodeEngine } from "@/lib/weildcode-engine";
 import {
-  setInputSender, setClickSender, setStateSender, pushSnapshot, resetNetcodeBridge,
+  setStateSender, setClickSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
 import { playSound } from "@/lib/sounds";
 import { useToast } from "@/hooks/use-toast";
@@ -317,7 +319,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         instanceRef.current = { instanceId };
 
         // 2. Connect straight to that game host with our ticket
-        s = io(socketUrl, {
+        // (mapSocketUrl: in the sandbox web preview the absolute localhost
+        // URL is rewritten to the gateway's ?XTransformPort form; anywhere
+        // else it passes through untouched.)
+        s = io(mapSocketUrl(socketUrl), {
           transports: ["websocket", "polling"],
           auth: token ? { token } : undefined,
           reconnection: true,
@@ -560,10 +565,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // registry straight into the remote characters' refs - ZERO React
   // re-renders. The remotePlayers LIST state only changes on join/leave.
   const remoteUpdateSubsRef = useRef<Map<string, (d: {
-    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean;
   }) => void>>(new Map());
   const subscribeRemoteUpdates = useCallback((socketId: string, cb: (d: {
-    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean;
   }) => void) => {
     remoteUpdateSubsRef.current.set(socketId, cb);
     return () => { remoteUpdateSubsRef.current.delete(socketId); };
@@ -595,6 +600,61 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // taken over by a newer one).
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
+  // ─── v6.2.7: the JOIN HANDSHAKE ("until the player fully loads the server") ───
+  // The loading curtain now stays up until ALL of this is true:
+  //   1. serverStatus === "connected" (the game host answered),
+  //   2. the roster arrived (game:players - who is in the room),
+  //   3. our OWN snapshot entry arrived (our spawn slot tp + hp),
+  //   4. the live world state was synced (game:worldState - objects,
+  //      rules/variables, positions) or skipped (a FRESH instance whose
+  //      published state is the truth - nothing to sync).
+  // A 15 s give-up timer protects against a dead or slow-waking host:
+  // movement is client-owned (v6.2.6), so falling back to solo play is
+  // seamless and the world simply syncs whenever the server comes alive.
+  const [rosterSeen, setRosterSeen] = useState(false);
+  const [selfSeen, setSelfSeen] = useState(false);
+  const [worldSyncPhase, setWorldSyncPhase] = useState<"waiting" | "syncing" | "done" | "fresh">("waiting");
+  const [handshakeTimedOut, setHandshakeTimedOut] = useState(false);
+  // Chunked game:worldState reassembly buffer (750 parts per message).
+  const worldSyncAccRef = useRef<{ objects: any[]; joints?: any[]; vars?: Record<string, any> }>({ objects: [] });
+
+  useEffect(() => {
+    if (isTestPlay) return;
+    const t = setTimeout(() => setHandshakeTimedOut(true), 15000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // v6.2.7: apply the synced world state to the local store. New parts
+  // are ADDED (rule-created while we were away - updateObject alone would
+  // no-op on unknown ids), changed records are merged, parts the server
+  // no longer has are removed, and joints + global variables (rule
+  // variables - scores etc.) are replaced wholesale. Character parts are
+  // always ours (the local avatar rig).
+  const applyWorldSync = useCallback((acc: { objects: any[]; joints?: any[]; vars?: Record<string, any> }) => {
+    const keep = new Set<string>();
+    for (const part of acc.objects) {
+      if (!part || typeof part.id !== "string") continue;
+      keep.add(part.id);
+      if (part.isCharacterPart || part.isCharacterRoot) continue;
+      try {
+        const store = useStudioStore.getState();
+        const existing = store.objects.get(part.id);
+        if (!existing) store.addObject(part as any);
+        else store.updateObject(part.id, part as any);
+      } catch { /* never break the sync on one bad record */ }
+    }
+    const removed: string[] = [];
+    useStudioStore.getState().objects.forEach((obj: any, id: string) => {
+      if (obj && isPart(obj) && !obj.isCharacterPart && !obj.isCharacterRoot && !keep.has(id)) removed.push(id);
+    });
+    for (const id of removed) {
+      try { useStudioStore.getState().removeObject(id); } catch { /* ignore */ }
+    }
+    if (Array.isArray(acc.joints)) useStudioStore.setState({ joints: acc.joints as any });
+    if (acc.vars) useStudioStore.setState({ globalVariables: acc.vars as any });
+  }, []);
+
   // ─── Per-target pending action tracking ───
   // Prevents spam-clicking in-game social buttons (Add Friend, Cancel,
   // Remove, Block) from creating duplicate friend requests or corrupting
@@ -616,6 +676,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // the new one loads - keeping every setState out of the effect body.
   const openDmChat = useCallback((p: string) => {
     if (isGuest) return; // v1.0 (r12): no DMs for guests
+    // v2.1: normal players also can't DM a GUEST account — the ephemeral
+    // account can never answer (and is deleted on sign-out), so the
+    // button simply isn't offered for Guest-NNNN targets.
+    if (isGuestUsername(p)) return;
     setDmMessages([]);
     setDmInput("");
     setDmChatWith(p);
@@ -817,12 +881,23 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // Join the mini server instance (also re-joins after reconnects)
     const doJoin = () => {
       gameSocket.emit("game:join", { instanceId, gameId: game.id, username: user.username, avatar: user.avatar });
+      // v6.2.7: ask for the instance's CURRENT world state right after the
+      // join (socket order is preserved): a lived-in instance answers with
+      // every part's live record + joints + rule variables; a fresh one
+      // answers "skip" (our published state is the truth). The loading
+      // curtain waits for the answer.
+      setWorldSyncPhase("syncing");
+      worldSyncAccRef.current = { objects: [] };
+      gameSocket.emit("game:syncWorld", {});
     };
     if (gameSocket.connected) doJoin();
     gameSocket.on("connect", doJoin);
 
     // Receive current player list when joining
     const handlePlayers = (data: any[]) => {
+      // v6.2.7: the roster is one of the handshake gates - the curtain
+      // may not fade before we know who is in the room.
+      setRosterSeen(true);
       const players: string[] = [user.username];
       const prevMap = remotePlayersRef.current;
       const newRemoteMap = new Map<string, RemotePlayerData>();
@@ -943,6 +1018,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       const self = Array.isArray(snap.players)
         ? snap.players.find((p: any) => p.socketId === mySocketId)
         : undefined;
+      // v6.2.7: our own entry = the server knows us (spawn slot tp + hp)
+      // - one of the handshake gates.
+      if (self) setSelfSeen(true);
       // Remote players: everyone except me, fed into the same rendering
       // path game:playerMoved used (position/rotation/anim per socket id).
       // v6.2.1 LAG FIX: positions flow through the subscriber registry
@@ -972,6 +1050,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             rotation: p.rotation ?? existing?.rotation,
             anim: p.anim ?? existing?.anim,
             hp: typeof p.hp === 'number' ? p.hp : undefined,
+            tp: !!p.tp,
           });
         }
         // Safety net: drop players the snapshots have not mentioned for a
@@ -989,7 +1068,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         }
         if (rosterChanged) setRemotePlayers(Array.from(map.values()));
       }
-      // Self + parts + fx go to the prediction/reconciliation bridge.
+      // Self + parts + fx go to the bridge (v6.2.6: the self entry only
+      // carries the LIFE state - hp, dying, and the one-shot tp forced
+      // positions; the movement itself is this client's own simulation).
       pushSnapshot({
         self: self
           ? {
@@ -1001,15 +1082,12 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               yaw: Number(self.rotation?.[1]) || 0,
               hp: Number(self.hp ?? 100),
               dying: !!self.dying,
-              // v6.2.3: the server's anim flags ride along so the local
-              // player's own walk/jump/sprint FEEL comes from the exact same
-              // broadcast everyone else renders (server-driven character).
-              anim: self.anim,
-              // v6.2.8: the velocity the server attached (client-report
-              // mode: your OWN reported velocity echoed back; used by the
-              // drift valve for dead reckoning instead of estimating it
-              // across snapshots).
-              velocity: Array.isArray(self.velocity) ? self.velocity : undefined,
+              // v6.2.6: tp = a forced position (spawn slot / respawn /
+              // teleport rule). The wire carries it as a FLAG - the entry's
+              // position fields hold the TARGET, so map the flag onto them.
+              tp: self.tp
+                ? { x: Number(self.position?.[0]) || 0, y: Number(self.position?.[1]) || 0, z: Number(self.position?.[2]) || 0 }
+                : undefined,
             }
           : undefined,
         parts: Array.isArray(snap.parts)
@@ -1019,35 +1097,34 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               rx: Number(p.rx) || 0, ry: Number(p.ry) || 0, rz: Number(p.rz) || 0,
             }))
           : undefined,
-        removed: Array.isArray(snap.removed)
-          ? snap.removed.filter((id: any) => typeof id === 'string')
-          : undefined,
         fx: Array.isArray(snap.fx)
           ? snap.fx.map((f: any) => ({ name: String(f.name), volume: Number(f.volume ?? 0.5) }))
           : undefined,
       });
-      // v6.2.7: parts the authority deleted (void falls, rule destroys).
-      // pushSnapshot already dropped their interpolation histories above;
-      // remove them from the store too so the meshes unmount and the
-      // collider cleanup in the physics pass sees them go. Without this a
-      // deleted part would freeze mid-air on every screen (the client no
-      // longer simulates parts to "cover" a missing deletion event).
-      if (Array.isArray(snap.removed)) {
-        const store = useStudioStore.getState();
-        for (const id of snap.removed) {
-          if (typeof id !== 'string') continue;
-          try { store.removeObject(id); } catch { /* never break the snapshot loop */ }
-        }
-      }
       // Rule-driven full part updates (color/size/transparency/...):
       // the server's engine is the authority, so its part records land in
       // the local store directly (updateObject merges + sanitizes).
+      // v6.2.7: DELETED parts ride as { id, deleted: true } (removed here
+      // and by the physics proxy cleanup in Viewport3D), and records for
+      // ids we do not have are rule-created parts - they are ADDED
+      // (updateObject alone would silently no-op on unknown ids).
       if (Array.isArray(snap.partUpdates)) {
         const store = useStudioStore.getState();
         for (const part of snap.partUpdates) {
           if (!part || typeof part.id !== 'string') continue;
+          if (part.deleted) {
+            try { store.removeObject(part.id); } catch { /* never break the snapshot loop */ }
+            continue;
+          }
           const { id, ...updates } = part;
-          try { store.updateObject(id, updates as any); } catch { /* never break the snapshot loop */ }
+          try {
+            const existing = store.objects.get(id);
+            if (!existing && !part.isCharacterPart && !part.isCharacterRoot) {
+              store.addObject(part as any);
+            } else {
+              store.updateObject(id, updates as any);
+            }
+          } catch { /* never break the snapshot loop */ }
         }
       }
 
@@ -1069,37 +1146,51 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     };
 
+    // ─── v6.2.7: the full world-state sync (chunked) ───
+    // game:syncWorld's answer: a lived-in instance streams its CURRENT
+    // objects (live physics transforms + rule-created parts + changed
+    // colors), joints and rule variables in 750-part chunks; a fresh
+    // instance answers { fresh: true } (keep the published state). The
+    // loading curtain stays up until the `done` chunk has been applied.
+    const handleWorldState = (data: any) => {
+      if (!data || typeof data !== 'object') return;
+      if (data.fresh) {
+        setWorldSyncPhase("fresh"); // fresh/relay-only instance - nothing to sync
+        return;
+      }
+      const acc = worldSyncAccRef.current;
+      if (data.chunk === 0) acc.objects = [];
+      if (Array.isArray(data.objects)) acc.objects.push(...data.objects);
+      if (Array.isArray(data.joints)) acc.joints = data.joints;
+      if (data.globalVariables && typeof data.globalVariables === 'object') acc.vars = data.globalVariables;
+      if (data.done) {
+        applyWorldSync(acc);
+        setWorldSyncPhase("done");
+      }
+    };
+
     gameSocket.on("game:players", handlePlayers);
     gameSocket.on("game:playerJoined", handlePlayerJoined);
     gameSocket.on("game:playerMoved", handlePlayerMoved);
     gameSocket.on("game:playerLeft", handlePlayerLeft);
     gameSocket.on("game:chat", handleChat);
     gameSocket.on("game:state", handleState);
+    gameSocket.on("game:worldState", handleWorldState);
 
-    // Route the prediction loop's input reports (~20 Hz) to the authority.
-    // v6.2.8: SAVED stream - the server only consumes it in
-    // PLAYER_NETCODE_MODE=server-sim; the state reports below are the
-    // default (client-authoritative) channel. Both ride the same socket.
-    setInputSender((input) => {
-      if (instanceRef.current) {
-        gameSocket.emit("game:input", {
-          instanceId: instanceRef.current.instanceId,
-          x: input.x,
-          z: input.z,
-          jump: input.jump,
-          sprint: input.sprint,
-          yaw: input.yaw,
-        });
-      }
-    });
-    // v6.2.8: the state report channel (Roblox-style relay, default) - the
-    // local controller's own simulation of YOUR character, shipped every
-    // 0.25 s (the bridge throttles; see reportState in netcode-bridge).
+    // Route the local character's 0.25 s state reports to the authority
+    // (v6.2.6: the client owns its character's movement; the server
+    // relays this to everyone else after its light checks).
     setStateSender((report) => {
       if (instanceRef.current) {
-        gameSocket.emit("game:report", {
+        gameSocket.emit("game:pstate", {
           instanceId: instanceRef.current.instanceId,
-          ...report,
+          x: report.x,
+          y: report.y,
+          z: report.z,
+          yaw: report.yaw,
+          walking: report.walking,
+          jumping: report.jumping,
+          sprint: report.sprint,
         });
       }
     });
@@ -1113,7 +1204,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
 
     return () => {
       gameSocket.emit("game:leave", { instanceId, gameId: game.id });
-      setInputSender(null);
       setStateSender(null);
       setClickSender(null);
       gameSocket.off("connect", doJoin);
@@ -1123,12 +1213,35 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       gameSocket.off("game:playerLeft", handlePlayerLeft);
       gameSocket.off("game:chat", handleChat);
       gameSocket.off("game:state", handleState);
+      gameSocket.off("game:worldState", handleWorldState);
     };
-  }, [gameSocket, game.id, user.username, user.avatar, showChatBubble]);
+  }, [gameSocket, game.id, user.username, user.avatar, showChatBubble, applyWorldSync]);
 
   const topColor = game.sky_color_top ? `rgb(${Math.round(game.sky_color_top[0]*255)}, ${Math.round(game.sky_color_top[1]*255)}, ${Math.round(game.sky_color_top[2]*255)})` : "#6699cc";
   const bottomColor = game.sky_color_bottom ? `rgb(${Math.round(game.sky_color_bottom[0]*255)}, ${Math.round(game.sky_color_bottom[1]*255)}, ${Math.round(game.sky_color_bottom[2]*255)})` : "#aaccee";
   const bpColor = game.baseplate_color ? `rgb(${Math.round(game.baseplate_color[0]*255)}, ${Math.round(game.baseplate_color[1]*255)}, ${Math.round(game.baseplate_color[2]*255)})` : "#3d6666";
+
+  // ─── v6.2.7: the join handshake gate for the loading curtain ───
+  // "until the player fully loads the server": connected + roster + our
+  // own entry + the live world state synced (or skipped on a fresh
+  // instance). The 15 s give-up timer keeps a dead/waking host from
+  // bricking the game (movement is client-owned, so solo fallback is
+  // seamless and the world syncs whenever the server arrives).
+  const handshakeDone =
+    serverStatus === "connected" && rosterSeen && selfSeen &&
+    (worldSyncPhase === "done" || worldSyncPhase === "fresh");
+  const serverReady = isTestPlay || handshakeDone || handshakeTimedOut;
+  const loadingStatusText = isTestPlay
+    ? undefined
+    : serverStatus === "connecting"
+      ? "Waking the game server"
+      : serverStatus === "offline"
+        ? "Server offline. Retrying"
+        : handshakeDone
+          ? undefined
+          : worldSyncPhase === "syncing"
+            ? "Syncing the world"
+            : "Connected. Loading the server";
 
   // Generate a consistent color for each username
   const getUsernameColor = (username: string) => {
@@ -1139,13 +1252,14 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   };
 
   return (
-    <div className="flex flex-col w-full overflow-hidden flex-1 min-h-0">
+    <div className="wb-game-ui flex flex-col w-full overflow-hidden flex-1 min-h-0">
       {isTestPlay && (
-        <div className="shrink-0 h-9 bg-amber-600/90 backdrop-blur-sm flex items-center px-3 gap-2 z-40 overflow-hidden whitespace-nowrap">
-          <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0">TEST PLAY</Badge>
-          <span className="text-xs text-white font-medium truncate max-w-[140px]">{moderateText(game.name)}</span>
+        <div className="shrink-0 h-9 flex items-center px-3 gap-2 z-40 overflow-hidden whitespace-nowrap" style={{ background: 'linear-gradient(180deg, #ffe08a 0%, #ffc93c 100%)', borderBottom: '2.5px solid #241e63' }}>
+          <Badge className="bg-[#241e63] text-[#ffd75e] text-[10px] px-1.5 py-0 font-bold" style={{ fontFamily: 'var(--font-display)' }}>TEST PLAY</Badge>
+          <span className="text-xs text-[#241e63] font-bold truncate max-w-[140px]" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(game.name)}</span>
           <div className="flex-1" />
-          <Button variant="outline" size="sm" className="bg-white/10 border-white/20 text-white hover:bg-white/20 h-6 text-[11px] px-2 shrink-0"
+          <Button variant="outline" size="sm" className="bg-[#241e63] border-[#241e63] hover:bg-[#362f8a] h-6 text-[11px] px-2 shrink-0 font-bold text-[#ffffff] hover:text-[#ffffff]"
+            style={{ color: '#ffffff' }}
             onClick={onExit}>
             <ArrowLeft className="w-3 h-3 mr-1" /> Back
           </Button>
@@ -1175,44 +1289,44 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           animationsEnabled={animationsEnabled}
           loadingTitle={moderateText(game.name)}
           loadingSubtitle={game.creator}
-          loadingStatus={isTestPlay ? undefined : serverStatus === "connecting"
-            ? "Waking the game server"
-            : serverStatus === "offline"
-              ? "Server offline. Retrying"
-              : serverStatus === "connected"
-                ? "Connected. Building the world"
-                : undefined}
+          loadingStatus={loadingStatusText}
+          serverReady={serverReady}
           showCharacterHitboxes={showHitboxes}
           showRemoteHpBars={showHpBars}
+          /* v2.1: the X on the loading curtain — quit BEFORE the world
+             finishes loading (stuck server / changed your mind). Same
+             exit the Leave button uses: unmount emits game:leave and
+             closes the socket, so the player leaves completely. */
+          onQuitLoading={onExit}
         />
 
       {/* HUD - Game info top-left */}
       <div className={`absolute left-3 right-3 flex justify-between items-start pointer-events-none z-30 ${isTestPlay ? 'top-1' : 'top-3'}`}>
         <div className="pointer-events-auto">
-          <div className={`bg-slate-900/80 backdrop-blur-sm rounded-lg ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
-            {!isTestPlay && <h3 className="text-sm font-bold text-white">{moderateText(game.name)}</h3>}
-            <p className={`text-slate-400 flex items-center gap-1 ${isTestPlay ? 'text-[10px]' : 'text-xs'}`}><Users className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3 h-3'}`} /> {onlinePlayers.length} playing
-              {!isTestPlay && serverStatus === "connecting" && <span className="text-amber-400">· waking server…</span>}
-              {!isTestPlay && serverStatus === "offline" && <span className="text-red-400">· server offline, retrying…</span>}
+          <div className={`rounded-xl ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'rgba(30, 25, 82, 0.93)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6, 4, 23, 0.75)' }}>
+            {!isTestPlay && <h3 className="text-sm font-bold text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(game.name)}</h3>}
+            <p className={`text-[#9a90db] flex items-center gap-1 ${isTestPlay ? 'text-[10px]' : 'text-xs'}`}><Users className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3 h-3'}`} /> {onlinePlayers.length} playing
+              {!isTestPlay && serverStatus === "connecting" && <span className="text-[#ffd75e]">· waking server…</span>}
+              {!isTestPlay && serverStatus === "offline" && <span className="text-[#ff9a8a]">· server offline, retrying…</span>}
             </p>
             {/* HP Bar */}
             <div className={`${isTestPlay ? 'mt-0.5' : 'mt-1'} flex items-center gap-2`}>
-              <Heart className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'} text-red-400`} />
-              <div className={`flex-1 bg-slate-700/80 rounded-full overflow-hidden ${isTestPlay ? 'h-1.5 min-w-[50px]' : 'h-2.5 min-w-[80px]'}`}>
+              <Heart className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'} text-[#ff5c9e]`} />
+              <div className={`flex-1 rounded-full overflow-hidden ${isTestPlay ? 'h-1.5 min-w-[50px]' : 'h-3 min-w-[80px]'}`} style={{ background: '#241e63', border: '2px solid #0a0724' }}>
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
                     width: `${Math.max(0, Math.min(100, (gameWorldHP / gameWorldMaxHP) * 100))}%`,
-                    background: gameWorldHP > 60 ? '#22c55e' : gameWorldHP > 30 ? '#eab308' : '#ef4444',
+                    background: gameWorldHP > 60 ? 'linear-gradient(180deg, #6ff09a, #3ecf6a)' : gameWorldHP > 30 ? 'linear-gradient(180deg, #ffe08a, #ffc93c)' : 'linear-gradient(180deg, #ff9a8a, #ff6b5e)',
                   }}
                 />
               </div>
-              <span className={`text-slate-400 ${isTestPlay ? 'text-[8px] min-w-[24px]' : 'text-[10px] min-w-[36px]'}`}>{gameWorldHP}/{gameWorldMaxHP}</span>
+              <span className={`text-[#9a90db] ${isTestPlay ? 'text-[8px] min-w-[24px]' : 'text-[10px] min-w-[36px]'}`}>{gameWorldHP}/{gameWorldMaxHP}</span>
             </div>
           </div>
         </div>
         <div className="flex gap-2 pointer-events-auto">
-          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); setDmChatWith(null); }} data-testid="wb-players-btn" className={`bg-slate-900/80 backdrop-blur-sm rounded-lg text-slate-300 hover:text-white transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); setDmChatWith(null); }} data-testid="wb-players-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
             <Users className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
           {/* Round 8: red admin commands button (admins only) — pops out the
@@ -1221,11 +1335,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); setDmChatWith(null); }}
               title="Admin commands"
               data-testid="wb-admin-commands-btn"
-              className={`bg-red-600/90 hover:bg-red-500 text-white backdrop-blur-sm rounded-lg transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+              className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
               <SquareTerminal className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
             </button>
           )}
-          <button onClick={() => setShowMenu(!showMenu)} data-testid="wb-menu-btn" className={`bg-slate-900/80 backdrop-blur-sm rounded-lg text-slate-300 hover:text-white transition-colors ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}>
+          <button onClick={() => setShowMenu(!showMenu)} data-testid="wb-menu-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
             <Menu className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
         </div>
@@ -1243,9 +1357,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       >
         <div className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 ${
           controlsEnabled
-            ? "bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/30"
-            : "bg-slate-800/80 backdrop-blur-sm border border-slate-700/50 hover:border-slate-600/50"
-        }`}>
+            ? "bg-gradient-to-br from-[#7b84ff] to-[#4752e0]"
+            : "bg-[#241e63]/90 border-2 border-[#0a0724]"
+        }`} style={controlsEnabled ? { border: '2.5px solid #0a0724', boxShadow: '0 3px 0 #060417' } : { boxShadow: '0 3px 0 rgba(6,4,23,.6)' }}>
           <AnimatePresence mode="wait">
             {controlsEnabled ? (
               <motion.div
@@ -1265,7 +1379,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 exit={{ rotateY: 90, opacity: 0, scale: 0.5 }}
                 transition={{ duration: 0.25 }}
               >
-                <Keyboard className="w-5 h-5 text-slate-300 group-hover:text-white transition-colors" />
+                <Keyboard className="w-5 h-5 text-[#cfc8f7] group-hover:text-white transition-colors" />
               </motion.div>
             )}
           </AnimatePresence>
@@ -1298,7 +1412,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 buttons"). The old WASD/Arrows toggle was dead UI (arrow keys
                 ALWAYS work alongside WASD in the play engine), and the green
                 jump button duplicated Space / the mobile JUMP button. */}
-            <div className="bg-slate-900/90 backdrop-blur-xl rounded-full border border-indigo-500/20 pl-4 pr-5 py-2.5 flex items-center gap-3 shadow-xl shadow-black/30">
+            <div className="rounded-full pl-4 pr-5 py-2.5 flex items-center gap-3" style={{ background: 'rgba(30, 25, 82, 0.95)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}>
               {/* zoom-out glyph (label, not a button) */}
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
                 <circle cx="11" cy="11" r="7" /><path d="M8 11h6" /><path d="M21 21l-4.35-4.35" />
@@ -1315,10 +1429,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   onChange={(e) => setCameraZoom(Number(e.target.value))}
                   className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
                   style={{
-                    background: `linear-gradient(to right, #6366f1 0%, #6366f1 ${((cameraZoom - 4) / 26) * 100}%, #334155 ${((cameraZoom - 4) / 26) * 100}%, #334155 100%)`,
+                    background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((cameraZoom - 4) / 26) * 100}%, #362f8c ${((cameraZoom - 4) / 26) * 100}%, #362f8c 100%)`,
                   }}
                 />
-                <span className="text-[9px] font-semibold text-indigo-400 uppercase tracking-wider leading-none">
+                <span className="text-[9px] font-bold text-[#ffd75e] uppercase tracking-wider leading-none" style={{ fontFamily: 'var(--font-display)' }}>
                   Zoom {Math.round(cameraZoom)}
                 </span>
               </div>
@@ -1342,7 +1456,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       {/* Chat toggle button */}
       {!isGuest && (
       <button onClick={() => setShowChat(!showChat)}
-        className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-3 bg-slate-900/80 backdrop-blur-sm rounded-lg px-3 py-2 text-slate-300 hover:text-white transition-colors z-30 pointer-events-auto">
+        className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-3 rounded-lg px-3 py-2 text-white transition-all hover:brightness-110 active:translate-y-0.5 z-30 pointer-events-auto" style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
         <MessageCircle className="w-4 h-4" />
       </button>
       )}
@@ -1353,16 +1467,16 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
             className="absolute bottom-[calc(3rem+env(safe-area-inset-bottom,0px))] right-3 w-80 max-w-[calc(100vw-1.5rem)] z-30 pointer-events-auto"
           >
-            <div className="bg-black/50 backdrop-blur-md rounded-t-2xl border border-white/10 border-b-0">
-              <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
-                <span className="text-xs font-bold text-white/80 uppercase tracking-wider">Chat</span>
+            <div className="rounded-t-2xl overflow-hidden" style={{ background: 'rgba(30, 25, 82, 0.95)', border: '2.5px solid #0a0724', borderBottom: 'none' }}>
+              <div className="flex items-center justify-between px-3 py-2" style={{ background: 'linear-gradient(180deg, #7b84ff, #5865f2)', borderBottom: '2.5px solid #0a0724' }}>
+                <span className="text-xs font-bold text-white uppercase tracking-wider" style={{ fontFamily: 'var(--font-display)', textShadow: '0 1px 0 rgba(10,7,36,.4)' }}>Chat</span>
                 <div className="flex gap-1">
-                  <span className="text-[9px] bg-indigo-500/30 text-indigo-300 px-1.5 py-0.5 rounded font-medium">All</span>
+                  <span className="text-[9px] bg-[#ffc93c] text-[#241e63] px-1.5 py-0.5 rounded font-bold">All</span>
                 </div>
               </div>
               <div className="max-h-56 overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-white/10">
                 {chatMessages.length === 0 && (
-                  <p className="text-xs text-white/30 text-center py-4">No messages yet. Say hello!</p>
+                  <p className="text-xs text-[#7a73b5] text-center py-4">No messages yet. Say hello!</p>
                 )}
                 {chatMessages.map((m) => {
                   const color = getUsernameColor(m.sender);
@@ -1379,8 +1493,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   return (
                     <div key={m.id} className="group">
                       <span className="text-xs font-bold" style={{ color }}>{m.sender}</span>
-                      <span className="text-xs text-white/60">: </span>
-                      <span className="text-xs text-white/90">{m.content}</span>
+                      <span className="text-xs text-[#9a90db]">: </span>
+                      <span className="text-xs text-[#f4f1ff]">{m.content}</span>
                     </div>
                   );
                 })}
@@ -1391,7 +1505,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               </div>
             </div>
             {/* Chat input area */}
-            <div className="bg-black/70 backdrop-blur-md rounded-b-2xl border border-white/10 border-t-0 p-2">
+            <div className="rounded-b-2xl p-2" style={{ background: 'rgba(24, 19, 68, 0.95)', border: '2.5px solid #0a0724', borderTop: 'none' }}>
               <div className="flex gap-2 items-center">
                 <div className="flex-1 relative">
                   <input
@@ -1400,13 +1514,14 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     placeholder="Press Enter to chat..."
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendMessage(); } }}
                     maxLength={200}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-white/30 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/30 transition-all"
+                    className="w-full bg-[#1d1850] border-[1.5px] border-[#0a0724] rounded-xl px-3 py-1.5 text-xs text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#ffd75e] transition-all"
                   />
-                  <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[9px] ${chatInput.length > 180 ? 'text-amber-400' : 'text-white/20'}`}>{chatInput.length}/200</span>
+                  <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[9px] ${chatInput.length > 180 ? 'text-[#ffd75e]' : 'text-[#7a73b5]'}`}>{chatInput.length}/200</span>
                 </div>
                 <button
                   onClick={sendMessage}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl px-3 py-1.5 transition-colors"
+                  className="text-white rounded-xl px-3 py-1.5 transition-all hover:brightness-110 active:translate-y-0.5"
+                  style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2px solid #0a0724', boxShadow: '0 2px 0 #060417' }}
                 >
                   <Send className="w-3 h-3" />
                 </button>
@@ -1424,17 +1539,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             onClick={() => setShowMenu(false)}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
               onClick={(e) => e.stopPropagation()}>
-              <Card className="bg-slate-900 border-indigo-500/30 w-[300px]">
-                <CardHeader className="pb-2"><CardTitle className="text-lg text-white">Menu</CardTitle></CardHeader>
+              <Card className="w-[300px] text-[#f4f1ff]" style={{ background: '#2a246e', border: '2.5px solid #0a0724', borderRadius: 14, boxShadow: '0 5px 0 #060417' }}>
+                <CardHeader className="pb-2"><CardTitle className="text-lg text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>Menu</CardTitle></CardHeader>
                 <CardContent className="space-y-2">
-                  <Button variant="outline" className="w-full border-slate-600 text-slate-300 justify-start" onClick={() => { setShowMenu(false); setShowPlayers(true); }}>
+                  <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowPlayers(true); }}>
                     <Users className="w-4 h-4 mr-2" /> Players
                   </Button>
-                  <Button variant="outline" className="w-full border-slate-600 text-slate-300 justify-start" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
+                  <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
                     <Settings className="w-4 h-4 mr-2" /> Settings
                   </Button>
-                  <Separator className="bg-slate-700" />
-                  <Button className="w-full bg-red-600 hover:bg-red-500 text-white" onClick={onExit}>
+                  <Separator className="bg-[#4a4288]" />
+                  <Button className="w-full text-white font-bold" style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 #060417' }} onClick={onExit}>
                     <ArrowLeft className="w-4 h-4 mr-2" /> Leave Game
                   </Button>
                 </CardContent>
@@ -1448,36 +1563,40 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       <AnimatePresence>
         {showPlayers && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
-            className={`absolute right-3 w-56 bg-slate-900/90 backdrop-blur-xl rounded-xl border border-indigo-500/20 p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`}>
-            <h4 className="text-sm font-bold text-white mb-2 flex items-center gap-2"><Users className="w-4 h-4 text-indigo-400" /> Players ({onlinePlayers.length})</h4>
+            className={`absolute right-3 w-56 rounded-xl p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`} style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}>
+            <h4 className="text-sm font-bold text-[#ffffff] mb-2 flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><Users className="w-4 h-4 text-[#ffd75e]" /> Players ({onlinePlayers.length})</h4>
             <div className="space-y-1">
               {onlinePlayers.map((p) => {
                 const isMe = p === user.username;
                 const isFriend = user.friends?.includes(p);
+                // v2.1: is this listed player a guest account? Social buttons
+                // (DM / add friend) are not offered for Guest-NNNN targets.
+                const targetIsGuest = isGuestUsername(p);
                 return (
-                  <div key={p} className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-800/50">
+                  <div key={p} className="flex items-center gap-2 p-1.5 rounded-lg bg-[#241e63]/80 border border-[#4a4288]/40">
                     <AvatarIcon avatar={isMe ? user.avatar : (remotePlayers.find(rp => rp.username === p)?.avatar || DEFAULT_AVATAR)} size={20} />
                     <span
-                      className={`text-xs flex-1 cursor-pointer transition-colors ${dmChatWith === p ? "text-indigo-300" : "text-slate-200 hover:text-indigo-300"}`}
-                      onClick={() => { if (!isMe && !isGuest) openDmChat(p); }}
-                      title={!isMe && !isGuest ? `Chat with ${p}` : undefined}
+                      className={`text-xs flex-1 cursor-pointer transition-colors ${dmChatWith === p ? "text-[#ffd75e]" : "text-[#e9e8ff] hover:text-[#ffd75e]"}`}
+                      onClick={() => { if (!isMe && !isGuest && !targetIsGuest) openDmChat(p); }}
+                      title={!isMe && !isGuest && !targetIsGuest ? `Chat with ${p}` : undefined}
                     >{moderateText(p)}{isMe && " (You)"}</span>
                     {!isMe && (
                       <>
                         {/* v1.0.1: tiny DM chat card - text them without leaving the game
-                            (v1.0 r12: hidden for guests - no DMs on guest sessions). */}
-                        {!isGuest && (
-                          <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-indigo-300" : "text-indigo-400 hover:text-indigo-300"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
+                            (v1.0 r12: hidden for guests - no DMs on guest sessions).
+                            v2.1: also hidden when the TARGET is a guest account. */}
+                        {!isGuest && !targetIsGuest && (
+                          <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-[#ffd75e]" : "text-[#9ba4ff] hover:text-[#ffd75e]"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
                             <MessageCircle className="w-3 h-3" />
                           </button>
                         )}
-                        <button onClick={() => setViewingPlayerProfile(p)} className="text-slate-400 hover:text-indigo-300" title="View profile">
+                        <button onClick={() => setViewingPlayerProfile(p)} className="text-[#9a90db] hover:text-[#ffd75e]" title="View profile">
                           <Eye className="w-3 h-3" />
                         </button>
                       </>
                     )}
-                    {!isMe && !isFriend && !isGuest && (
-                      <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-indigo-400 hover:text-indigo-300 disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
+                    {!isMe && !isFriend && !isGuest && !targetIsGuest && (
+                      <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-[#9ba4ff] hover:text-[#ffd75e] disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
                         <UserPlus className="w-3 h-3" />
                       </button>
                     )}
@@ -1499,7 +1618,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             </div>
             {/* Round 8: the quick-moderate reason box (admin only) */}
             {moderating && isAdminUser && (
-              <div className="mt-2 p-2 rounded-lg border border-white/10 bg-slate-800/70 space-y-1.5" data-testid="wb-quick-moderate-box">
+              <div className="mt-2 p-2 rounded-lg space-y-1.5" style={{ background: 'rgba(36, 30, 99, 0.85)', border: '2px solid #0a0724' }} data-testid="wb-quick-moderate-box">
                 <p className="text-[10px] font-semibold text-white/80 flex items-center gap-1 break-words">
                   {moderating.action === "ban"
                     ? <><Ban className="w-3 h-3 text-red-400 shrink-0" /> Ban {moderateText(moderating.username)}</>
@@ -1515,23 +1634,23 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   }}
                   placeholder="Reason..."
                   maxLength={200}
-                  className="w-full bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white placeholder-white/30 focus:outline-none focus:border-red-500/50"
+                  className="w-full bg-[#1d1850] border-[1.5px] border-[#0a0724] rounded-lg px-2 py-1 text-[11px] text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#ffd75e]"
                 />
                 <div className="flex gap-1.5">
                   <button
                     onClick={confirmModerate}
                     disabled={!modReason.trim() || commandBusyRef.current}
-                    className={`flex-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${moderating.action === "ban" ? "bg-red-600 hover:bg-red-500" : "bg-amber-600 hover:bg-amber-500"}`}
+                    className={`flex-1 rounded-lg px-2 py-1 text-[10px] font-bold text-white transition-all hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed ${moderating.action === "ban" ? "bg-gradient-to-b from-[#ff6b5e] to-[#ef4d40] border-2 border-[#0a0724]" : "bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-2 border-[#0a0724]"}`}
                   >
                     {moderating.action === "ban" ? "Ban" : "Warn"}
                   </button>
-                  <button onClick={() => setModerating(null)} className="flex-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-slate-300 bg-slate-700 hover:bg-slate-600 transition-colors">
+                  <button onClick={() => setModerating(null)} className="flex-1 rounded-lg px-2 py-1 text-[10px] font-bold text-[#cfc8f7] bg-[#241e63] border-2 border-[#4a4288] hover:bg-[#362f8a] transition-colors">
                     Cancel
                   </button>
                 </div>
               </div>
             )}
-            <Button variant="ghost" size="sm" className="w-full text-slate-400 mt-2 text-xs" onClick={() => { setShowPlayers(false); setModerating(null); }}>Close</Button>
+            <Button variant="ghost" size="sm" className="w-full text-[#9a90db] mt-2 text-xs hover:text-white" onClick={() => { setShowPlayers(false); setModerating(null); }}>Close</Button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1542,27 +1661,28 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       <AnimatePresence>
         {dmChatWith && !isGuest && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
-            className={`absolute right-3 w-72 max-w-[calc(100vw-1.5rem)] bg-slate-900/90 backdrop-blur-xl rounded-xl border border-indigo-500/30 z-40 overflow-hidden ${isTestPlay ? 'top-10' : 'top-14'}`}
+            className={`absolute right-3 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl overflow-hidden z-40 ${isTestPlay ? 'top-10' : 'top-14'}`}
+            style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}
             data-testid="wb-ingame-dm-card">
             {/* Header: who you are texting + view profile + close */}
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-white/10">
+            <div className="flex items-center gap-2 px-3 py-2" style={{ background: 'linear-gradient(180deg, #7b84ff, #5865f2)', borderBottom: '2.5px solid #0a0724' }}>
               <AvatarIcon avatar={remotePlayers.find(rp => rp.username === dmChatWith)?.avatar || DEFAULT_AVATAR} size={20} />
-              <span className="text-xs font-bold text-white truncate flex-1">{moderateText(dmChatWith)}</span>
-              <button onClick={() => setViewingPlayerProfile(dmChatWith)} className="text-slate-400 hover:text-indigo-300" title="View profile">
+              <span className="text-xs font-bold text-white truncate flex-1" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(dmChatWith)}</span>
+              <button onClick={() => setViewingPlayerProfile(dmChatWith)} className="text-white/70 hover:text-white" title="View profile">
                 <Eye className="w-3.5 h-3.5" />
               </button>
-              <button onClick={closeDmChat} className="text-slate-400 hover:text-white" title="Close chat" data-testid="wb-ingame-dm-close">
+              <button onClick={closeDmChat} className="text-white/70 hover:text-white" title="Close chat" data-testid="wb-ingame-dm-close">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
             {/* The messages */}
             <div ref={dmScrollRef} className="max-h-44 overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-white/10">
-              {dmMessages.length === 0 && <p className="text-xs text-slate-500 text-center py-3">No messages yet. Say hi!</p>}
+              {dmMessages.length === 0 && <p className="text-xs text-[#7a73b5] text-center py-3">No messages yet. Say hi!</p>}
               {dmMessages.map((m, i) => {
                 const isMine = (m.from ?? m.sender) === user.username;
                 return (
                   <div key={i} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[80%] px-2.5 py-1 rounded-lg text-[11px] break-words ${isMine ? "bg-indigo-600 text-white" : "bg-slate-700 text-slate-200"}`}>
+                    <div className={`max-w-[80%] px-2.5 py-1 rounded-lg text-[11px] break-words ${isMine ? "bg-[#ffc93c] text-[#241e63] font-semibold" : "bg-[#241e63] text-[#cfc8f7] border border-[#4a4288]/40"}`}>
                       {moderateText(m.content)}
                     </div>
                   </div>
@@ -1570,7 +1690,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               })}
             </div>
             {/* Input */}
-            <div className="p-2 border-t border-white/10">
+            <div className="p-2 border-t-2 border-[#0a0724]">
               <div className="flex gap-1.5">
                 <input
                   value={dmInput}
@@ -1578,17 +1698,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   placeholder="Type a message..."
                   maxLength={500}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void sendDmInGame(); } }}
-                  className="flex-1 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-white placeholder-white/30 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/30 transition-all"
+                  className="flex-1 bg-[#1d1850] border-[1.5px] border-[#0a0724] rounded-lg px-2.5 py-1.5 text-[11px] text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#ffd75e] transition-all"
                 />
                 <button
                   onClick={() => void sendDmInGame()}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg px-2.5 py-1.5 transition-colors"
+                  className="text-white rounded-lg px-2.5 py-1.5 transition-all hover:brightness-110 active:translate-y-0.5"
+                  style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2px solid #0a0724', boxShadow: '0 2px 0 #060417' }}
                   title="Send"
                 >
                   <Send className="w-3 h-3" />
                 </button>
               </div>
-              <p className="text-[9px] text-slate-500 mt-1">Private message · they see it instantly</p>
             </div>
           </motion.div>
         )}
@@ -1600,9 +1720,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       <AnimatePresence>
         {showCommands && isAdminUser && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
-            className={`absolute right-3 w-60 bg-slate-900/90 backdrop-blur-xl rounded-xl border border-red-500/30 p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`}
+            className={`absolute right-3 w-60 rounded-xl p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`}
+            style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}
             data-testid="wb-admin-commands-panel">
-            <h4 className="text-sm font-bold text-white mb-2 flex items-center gap-2"><SquareTerminal className="w-4 h-4 text-red-400" /> Commands</h4>
+            <h4 className="text-sm font-bold text-white mb-2 flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><SquareTerminal className="w-4 h-4 text-[#ff9a8a]" /> Commands</h4>
             <div className="space-y-1">
               {((): { cmd: string; fill: string; desc: string }[] => {
                 const base: { cmd: string; fill: string; desc: string }[] = [
@@ -1631,15 +1752,15 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                       document.querySelector<HTMLInputElement>('input[placeholder*="Press Enter to chat"]')?.focus();
                     }, 50);
                   }}
-                  className="w-full text-left p-1.5 rounded-lg bg-slate-800/50 hover:bg-red-600/20 transition-colors"
+                  className="w-full text-left p-1.5 rounded-lg bg-[#241e63]/80 border border-[#4a4288]/40 hover:bg-[#ff6b5e]/25 hover:border-[#ff6b5e]/50 transition-colors"
                 >
-                  <span className="text-[11px] font-mono text-red-300">{c.cmd}</span>
-                  <span className="block text-[10px] text-slate-400">{c.desc}</span>
+                  <span className="text-[11px] font-mono text-[#ffd75e]">{c.cmd}</span>
+                  <span className="block text-[10px] text-[#9a90db]">{c.desc}</span>
                 </button>
               ))}
             </div>
-            <p className="text-[9px] text-slate-500 mt-2">Click a command to type it in chat. Only admins can run them.</p>
-            <Button variant="ghost" size="sm" className="w-full text-slate-400 mt-1 text-xs" onClick={() => setShowCommands(false)}>Close</Button>
+            <p className="text-[9px] text-[#7a73b5] mt-2">Click a command to type it in chat. Only admins can run them.</p>
+            <Button variant="ghost" size="sm" className="w-full text-[#9a90db] mt-1 text-xs hover:text-white" onClick={() => setShowCommands(false)}>Close</Button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1651,11 +1772,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50"
             onClick={() => setShowInGameSettings(false)}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} onClick={(e) => e.stopPropagation()}>
-              <Card className="bg-slate-900 border-indigo-500/30 w-[300px]">
-                <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Settings className="w-5 h-5 text-indigo-400" /> Game Settings</CardTitle></CardHeader>
+              <Card className="w-[300px] text-[#f4f1ff]" style={{ background: '#2a246e', border: '2.5px solid #0a0724', borderRadius: 14, boxShadow: '0 5px 0 #060417' }}>
+                <CardHeader className="pb-2"><CardTitle className="text-lg text-[#ffd75e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><Settings className="w-5 h-5 text-[#9ba4ff]" /> Game Settings</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                   <div>
-                    <div className="flex items-center justify-between mb-1"><span className="text-sm text-slate-300">Volume</span><span className="text-xs text-slate-400">{gameVolume}%</span></div>
+                    <div className="flex items-center justify-between mb-1"><span className="text-sm text-[#cfc8f7] font-semibold">Volume</span><span className="text-xs text-[#9a90db]">{gameVolume}%</span></div>
                     {/* v1.9.4: the in-game slider now ALSO saves the volume to the
                         device settings, so this slider and the Settings one are
                         always the very same value. The shared master gain applies
@@ -1664,51 +1785,51 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-sm text-slate-300">Mobile Controls</span>
-                      <span className="text-[10px] text-slate-500">applies instantly</span>
+                      <span className="text-sm text-[#cfc8f7] font-semibold">Mobile Controls</span>
+                      <span className="text-[10px] text-[#7a73b5]">applies instantly</span>
                     </div>
                     <div className="flex gap-2">
                       <button
                         onClick={() => { setMobileControls("joystick"); saveVisualSettings({ mobile_controls: "joystick" }); }}
-                        className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${mobileControls === "joystick" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === "joystick" ? "bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-2 border-[#241e63]" : "bg-[#241e63] text-[#9a90db] border-2 border-[#4a4288] hover:bg-[#362f8a]"}`}
                       >
                         Joystick
                       </button>
                       <button
                         onClick={() => { setMobileControls("dpad"); saveVisualSettings({ mobile_controls: "dpad" }); }}
-                        className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${mobileControls === "dpad" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === "dpad" ? "bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-2 border-[#241e63]" : "bg-[#241e63] text-[#9a90db] border-2 border-[#4a4288] hover:bg-[#362f8a]"}`}
                       >
                         D-Pad
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">Style for the on-screen controls (turn them on with the phone icon). Also in main Settings.</p>
+                    <p className="text-[10px] text-[#7a73b5] mt-1">Style for the on-screen controls (turn them on with the phone icon). Also in main Settings.</p>
                   </div>
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-slate-300">Animations</span>
+                      <span className="text-sm text-[#cfc8f7] font-semibold">Animations</span>
                       <button
                         onClick={() => setAnimationsEnabled(!animationsEnabled)}
-                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${animationsEnabled ? "bg-gradient-to-r from-indigo-500 to-violet-500" : "bg-slate-700"}`}
+                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${animationsEnabled ? "bg-gradient-to-r from-[#6ff09a] to-[#3ecf6a]" : "bg-[#4a4288]"}`}
                       >
                         <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${animationsEnabled ? "left-6" : "left-0.5"}`} />
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">Camera shake, squash &amp; stretch, FOV kick, head bob</p>
+                    <p className="text-[10px] text-[#7a73b5] mt-1">Camera shake, squash &amp; stretch, FOV kick, head bob</p>
                   </div>
                   {/* v6.2.2: floating HP bars over other players (user request). */}
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-slate-300">Other Players' HP Bars</span>
+                      <span className="text-sm text-[#cfc8f7] font-semibold">Other Players' HP Bars</span>
                       <button
                         onClick={() => { const next = !showHpBars; setShowHpBars(next); saveVisualSettings({ show_player_hp_bars: next }); }}
-                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${showHpBars ? "bg-gradient-to-r from-red-500 to-rose-500" : "bg-slate-700"}`}
+                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${showHpBars ? "bg-gradient-to-r from-[#ff9a8a] to-[#ff6b5e]" : "bg-[#4a4288]"}`}
                       >
                         <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${showHpBars ? "left-6" : "left-0.5"}`} />
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">Show the small health bar above other players' heads. Your own health stays in the corner HUD.</p>
+                    <p className="text-[10px] text-[#7a73b5] mt-1">Show the small health bar above other players' heads. Your own health stays in the corner HUD.</p>
                   </div>
-                  <Button variant="outline" className="w-full border-slate-600 text-slate-300" onClick={() => setShowInGameSettings(false)}>Close</Button>
+                  <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white font-bold" onClick={() => setShowInGameSettings(false)}>Close</Button>
                 </CardContent>
               </Card>
             </motion.div>
@@ -1748,18 +1869,19 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
           >
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="max-w-md">
-              <Card className="bg-slate-900 border-amber-500/40">
+              <Card className="text-[#f4f1ff]" style={{ background: '#2a246e', border: '2.5px solid #0a0724', borderRadius: 14, boxShadow: '0 5px 0 #060417' }}>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-white flex items-center gap-2">
-                    <TriangleAlert className="w-5 h-5 text-amber-400" />
+                  <CardTitle className="text-lg text-[#ffd75e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}>
+                    <TriangleAlert className="w-5 h-5 text-[#ffd75e]" />
                     Already Playing This Game
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <p className="text-sm text-slate-300 leading-relaxed">{moderateText(duplicateWarning)}</p>
-                  <p className="text-xs text-slate-500">You were disconnected from this game. Only one window can play with the same account at a time.</p>
+                  <p className="text-sm text-[#cfc8f7] leading-relaxed">{moderateText(duplicateWarning)}</p>
+                  <p className="text-xs text-[#9a90db]">You were disconnected from this game. Only one window can play with the same account at a time.</p>
                   <Button
-                    className="w-full bg-amber-600 hover:bg-amber-500 text-white"
+                    className="w-full text-[#241e63] font-bold"
+                    style={{ background: 'linear-gradient(180deg, #ffe08a 0%, #ffc93c 100%)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 #060417' }}
                     onClick={() => { setDuplicateWarning(null); onExit(); }}
                   >
                     Leave Game

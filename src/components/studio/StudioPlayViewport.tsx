@@ -89,9 +89,9 @@ import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
 // the client prediction and the server authority step identical math.
 import {
   CHAR_WALK_SPEED, CHAR_SPRINT_MULT, CHAR_JUMP_SPEED, JUMP_COOLDOWN_SECONDS,
-  JUMP_HORIZONTAL_KEEP, AIR_MOVE_FACTOR, AIR_RELEASE_DECAY,
+  JUMP_HORIZONTAL_KEEP, AIR_MOVE_FACTOR, AIR_RELEASE_DECAY, createJumpLatch,
 } from '@/lib/game-engine/character-constants';
-import { reportInput, reportState, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, CHAR_INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS, CLIENT_REPORT_INTERVAL_MS } from '@/lib/netcode-bridge';
+import { reportPlayerState, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
 
 // ─── 1.0.1 (user request: "jumping and walking won't shoot the character
 // forward") ───
@@ -195,35 +195,26 @@ const DEATH_DURATION = 1.35;
 const SCREAM_VOLUME = 0.77; // 40% louder than v13.7's 0.55
 const DEBRIS_LIFE = 1.15;   // seconds a debris bit flies before fading out
 
-// ─── v6.2.6: authority drift valve thresholds (see the selfCorr block) ───
-// The local prediction is YOUR view; the server's simulation is what
-// everyone else watches. Normal latency keeps the two within a couple
-// of studs, so only these cases ever snap the local body back:
-const AUTHORITY_SNAP_TELEPORT_STUDS = 20; // teleport-class gap snaps NOW
-const AUTHORITY_DRIFT_STUDS = 7;          // medium gap arms the timer
-const AUTHORITY_DRIFT_GRACE_MS = 2500;   // armed gap may persist this long
-const AUTHORITY_SYNC_STUDS = 2.5;         // one-time boot handoff gate
-
-// ─── v6.2.6: hybrid - local feel for YOU, server truth for everyone else ───
-// v6.2.5 made your own character a pure server object rendered from an
-// interpolation buffer: smooth and conflict-free, but every control made
-// a full round trip before YOUR OWN character moved. v6.2.6 (user
-// request) splits the two jobs:
-//   • YOUR VIEW: the full singleplayer controller - a local character
-//     body in the cannon world, instant input, local momentum, coyote
-//     time, jumps, squash and stretch, footsteps, head bob. Exactly the
-//     "before everything" feel, in every mode.
-//   • EVERYONE ELSE'S VIEW OF YOU: the gamehost keeps simulating your
-//     character from the instantly-flushed input stream (30 Hz snapshots,
-//     jump-on-arrival, server-side latch animations) - the same v6.2.5
-//     broadcast, interpolated on every other screen.
-//   • The authority owns ONLY what it alone can know: death (startDeath
-//     on the dying rising edge), respawn (body snap on the falling edge),
-//     hp, plus a TELEPORT-CLASS drift valve. No continuous correction
-//     ever fights the local prediction.
-//   • If the authority goes silent > 5 s (relay-only legacy instances, a
-//     dead gamehost) the local path already owns everything - void
-//     death, hp death, teleports, when_touched resume seamlessly.
+// ─── v6.2.6: ROBLOX-STYLE NETWORK OWNERSHIP for your own character ───
+// The server-side character simulation is DISABLED (saved at
+// world-runtime.legacy-player-sim.v625.ts.bak). Instead, exactly like
+// Roblox's network ownership:
+//   • This client IS the simulation of its own character - the FULL
+//     singleplayer path (local pill body, instant input, local walls,
+//     local jumps), both in singleplayer AND multiplayer.
+//   • A 0.25 s state report (reportPlayerState in netcode-bridge) tells
+//     the server where the character is; it relays that to everyone
+//     else, who render it with buffered interpolation (sampleInterp at
+//     ~300 ms). If someone lags, their character still moves smoothly
+//     on every screen.
+//   • The server keeps only the LIFE state: hp, the death animation
+//     timer, respawn positions, teleport rules, void deaths, and the
+//     light checks (a report moving > 500 studs in one period is
+//     rejected). Forced positions arrive as one-shot tp flags that
+//     teleport the local body (applyServerTeleport).
+//   • If the server goes silent > 5 s the character keeps playing
+//     locally - only the life-state ownership falls back to the classic
+//     singleplayer behavior.
 
 interface DeathBit {
   mesh: THREE.Mesh;
@@ -640,58 +631,34 @@ function GamePlayerCharacter({
   const lastPositionBroadcast = useRef(0);
   const lastHPRef = useRef(100);  // tracks previous health for death detection
 
-  // ─── v1.1: server-authoritative multiplayer support ───
-  // jumpIntentRef captures the FRAME a jump was requested (keyboard space or
-  // mobile jump) so reportInput can ship the edge to the authority; the
-  // reconciliation ref tracks the last applied server sequence.
-  const jumpIntentRef = useRef(false);
+  // ─── v1.1 + v6.2.6: multiplayer support ───
+  // ROBLOX-STYLE NETWORK OWNERSHIP: this client IS the simulation of its
+  // own character (the exact singleplayer path - local body, instant
+  // input, local walls and jumps). The server only owns the LIFE state:
+  //   • hp (rules modify it) -> the HUD,
+  //   • the dying flag (rules + void) -> startDeath on the rising edge,
+  //   • one-shot `tp` forced positions (spawn slot, respawn, teleport
+  //     rules) -> the local body teleports there,
+  // and it relays our 0.25 s state reports (reportPlayerState) to
+  // everyone else, who interpolate between them. If the authority goes
+  // silent > 5 s (relay-only legacy instances, a dead gamehost) the
+  // character keeps playing locally - only the life-state ownership
+  // falls back to the classic singleplayer behavior.
   const lastSelfSeqRef = useRef(0);
   const lastServerHpRef = useRef(-1);
-
-  // ─── v6.2.6: HYBRID authority state (multiplayer) ───
-  // The v6.2.5 model made your own character a pure server object - which
-  // fixed the stutter and the phantom pushes, but your OWN view rendered
-  // from a 100 ms interpolation buffer, so your controls always felt a
-  // beat behind (everything you did had to make the round trip before
-  // your own character moved). THE v6.2.6 MODEL (user request: "keep this
-  // for the server and other people watching, but make your own character
-  // look and walk like singleplayer"):
-  //   • The LOCAL prediction body + the full singleplayer controller run
-  //     in EVERY mode - input moves you on the very frame you press it,
-  //     with the classic local feel (momentum, coyote time, squash and
-  //     stretch, footsteps, head bob, landing shake).
-  //   • The server KEEPS its own simulation of you (fed by the same
-  //     instantly-flushed input stream) - that simulation is what every
-  //     OTHER player watches, interpolated exactly like v6.2.5.
-  //   • The authority contributes ONLY the things it alone can know:
-  //     death (startDeath on the dying rising edge), respawn (snap the
-  //     body to the server position on the falling edge), hp, and the
-  //     TELEPORT-CLASS drift safety valve. There is NO continuous
-  //     correction - normal play never touches the local view.
-  //   • If the authority goes silent > 5 s (relay-only legacy instances,
-  //     a dead gamehost) nothing changes locally: the body is still there
-  //     and the singleplayer path (void death, hp death, teleports,
-  //     when_touched) simply takes back over.
   const selfNetRef = useRef<{
     has: boolean;               // a self entry has arrived at least once
-    x: number; y: number; z: number;  // FEET position (authoritative, latest)
-    yaw: number;
-    vx: number; vy: number; vz: number; // server velocity across snapshots
-    dying: boolean;
-    anim?: { walking?: boolean; jumping?: boolean; sprint?: boolean };
+    dying: boolean;             // the authority's death flag (latest)
     receivedAt: number;         // performance.now() of the last entry
-  }>({ has: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, dying: false, receivedAt: 0 });
-  const prevSelfAnimRef = useRef<{ dying: boolean }>({ dying: false });
-  // One-time handoff flag: when the authority first comes alive (or comes
-  // BACK after going silent), the local body aligns to the server position
-  // ONCE so both simulations start in sync, then prediction takes over.
-  const authoritySyncedRef = useRef(false);
-  // When the sustained drift valve armed (performance.now() of the first
-  // frame the local view drifted past AUTHORITY_DRIFT_STUDS; 0 = clean).
-  // See the drift valve in the selfCorr block below.
-  const authorityDivergeSinceRef = useRef(0);
+  }>({ has: false, dying: false, receivedAt: 0 });
+  const prevSelfDyingRef = useRef(false);
+  // v6.2.6: the jump LATCH for the reported anim flag - exactly one
+  // rising edge (the jump) and one falling edge (the landing) per hop,
+  // so remote viewers never see the jump animation twice.
+  const jumpLatchRef = useRef(createJumpLatch());
   // The CharacterRoot part resolved once per physics world (spawn point +
-  // hitbox height feed the camera and the respawn point).
+  // hitbox height feed the camera and the fallbacks even while the server
+  // owns the life state).
   const charRootRef = useRef<import('@/lib/studio-store').StudioPart | null>(null);
   const rootResolvedRef = useRef(false);
 
@@ -736,7 +703,6 @@ function GamePlayerCharacter({
       // Jump (with buffer)
       if (e.key === ' ') {
         jumpBufferTimer.current = 0.12;
-        jumpIntentRef.current = true; // v1.1: ship the edge to the authority
         e.preventDefault();
       }
 
@@ -774,6 +740,13 @@ function GamePlayerCharacter({
       }
     };
     const handleWheel = (e: WheelEvent) => {
+      // v2.1 SCROLL FIX: only zoom the camera when the wheel scrolls over
+      // the GAME CANVAS itself. The listener lives on window, so without
+      // this gate it swallowed (preventDefault) EVERY wheel event on the
+      // page — including the ones meant to scroll pop-ups (the player
+      // profile modal, in-game settings, the DM card...), which made those
+      // unscrollable while a game was running.
+      if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target))) return;
       e.preventDefault();
       // Scroll all the way in → enter first person
       const newDist = Math.max(2, Math.min(30, cameraDistTarget.current + e.deltaY * 0.01));
@@ -782,7 +755,13 @@ function GamePlayerCharacter({
       else if (newDist >= 4) firstPersonRef.current = false;
       if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
     };
-    const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+    // v2.1: same gate for the context menu — right-click stays free inside
+    // pop-ups (copy a username, open in new tab...) and is only suppressed
+    // over the play canvas, where it used to fight the camera drag.
+    const handleContextMenu = (e: MouseEvent) => {
+      if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target as Node))) return;
+      e.preventDefault();
+    };
 
     // Touch camera
     const canvasEl = gl.domElement;
@@ -918,6 +897,36 @@ function GamePlayerCharacter({
     };
   }, [scene]);
 
+  // ─── v6.2.6: apply a server-forced position to the local body ───
+  // Spawn slots, respawns and teleport_player rules arrive as one-shot tp
+  // flags in the self entry. The local body teleports there (no glide), the
+  // camera snaps (no cross-map swoop), and the jump latch resets so the
+  // reported anim state stays coherent.
+  const applyServerTeleport = useCallback((target: { x: number; y: number; z: number }) => {
+    const world = physicsWorldRef.current as PhysicsWorld | null;
+    const body = charBodyRef.current;
+    if (body && world) {
+      world.teleportCharacterBody(target);
+    }
+    playerPos.current = [target.x, target.y, target.z];
+    playerVelX.current = 0;
+    playerVelY.current = 0;
+    playerVelZ.current = 0;
+    wasGroundedRef.current = true;
+    coyoteTimer.current = 0;
+    jumpBufferTimer.current = 0;
+    walkPhase.current = 0;
+    squashRef.current = 1;
+    // Snap the follow camera next to the new position (the spring-damper
+    // would otherwise swoop across the map).
+    camPosRef.current.set(target.x + 10, target.y + 8, target.z + 12);
+    camLookRef.current.set(target.x, target.y + 1, target.z);
+    useStudioStore.getState().setPlayState({
+      characterPosition: { x: target.x, y: target.y, z: target.z },
+      characterVelocity: { x: 0, y: 0, z: 0 },
+    });
+  }, []);
+
   // ─── Main frame loop ───
   useFrame((state, delta) => {
     const dt = Math.min(delta, 1 / 30);
@@ -930,7 +939,6 @@ function GamePlayerCharacter({
     // Mobile jump (with buffer)
     if (mobileInputRef.jump) {
       jumpBufferTimer.current = 0.12;
-      jumpIntentRef.current = true; // v1.1: ship the edge to the authority
       mobileInputRef.jump = false;
     }
 
@@ -940,18 +948,15 @@ function GamePlayerCharacter({
     jumpCooldownTimer.current -= dt;
     if (isGrounded.current) coyoteTimer.current = 0.1;
 
-    // ─── v6.2.6: is the AUTHORITY alive? ───
-    // While the gamehost's snapshots are fresh (it re-keyframes everyone at
-    // least every 2s, so 5s of silence = the authority is gone) the server
-    // is the source of truth for the things only it can know: death,
-    // respawn, hp, and the drift valve. Your own view stays local (the
-    // singleplayer controller below); the server's simulation of you is
-    // what everyone ELSE watches. When the authority is NOT live
-    // (singleplayer, Test Play, relay-only legacy instances, the boot
-    // grace, or the authority died mid-session) the local path owns
-    // everything: void death, hp death, teleports, when_touched.
+    // ─── v6.2.6: is the SERVER LINKED? ───
+    // The local character simulation ALWAYS runs (this client owns its
+    // body, Roblox-style). "Linked" only decides who owns the LIFE state
+    // (death, respawn, hp, teleports): while the gamehost's snapshots are
+    // fresh (it re-keyframes everyone at least every 2s, so 5s of silence
+    // = the link is gone) the server's flags drive those; otherwise the
+    // classic singleplayer triggers take over.
     const serverModeActive = useStudioStore.getState().netcode.mode === 'server';
-    const authorityLive = serverModeActive && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
+    const serverLinked = serverModeActive && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
 
     // ─── Movement input (camera-relative) ───
     const forward = _forward.current.set(-Math.sin(cameraYaw.current), 0, -Math.cos(cameraYaw.current));
@@ -981,49 +986,32 @@ function GamePlayerCharacter({
     const len = Math.sqrt(inputX * inputX + inputZ * inputZ);
     const isWalking = len > 0.01;
 
-    // ─── v1.1 + v6.2.6 + v6.2.8: server channels ───
-    // Two streams ride the same socket:
-    //   1. INPUT (SAVED, 30 Hz + instant edge flushes) - consumed only when
-    //      the server runs PLAYER_NETCODE_MODE=server-sim. Kept flowing so
-    //      the server can flip modes with zero client changes.
-    //   2. SELF STATE (v6.2.8, the Roblox-style relay, default) - your own
-    //      locally simulated transform + velocity + anim, shipped every
-    //      0.25 s (the bridge throttles). This is what everyone else sees.
-    //      Gated on the authority having introduced itself (selfNetRef.has)
-    //      so the first reports start from the server-assigned spawn slot,
-    //      not the world's marker (spawn-ring spacing stays meaningful).
-    if (serverModeActive) {
-      reportInput({
-        x: isWalking ? inputX / len : 0,
-        z: isWalking ? inputZ / len : 0,
-        jump: jumpIntentRef.current,
-        sprint: sprintRequested,
+    // ─── v6.2.6: the 0.25 s STATE REPORT (the whole player channel) ───
+    // The local character IS the simulation; this just tells the server
+    // where it is (the bridge throttles to PLAYER_REPORT_HZ) so it can run
+    // its light checks and relay us to everyone else. The jump flag comes
+    // from the latch so remote viewers see exactly one hop edge.
+    // v6.2.9 VOID DOUBLE-DEATH FIX: while OUR death animation plays with
+    // the server linked, the body is frozen AT THE DEATH SPOT - reporting
+    // it is pure noise, and the in-flight reports landing after the
+    // server's respawn used to re-arm its void check (a SECOND explosion
+    // at the spawn point + another full death wait). The server drops
+    // below-void reports for a grace window too; this halves the window.
+    if (serverModeActive && !(deathTimer.current > 0 && serverLinked)) {
+      reportPlayerState({
+        x: playerPos.current[0],
+        y: playerPos.current[1],
+        z: playerPos.current[2],
         yaw: playerRot.current,
+        walking: isWalking && isGrounded.current,
+        jumping: jumpLatchRef.current.value(),
+        sprint: isSprinting,
       });
-      if (selfNetRef.current.has) {
-        const selfBody = charBodyRef.current;
-        reportState({
-          x: playerPos.current[0],
-          y: playerPos.current[1],
-          z: playerPos.current[2],
-          vx: selfBody ? selfBody.velocity.x : 0,
-          vy: selfBody ? selfBody.velocity.y : 0,
-          vz: selfBody ? selfBody.velocity.z : 0,
-          yaw: playerRot.current,
-          walking: isWalking && deathTimer.current <= 0,
-          sprint: isWalking && sprintRequested,
-          jumping: !isGrounded.current && deathTimer.current <= 0,
-          grounded: isGrounded.current,
-        });
-      }
     }
-    jumpIntentRef.current = false;
+    jumpLatchRef.current.tick(isGrounded.current, dt);
 
-    // ─── v6.2.6: local prediction math runs in EVERY mode ───
-    // Input is applied to the local prediction body INSTANTLY below (the
-    // same code as singleplayer; in multiplayer this IS your view, and the
-    // instantly-reported input stream above keeps the server's copy of
-    // you tracking it for everyone else).
+    // Input is applied to the local body INSTANTLY below (the same code
+    // as singleplayer - in multiplayer this client owns its character).
     if (isWalking) {
       inputX = (inputX / len) * CHAR_WALK_SPEED * speedMult;
       inputZ = (inputZ / len) * CHAR_WALK_SPEED * speedMult;
@@ -1081,7 +1069,7 @@ function GamePlayerCharacter({
       rootResolvedRef.current = false;
     }
     // The CharacterRoot is resolved in EVERY mode (the camera height and
-    // the respawn point must exist even while the authority owns the body).
+    // the respawn point must always exist).
     if (world && !rootResolvedRef.current && !useStudioStore.getState().loadProgress.physicsPending) {
       let rootPart: import('@/lib/studio-store').StudioPart | null = null;
       useStudioStore.getState().objects.forEach((obj) => {
@@ -1107,28 +1095,16 @@ function GamePlayerCharacter({
       }
       rootResolvedRef.current = true;
     }
-    // v6.2.6: the LOCAL prediction body exists in EVERY mode - this IS
-    // the singleplayer controller, and in multiplayer it is YOUR view of
-    // your own character (the gamehost keeps its own copy for everyone
-    // else; see the one-time handoff below).
+    // v6.2.6: the local character body ALWAYS exists - in multiplayer this
+    // client IS the simulation of its own character (Roblox-style network
+    // ownership; the exact singleplayer path). The world only simulates
+    // static part proxies + this one dynamic body (see Viewport3D).
     if (world && !charBodyRef.current && rootResolvedRef.current
         && !useStudioStore.getState().loadProgress.physicsPending) {
       const root = charRootRef.current;
       const feet = { x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] };
-      // If the physics world was ever rebuilt mid-session while the server
-      // already had us somewhere, resume from the LIVE simulation position
-      // - the authority's when it is steering (the body materializes
-      // exactly where the server thinks you are), the local one otherwise -
-      // never back at the world's spawn marker (that would teleport the
-      // player backwards).
-      const resume = serverModeActive && selfNetRef.current.has;
-      const spawnFeetNow = resume
-        ? (authorityLive
-            ? { x: selfNetRef.current.x, y: selfNetRef.current.y, z: selfNetRef.current.z }
-            : { x: playerPos.current[0], y: playerPos.current[1], z: playerPos.current[2] })
-        : feet;
-      playerPos.current = [spawnFeetNow.x, spawnFeetNow.y, spawnFeetNow.z];
-      charBodyRef.current = world.addCharacterBody(spawnFeetNow, {
+      playerPos.current = [feet.x, feet.y, feet.z];
+      charBodyRef.current = world.addCharacterBody(feet, {
         size: root ? root.size : undefined,
         rotationDeg: root ? root.rotation : undefined,
       });
@@ -1174,13 +1150,12 @@ function GamePlayerCharacter({
       if (deathTimer.current <= 0) {
         // Death animation finished - respawn.
         deathTimer.current = 0;
-        // v6.2.6: respawn locally whenever the authority is NOT live
-        // (singleplayer, relay-only legacy instances, or the authority died
-        // mid-session). While it IS live, the server respawns the player -
-        // the dying falling edge in the selfCorr block teleports the local
-        // body there (doing it locally too would race the authority's
-        // respawn).
-        if (!authorityLive) {
+        // v6.2.6: respawn locally whenever the server is NOT linked
+        // (singleplayer, relay-only legacy instances, or the link died
+        // mid-session). While it IS linked, the server respawns us - the
+        // dying falling edge + tp in the self-correction block snaps the
+        // body there (doing it locally too would race the teleport).
+        if (!serverLinked) {
           if (body) world!.teleportCharacterBody({ x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] });
           playerPos.current = [...spawnRef.current];
           playerVelY.current = 0;
@@ -1195,33 +1170,6 @@ function GamePlayerCharacter({
       }
     }
 
-    // ─── v6.2.6: authority handoff (one-time) ───
-    // The moment the authority first comes alive (the session's first
-    // snapshot, or its return after going silent), align the local body to
-    // the server's position ONCE so the two simulations start in sync -
-    // then the local prediction owns the view and only the discrete
-    // authority events (death, respawn, the drift valve) ever move it
-    // again. A fresh boot is usually within a couple of studs anyway
-    // (input has been streaming since connect), so the gate only snaps
-    // when the two actually disagree.
-    if (authorityLive && !authoritySyncedRef.current && charBodyRef.current && world) {
-      authoritySyncedRef.current = true;
-      const s = selfNetRef.current;
-      if (s.has) {
-        const ddx = playerPos.current[0] - s.x;
-        const ddy = playerPos.current[1] - s.y;
-        const ddz = playerPos.current[2] - s.z;
-        if (ddx * ddx + ddy * ddy + ddz * ddz > AUTHORITY_SYNC_STUDS * AUTHORITY_SYNC_STUDS) {
-          world.teleportCharacterBody({ x: s.x, y: s.y, z: s.z });
-          playerPos.current = [s.x, s.y, s.z];
-          playerVelX.current = 0;
-          playerVelY.current = 0;
-          playerVelZ.current = 0;
-        }
-      }
-    } else if (!authorityLive) {
-      authoritySyncedRef.current = false;
-    }
     if (body) {
       // 1.0: rotate the hitbox with the character (see syncHitboxYaw).
       // Also exposes the live hitbox/visual yaw for E2E assertions.
@@ -1238,6 +1186,8 @@ function GamePlayerCharacter({
       // the body. Disabled while the death animation plays.
       // 1.0.1: the current horizontal velocity is scaled down at jump START
       // so a running jump is a hop, not a forward launch (user request).
+      // v6.2.6: the SAME impulse also sets the report latch (exactly one
+      // jump rising edge per hop for the remote viewers).
       const canJump = !dying && (grounded || coyoteTimer.current > 0);
       if (jumpBufferTimer.current > 0 && canJump && jumpCooldownTimer.current <= 0) {
         body.velocity.set(
@@ -1248,6 +1198,7 @@ function GamePlayerCharacter({
         coyoteTimer.current = 0;
         jumpBufferTimer.current = 0;
         jumpCooldownTimer.current = JUMP_COOLDOWN_SECONDS;
+        jumpLatchRef.current.onJump();
         // E2E testability hook (same family as __wbPlayCamera): counts real
         // jumps + stamps when each fired, so the 0.5s cooldown can be
         // asserted by timing presses relative to a REAL jump.
@@ -1331,57 +1282,25 @@ function GamePlayerCharacter({
       isGrounded.current = grounded;
       isJumping.current = !grounded && body.velocity.y > 0;
     } else {
-      // Physics world still loading (big map): hold state in ANY mode -
-      // at the authority's position when it is already steering (the body
-      // materializes exactly there, see the resume logic in the
-      // body-creation block above), else at the world's spawn point.
-      if (authorityLive && selfNetRef.current.has) {
-        playerPos.current = [selfNetRef.current.x, selfNetRef.current.y, selfNetRef.current.z];
-      } else {
-        playerPos.current = [...spawnPosition];
-      }
+      // Physics world still loading (big map): stand at spawn, hold state.
+      playerPos.current = [...spawnPosition];
       playerVelY.current = 0;
       wasGroundedRef.current = true;
       isGrounded.current = true;
       isJumping.current = false;
     }
 
-    // ─── v1.1 + v6.2.6: apply the authoritative self state ───
-    // Copies the latest snapshot into selfNetRef (velocity estimate, death
-    // flags, health) and fires the authority-driven EVENTS exactly once
-    // per change: death, respawn. Movement feel stays 100% local - and
-    // there is still NO reconciliation fighting the prediction (the
-    // v6.2.2 blend-fight and the v6.2.4 error-gate are both gone); the
-    // only correction that ever exists is the teleport-class drift valve
-    // below.
+    // ─── v6.2.6: apply the server's LIFE state for the local player ───
+    // The server owns hp, death and forced positions (spawn slot, respawn,
+    // teleport rules) - it never drives the movement itself. Events fire
+    // exactly once per change; there is no reconciliation because the
+    // local body IS the simulation.
     const selfCorr = getSelfCorrection();
     if (selfCorr && selfCorr.seq > lastSelfSeqRef.current) {
       lastSelfSeqRef.current = selfCorr.seq;
       const s = selfNetRef.current;
-      // Server velocity: v6.2.8 prefers the velocity the server ATTACHED to
-      // the entry (client-report mode echoes YOUR OWN reported velocity -
-      // exact, even mid-ramp); the across-snapshot finite difference stays
-      // as the fallback for older hosts that don't send one.
-      if (selfCorr.vel) {
-        s.vx = selfCorr.vel[0];
-        s.vy = selfCorr.vel[1];
-        s.vz = selfCorr.vel[2];
-      } else {
-        const prevX = s.has ? s.x : selfCorr.x;
-        const prevY = s.has ? s.y : selfCorr.y;
-        const prevZ = s.has ? s.z : selfCorr.z;
-        const dTs = Math.max(0.016, (selfCorr.receivedAt - s.receivedAt) / 1000);
-        s.vx = (selfCorr.x - prevX) / dTs;
-        s.vy = (selfCorr.y - prevY) / dTs;
-        s.vz = (selfCorr.z - prevZ) / dTs;
-      }
       s.has = true;
-      s.x = selfCorr.x;
-      s.y = selfCorr.y;
-      s.z = selfCorr.z;
-      s.yaw = selfCorr.yaw;
       s.dying = !!selfCorr.dying;
-      s.anim = selfCorr.anim;
       s.receivedAt = selfCorr.receivedAt;
       // Health is server-owned in multiplayer.
       if (selfCorr.hp !== lastServerHpRef.current) {
@@ -1392,110 +1311,44 @@ function GamePlayerCharacter({
         });
       }
       // The authority healed/respawned mid-death (hp back above 0, dying
-      // cleared): cancel the rest of the local death animation. The
-      // respawn edge below snaps the position.
+      // cleared): cancel the rest of the local death animation.
       if (!selfCorr.dying && selfCorr.hp > 0 && deathTimer.current > 0) {
         deathTimer.current = 0;
         walkPhase.current = 0;
         squashRef.current = 1;
       }
 
-      // ── v6.2.6: authority-driven EVENTS (fire exactly once per change) ──
-      // Movement feel (walk cycle, jump sound + stretch, landing squash,
-      // footsteps, FOV) is 100% LOCAL now - the singleplayer path fires it
-      // straight off the prediction body, exactly once per event. The
-      // authority contributes only the things it alone can know.
-      if (authorityLive) {
+      // ── authority-driven EVENTS (fire exactly once per change) ──
+      // A FRESH self entry in hand IS proof the authority is alive (this
+      // frame's serverLinked const was captured BEFORE s.has was set, so
+      // it would miss the very first entry - and its spawn-slot tp).
+      if (serverModeActive) {
         // Death straight from the authority's flag - the SAME startDeath()
         // the singleplayer death uses (debris burst, scream, explosion
-        // sound, camera shake): what YOU see is what everyone sees. The
-        // local hp/void triggers stay gated off while the authority is
-        // live so the body can never double-explode.
-        if (selfCorr.dying && !prevSelfAnimRef.current.dying) {
+        // sound, camera shake): what YOU see is what everyone sees.
+        if (selfCorr.dying && !prevSelfDyingRef.current) {
           startDeath();
           shakeAmount.current = animationsEnabled ? 0.9 : 0;
         }
-        // Respawn (or an authority heal mid-death): end the local death
-        // state and teleport the prediction body to the authoritative
-        // position so both simulations resume together at the spawn.
-        if (!selfCorr.dying && prevSelfAnimRef.current.dying) {
+        // Respawn (the dying falling edge + tp): end the local death state
+        // and teleport the body to the server's respawn point.
+        if (!selfCorr.dying && prevSelfDyingRef.current) {
           deathTimer.current = 0;
           walkPhase.current = 0;
           squashRef.current = 1;
-          if (charBodyRef.current && world) {
-            world.teleportCharacterBody({ x: selfCorr.x, y: selfCorr.y, z: selfCorr.z });
-          }
-          playerPos.current = [selfCorr.x, selfCorr.y, selfCorr.z];
-          playerRot.current = selfCorr.yaw;
-          playerVelX.current = 0;
-          playerVelY.current = 0;
-          playerVelZ.current = 0;
-          prevVelYRef.current = 0;
-          wasGroundedRef.current = true;
-          coyoteTimer.current = 0;
-          jumpBufferTimer.current = 0;
-          jumpCooldownTimer.current = 0;
-          touchedPartsRef.current.clear();
+          const target = selfCorr.tp
+            ? { x: selfCorr.tp.x, y: selfCorr.tp.y, z: selfCorr.tp.z }
+            : { x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] };
+          applyServerTeleport(target);
         }
-        prevSelfAnimRef.current.dying = !!selfCorr.dying;
+        prevSelfDyingRef.current = !!selfCorr.dying;
+        // A teleport rule while alive (or the initial spawn slot arriving
+        // behind the load curtain): move the local body there. The tp flag
+        // rides exactly one snapshot, so this fires once per forced move.
+        if (selfCorr.tp && !prevSelfDyingRef.current) {
+          applyServerTeleport({ x: selfCorr.tp.x, y: selfCorr.tp.y, z: selfCorr.tp.z });
+        }
       }
-    }
-
-    // ─── v6.2.6: the drift safety valve (the ONLY position correction
-    // that ever touches the local view) ───
-    // The local prediction is YOUR view; the server's simulation is what
-    // everyone else watches. Normal latency keeps the two within a couple
-    // of studs, and the compare below dead-reckons the server forward to
-    // cancel even that. Only a TELEPORT-CLASS gap (a rule teleport we did
-    // not simulate locally, a missed respawn) snaps the body back
-    // immediately, or a medium gap that PERSISTS (a collision resolved
-    // differently around a server-corrected part) snaps after the grace
-    // period. Walking, jumping and falling never correct - the
-    // singleplayer feel is untouched.
-    if (authorityLive && selfNetRef.current.has) {
-      const s = selfNetRef.current;
-      const nowMs = performance.now();
-      const dyingNow = deathTimer.current > 0 || s.dying;
-      if (!dyingNow) {
-        // v6.2.8: the lead horizon covers a full report interval + margin
-        // (self entries arrive at the 0.25 s relay cadence now, not 33 ms),
-        // so the echoed position is dead-reckoned all the way up to "now"
-        // before it is compared against the local body.
-        const lead = Math.min(CLIENT_REPORT_INTERVAL_MS / 1000 + 0.15, 0.1 + (nowMs - s.receivedAt) / 1000);
-        const ddx = playerPos.current[0] - (s.x + s.vx * lead);
-        const ddy = playerPos.current[1] - (s.y + s.vy * lead);
-        const ddz = playerPos.current[2] - (s.z + s.vz * lead);
-        const err2 = ddx * ddx + ddy * ddy + ddz * ddz;
-        let snap = false;
-        if (err2 > AUTHORITY_SNAP_TELEPORT_STUDS * AUTHORITY_SNAP_TELEPORT_STUDS) {
-          snap = true; // teleport-class: rule teleport / missed respawn
-        } else if (err2 > AUTHORITY_DRIFT_STUDS * AUTHORITY_DRIFT_STUDS) {
-          if (authorityDivergeSinceRef.current === 0) {
-            authorityDivergeSinceRef.current = nowMs;
-          } else if (nowMs - authorityDivergeSinceRef.current > AUTHORITY_DRIFT_GRACE_MS) {
-            snap = true; // sustained: the two sims genuinely disagree
-          }
-        } else {
-          authorityDivergeSinceRef.current = 0;
-        }
-        if (snap) {
-          authorityDivergeSinceRef.current = 0;
-          if (charBodyRef.current && world) {
-            world.teleportCharacterBody({ x: s.x, y: s.y, z: s.z });
-          }
-          playerPos.current = [s.x, s.y, s.z];
-          playerRot.current = s.yaw;
-          playerVelX.current = 0;
-          playerVelY.current = 0;
-          playerVelZ.current = 0;
-          prevVelYRef.current = 0;
-          wasGroundedRef.current = true;
-        }
-      } else {
-        authorityDivergeSinceRef.current = 0;
-      }
-    } else {
-      authorityDivergeSinceRef.current = 0;
     }
 
     // Lazily build / tear down the green collider wireframe, then make it
@@ -1538,10 +1391,15 @@ function GamePlayerCharacter({
           }
         }
         // The pill is centered exactly on the body center (no offset).
-        // (v6.2.6: the local body exists in every mode, so the debug pill
-        // always has a real collider to follow.)
-        dbg.position.set(body.interpolatedPosition.x, body.interpolatedPosition.y, body.interpolatedPosition.z);
-        dbg.quaternion.set(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w);
+        // v6.2.3: while the authority drives the character there is no local
+        // body - the debug pill follows the interpolated server state.
+        if (body) {
+          dbg.position.set(body.interpolatedPosition.x, body.interpolatedPosition.y, body.interpolatedPosition.z);
+          dbg.quaternion.set(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w);
+        } else {
+          dbg.position.set(playerPos.current[0], playerPos.current[1] + hitboxHRef.current / 2, playerPos.current[2]);
+          dbg.quaternion.setFromEuler(new THREE.Euler(0, playerRot.current, 0));
+        }
         // E2E: expose the debug collider's geometry type (CapsuleGeometry).
         (window as any).__wbHitboxShape = pill ? pill.geometry.type : '';
       }
@@ -1560,12 +1418,11 @@ function GamePlayerCharacter({
     // like "when the player steps on this block" (placed on world parts)
     // NEVER fired. Now we fire on the WORLD parts the player overlaps, once
     // per contact (enter fires, leave re-arms).
-    // v6.2.6: while the authority is live, when_touched('player') is the
-    // SERVER's call (its own touch checks fire the rules engine there) -
-    // the local echo is explicitly gated off so a touch never fires twice.
-    // Relay-only legacy instances and the authority-died fallback still
-    // fire locally (the local sim IS the simulation then).
-    if ((grounded || justLanded) && !authorityLive) {
+    // v6.2.5: while the authority is live, when_touched('player') is the
+    // SERVER's call (its own touch checks fire the rules engine there);
+    // `grounded`/`justLanded` are local-body flags and stay false, so this
+    // whole block naturally only runs in local-prediction modes.
+    if (grounded || justLanded) {
       const newlyTouched: string[] = [];
       const stillTouched = new Set<string>();
       for (const cp of collisionParts) {
@@ -1589,8 +1446,9 @@ function GamePlayerCharacter({
     }
 
     // ─── Landing feedback ───
-    // (Runs in every mode now - the local body owns the landing feel, the
-    // same singleplayer feedback.)
+    // (Local prediction path only - the authority-driven landing squash +
+    // shake fires from the server's jump-latch falling edge in the selfCorr
+    // block above.)
     if (justLanded) {
       if (landedHard) {
         shakeAmount.current = animationsEnabled ? Math.min(1, impactSpeed * 2) : 0;
@@ -1607,14 +1465,12 @@ function GamePlayerCharacter({
     // v13.7: falling into the void now KILLS you (classic building game rule): the death
     // animation + scream play, then you respawn at the spawn point. HP hits
     // 0 for the duration (the HP bar drains) and is restored on respawn.
-    // v6.2.6: server-authoritative deaths come from the snapshots - while
-    // the authority is live, void deaths are ITS call (the dying flag +
-    // startDeath in the selfCorr block); firing locally too would
-    // double-explode the body. If the local sim falls somewhere the
-    // server's copy does not, the drift valve snaps it back.
+    // v6.2.6: while the server is LINKED, void deaths are ITS call (it
+    // watches the reported position, sets dying, and we startDeath on the
+    // rising edge); firing locally too would double-explode the body.
     {
       const voidY = (world as any)?.voidY ?? -50;
-      if (!authorityLive && playerPos.current[1] < voidY && body && deathTimer.current <= 0) {
+      if (!serverLinked && playerPos.current[1] < voidY && body && deathTimer.current <= 0) {
         useStudioStore.getState().setPlayState({ characterHealth: 0 });
         startDeath();
         shakeAmount.current = animationsEnabled ? 0.7 : 0;
@@ -1625,13 +1481,12 @@ function GamePlayerCharacter({
     // WeildCode rules (teleport_player, teleport_player_to_part) set
     // playState.teleportPosition to request a teleport. We pick it up here,
     // move the character hitbox to the new position, and clear the request.
-    // v6.2.6: while the authority is live the SERVER owns teleports (its
-    // snapshot carries the new position; the drift valve snaps the local
-    // body onto it) - the local request is only honored in local-prediction
-    // modes.
+    // v6.2.6: while the server is LINKED the rules run THERE (its tp flag
+    // comes back through the self entry and applyServerTeleport moves the
+    // body); the local request is only honored in local modes.
     {
       const tp = useStudioStore.getState().playState.teleportPosition;
-      if (tp && !authorityLive) {
+      if (tp && !serverLinked) {
         if (body) world!.teleportCharacterBody({ x: tp.x, y: tp.y, z: tp.z });
         playerPos.current = [tp.x, tp.y, tp.z];
         playerVelX.current = 0;
@@ -1646,12 +1501,12 @@ function GamePlayerCharacter({
     // bringing them to 0), play the death animation (tip over + scream) and
     // respawn when it ends. We use a ref to track the previous health so we
     // only trigger once per death (not every frame while HP is 0).
-    // v6.2.6: while the authority is live, death comes from the server's
-    // dying flag (the selfCorr block calls startDeath on the rising edge)
-    // - firing here too would double-explode the body.
+    // v6.2.6: while the server is LINKED, death comes from its dying flag
+    // (startDeath on the rising edge in the self-correction block) -
+    // firing here too would double-explode the body.
     {
       const currentHp = useStudioStore.getState().playState.characterHealth;
-      if (!authorityLive && currentHp <= 0 && lastHPRef.current > 0 && deathTimer.current <= 0) {
+      if (!serverLinked && currentHp <= 0 && lastHPRef.current > 0 && deathTimer.current <= 0) {
         // Player just died - explode into bits, respawn when it ends
         startDeath();
         shakeAmount.current = animationsEnabled ? 0.9 : 0;
@@ -1659,9 +1514,9 @@ function GamePlayerCharacter({
       lastHPRef.current = currentHp;
     }
 
-    // v6.2.6: walking/sprint for the feedback systems is the LOCAL input
-    // in every mode (the classic singleplayer path - your own view). The
-    // server's anim flags drive everyone ELSE's view of you.
+    // Walking/sprint for the feedback systems (always the LOCAL input -
+    // this client owns its character; the same values are reported to the
+    // server for everyone else).
     const effectiveWalking = isWalking;
     const effectiveSprint = isSprinting;
 
@@ -1689,11 +1544,11 @@ function GamePlayerCharacter({
       // v13.8: death = explode into bits. The body is HIDDEN instantly (no
       // tip-over animation at all - everything is cancelled), the debris
       // burst flies, and the body reappears at the respawn point.
-      // v6.2.4: while the authority is live, the SERVER owns when the death
-      // ends (its respawn snapshot) - the local 1.35s countdown can end a
-      // frame before that snapshot lands, and showing the body at the death
-      // spot for that gap would flash.
-      const dying = deathTimer.current > 0 || (authorityLive && selfNetRef.current.dying);
+      // v6.2.6: while the server is LINKED it owns when the death ends (its
+      // respawn tp) - the local 1.35s countdown can end a frame before that
+      // snapshot lands, and showing the body at the death spot for that gap
+      // would flash.
+      const dying = deathTimer.current > 0 || (serverLinked && selfNetRef.current.dying);
       groupRef.current.visible = !dying && !firstPersonRef.current;
       groupRef.current.rotation.x = 0;
       groupRef.current.rotation.z = 0;
@@ -1745,8 +1600,8 @@ function GamePlayerCharacter({
     // ─── v13.6: throttled store sync (~4Hz) ───
     // Keeps playState.characterPosition near-current for the physics sleep
     // range (centered on the player, not the spawn) and WeildCode rules,
-    // without per-frame store writes. v6.2.6: the velocities are the real
-    // local prediction values in every mode.
+    // without per-frame store writes. v6.2.6: the local body is always the
+    // simulation, so these are the real velocities in every mode.
     if (now - lastStoreSync.current > 250) {
       lastStoreSync.current = now;
       useStudioStore.getState().setPlayState({
@@ -1939,9 +1794,12 @@ function GamePlayerCharacter({
 
 /** 1.0.1: per-socketId live movement feed (see the MULTIPLAYER LAG FIX in
  * GamePlayer). Remote characters subscribe on mount and receive
- * position/rotation/anim/hp pushes WITHOUT any React re-render. */
+ * position/rotation/anim/hp pushes WITHOUT any React re-render.
+ * v6.2.6: `tp` marks a server-forced position (spawn slot, respawn,
+ * teleport rule) - the interpolation buffer snaps to it instead of
+ * gliding across the map. */
 export type RemoteUpdateSubscriber = (socketId: string, cb: (d: {
-  position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
+  position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean;
 }) => void) => () => void;
 
 function RemotePlayers({
@@ -2047,19 +1905,21 @@ function RemotePlayerCharacter({
   // snapshot / late mount). Both funnel into the same refs.
   const animRef = useRef(player.anim);
   const applyRemoteUpdate = useCallback((d: {
-    position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number;
+    position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean;
   }) => {
-    // v6.2.5: append to the interpolation buffer. A time gap larger than
+    // v6.2.6: append to the interpolation buffer. A time gap larger than
     // the cap (the player went idle - delta snapshots skip unchanged
     // players - or a packet hole) drops the stale samples so the render
     // picks up the FRESH position instead of creeping between two distant
-    // points; a teleport-class distance clears it to snap immediately.
+    // points; a teleport-class distance or a server tp flag (respawn /
+    // teleport rule / spawn slot) clears it to snap immediately.
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const prev = interpBuf.current[interpBuf.current.length - 1];
     if (prev) {
       const dxT = d.position[0] - prev.x, dyT = d.position[1] - prev.y, dzT = d.position[2] - prev.z;
       if (
-        now - prev.t > CHAR_INTERP_GAP_CAP_MS ||
+        d.tp ||
+        now - prev.t > INTERP_GAP_CAP_MS ||
         dxT * dxT + dyT * dyT + dzT * dzT > INTERP_TELEPORT_STUDS * INTERP_TELEPORT_STUDS
       ) {
         interpBuf.current = [];
@@ -2184,7 +2044,7 @@ function RemotePlayerCharacter({
     const sample = sampleInterp(
       interpBuf.current,
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) - REMOTE_INTERP_DELAY_MS,
-      CHAR_INTERP_GAP_CAP_MS,
+      INTERP_GAP_CAP_MS,
       INTERP_TELEPORT_STUDS,
     );
     if (sample) {
@@ -2504,6 +2364,13 @@ export interface StudioPlayViewportProps {
    * connection progress) - the connect starts the moment the curtain
    * appears, and this tells the player it is happening. */
   loadingStatus?: string;
+  /** v6.2.7: gate the loading curtain on the multiplayer join handshake.
+   * False keeps the curtain up ("until the player fully loads the server")
+   * - GamePlayer passes it true once the server is connected, the roster
+   * + the player's own entry have arrived, and the live world state was
+   * synced (or skipped on a fresh instance). Defaults to true (singleplayer
+   * / Test Play / solo fallback never wait on a server). */
+  serverReady?: boolean;
   /** Round 7 admin command "/show char-hitbox": draw the physics collider
    * (box + sled sphere) around every character — green for the local
    * player, cyan for remotes. */
@@ -2511,6 +2378,11 @@ export interface StudioPlayViewportProps {
   /** v6.2.2: show a small HP bar above every OTHER player's head in
    * multiplayer (user setting; your own HP stays in the corner HUD). */
   showRemoteHpBars?: boolean;
+  /** v2.1: the loading curtain's X button — quit the game BEFORE it
+   * finishes loading (a stuck/slow server, or you changed your mind).
+   * The parent's exit path unmounts the player, which leaves the
+   * instance and closes the socket — the player leaves completely. */
+  onQuitLoading?: () => void;
 }
 
 export function StudioPlayViewport({
@@ -2527,8 +2399,10 @@ export function StudioPlayViewport({
   loadingTitle,
   loadingSubtitle,
   loadingStatus,
+  serverReady = true,
   showCharacterHitboxes = false,
   showRemoteHpBars = true,
+  onQuitLoading,
 }: StudioPlayViewportProps) {
   // ─── Wire the HP bar to the real play state ───
   // The HP bar in GamePlayer reads from onHPChange(hp, max). Previously this
@@ -2552,8 +2426,12 @@ export function StudioPlayViewport({
   // curtain: opaque from the first frame (hides the canvas resize), the
   // spinning cube on its own GPU layer, a fade-in on mount and a fade-out
   // when the world + physics are ready.
+  // v6.2.7: in multiplayer the curtain ALSO waits for the server handshake
+  // (serverReady) - connected + roster + our own entry + the live world
+  // state synced (or skipped on a fresh instance) - so the first thing the
+  // player sees is the world as it actually is, not a stale snapshot.
   const [loadingDone, setLoadingDone] = useState(false);
-  const loadReady = !loadProgress.active && !loadProgress.physicsPending;
+  const loadReady = !loadProgress.active && !loadProgress.physicsPending && serverReady;
 
   return (
     <div className="w-full h-full relative">
@@ -2598,7 +2476,9 @@ export function StudioPlayViewport({
           "resize" glitch) and had no fade). Opaque from the first frame,
           cube spinning on its own GPU layer, fades in AND out. Stays up
           until BOTH the parts are mounted AND the physics world is built
-          (staged in batches) - so nothing pops in or lags after it fades. */}
+          (staged in batches) - and, in multiplayer, until the server has
+          been fully loaded (v6.2.7) - so nothing pops in or lags after it
+          fades. */}
       {!loadingDone && (
         <GameLoadingScreen
           gameName={loadingTitle || 'world'}
@@ -2606,6 +2486,7 @@ export function StudioPlayViewport({
           statusLine={loadingStatus}
           ready={loadReady}
           onDone={() => setLoadingDone(true)}
+          onCancel={onQuitLoading}
         />
       )}
     </div>

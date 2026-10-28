@@ -41,6 +41,18 @@ const FALLBACK_TEXTS = [
   "Thanks for reading me!",
 ];
 
+// Deterministic 0..1 "random" from an integer seed (mulberry32 finalizer).
+// Uses ONLY exactly-specified integer math (imul, >>>, ^) so Node SSR and
+// every browser engine compute the identical value - Math.random() here
+// used to render different particle styles on server vs client, which
+// tripped a React hydration mismatch on every single page load.
+const seededRand = (seed: number): number => {
+  let t = (seed + 0x6d2b79f5) >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
 export function NativeLaunchSplash() {
   const [splashText, setSplashText] = useState<string | null>(null);
   const [fading, setFading] = useState(false);
@@ -261,15 +273,17 @@ export function NativeLaunchSplash() {
     return () => clearTimeout(t);
   }, [fading]);
 
-  // 14 floating particles (same vibe as the desktop splash)
+  // 14 floating particles (same vibe as the desktop splash).
+  // seededRand() keeps the values identical between the SSR pass and the
+  // hydration pass (Math.random() made every load a mismatch).
   const particles = useMemo(
     () =>
       Array.from({ length: 14 }, (_, i) => ({
-        left: `${Math.random() * 100}%`,
-        top: `${58 + Math.random() * 42}%`,
-        size: 2 + Math.random() * 2.5,
-        duration: `${7 + Math.random() * 8}s`,
-        delay: `${-Math.random() * 10}s`,
+        left: `${seededRand(i * 5 + 1) * 100}%`,
+        top: `${58 + seededRand(i * 5 + 2) * 42}%`,
+        size: 2 + seededRand(i * 5 + 3) * 2.5,
+        duration: `${7 + seededRand(i * 5 + 4) * 8}s`,
+        delay: `${-seededRand(i * 5 + 5) * 10}s`,
         key: i,
       })),
     []

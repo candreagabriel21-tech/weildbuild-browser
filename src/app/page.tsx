@@ -3,11 +3,11 @@
 import { useEffect, useState, useCallback, useRef, useMemo, Suspense } from "react";
 import { io, Socket } from "socket.io-client";
 import { motion, AnimatePresence } from "framer-motion";
-import NextImage from "next/image";
 import type { UserData, ItemData, GameData, AvatarData, PrimitiveData, NotificationData } from "@/lib/store";
 import type { View } from "@/lib/store";
 import { useAuth, useItems, useGames, useFriends, useNotifications, apiFetch, saveSessionToken, loadSessionToken } from "@/lib/store";
-import { REALTIME_URL, API_URL, APP_VERSION, APP_VERSION_DISPLAY } from "@/lib/server-config";
+import { REALTIME_URL, API_URL, APP_VERSION, APP_VERSION_DISPLAY, mapSocketUrl } from "@/lib/server-config";
+import { SIMPLE_MODE } from "@/lib/simple-mode";
 import { loadVisualSettings, applyVisualSettings, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { classifyConnectionError, notifyConnectionFailure, checkMainServer } from "@/lib/connection";
 import { dispatchModeration, dispatchForceHome, FORCE_HOME_EVENT } from "@/lib/moderation";
@@ -81,7 +81,10 @@ export default function WeildBuildApp() {
   // two never talked and the toggle did nothing. The position now comes
   // from the device settings and updates LIVE through the same event the
   // Settings page fires on every click.
-  const [sidebarPosition, setSidebarPosition] = useState<"right" | "left" | "top" | "bottom">("right");
+  // v2.1: "top" is gone from the options (the top bar + page cards
+  // overlapped it); a device still holding the old "top" value falls
+  // back to the new default (left).
+  const [sidebarPosition, setSidebarPosition] = useState<"right" | "left" | "top" | "bottom">("left");
   // v1.9.3: the one time welcome popup for brand new accounts (shown
   // right after signup, then never again on this device).
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -175,8 +178,9 @@ export default function WeildBuildApp() {
       const s = loadVisualSettings(user?.visual_settings as any);
       applyVisualSettings(s);
       // v1.9.3: sidebar position from the DEVICE settings, updated live.
+      // v2.1: "top" is a retired option — fall back to left.
       const pos = s.sidebar_position;
-      setSidebarPosition(pos === "left" || pos === "top" || pos === "bottom" ? pos : "right");
+      setSidebarPosition(pos === "right" || pos === "left" || pos === "bottom" ? pos : "left");
     };
     apply();
     window.addEventListener(VISUAL_SETTINGS_CHANGED, apply);
@@ -497,13 +501,20 @@ export default function WeildBuildApp() {
     { key: "profile", icon: User, label: "Profile" },
     { key: "avatar", icon: Palette, label: "Avatar" },
     { key: "create", icon: Hammer, label: "Create" },
-    { key: "shop", icon: ShoppingBag, label: "Shop" },
-    { key: "inventory", icon: Package, label: "Inventory" },
+    // SIMPLE MODE: the shop, inventory and vote pages are shelved for
+    // now — the sidebar entries simply don't render. Flip SIMPLE_MODE
+    // back to false (src/lib/simple-mode.ts) to restore them.
+    ...(SIMPLE_MODE ? [] : [
+      { key: "shop", icon: ShoppingBag, label: "Shop" },
+      { key: "inventory", icon: Package, label: "Inventory" },
+    ] as { key: View; icon: any; label: string; badge?: number }[]),
     { key: "friends", icon: Users, label: "Friends" },
     { key: "settings", icon: Settings, label: "Settings" },
     // v1.0.1: the Vote page - view and vote on admin update ideas
     // (anonymous Yes/No thumbs). Sits right under Settings.
-    { key: "vote", icon: Vote, label: "Vote" },
+    ...(SIMPLE_MODE ? [] : [
+      { key: "vote", icon: Vote, label: "Vote" },
+    ] as { key: View; icon: any; label: string; badge?: number }[]),
     // v13.9: admin moderation panel — only for admins
     ...(user && (user.admin_role === "admin" || user.admin_role === "top_admin")
       ? [{ key: "admin" as View, icon: Shield, label: "Admin" }]
@@ -520,17 +531,17 @@ export default function WeildBuildApp() {
   const showSidebarChrome = !playingGame && view !== "create";
 
   return (
-    <div className={`${view === 'create' || playingGame ? 'h-screen' : 'min-h-screen'} flex flex-col`} style={{ background: view === 'create' ? '#020617' : `linear-gradient(to bottom right, var(--wb-bg-app), var(--wb-bg-app-via), var(--wb-bg-app-to))` }}>
+    <div className={`${view === 'create' || playingGame ? 'h-screen' : 'min-h-screen'} flex flex-col ${view === 'create' || playingGame ? '' : 'wb-app-bg'}`} style={{ background: view === 'create' ? '#020617' : undefined }}>
       {/* Optional update nudge - dismissible (roadmap 2.5) */}
       {versionGate === "available" && !bannerDismissed && !playingGame && view !== "create" && (
-        <div className="w-full bg-indigo-600/90 backdrop-blur-sm text-white text-xs sm:text-sm px-4 py-2 flex items-center justify-center gap-3 z-40">
+        <div className="w-full bg-gradient-to-r from-amber-300 to-yellow-400 text-[#241e63] border-b-[3px] border-[#241e63] text-xs sm:text-sm px-4 py-2 flex items-center justify-center gap-3 z-40">
           <Sparkles className="w-4 h-4 shrink-0" />
-          <span className="truncate">Update available - v{latestVersion} is out (you have {APP_VERSION_DISPLAY})!</span>
+          <span className="truncate font-bold">Update available - v{latestVersion} is out (you have {APP_VERSION_DISPLAY})!</span>
           <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-3 py-1 bg-white/15 hover:bg-white/25 rounded-full font-medium transition-colors shrink-0">
+            className="inline-flex items-center gap-1 px-3 py-1 bg-[#241e63] text-white hover:bg-[#3a3390] rounded-lg font-bold border-2 border-[#241e63] shadow-[0_2px_0_rgba(36,30,99,0.4)] transition-colors shrink-0">
             <Download className="w-3.5 h-3.5" /> Get it
           </a>
-          <button onClick={() => setBannerDismissed(true)} className="p-1 hover:bg-white/20 rounded-full shrink-0" aria-label="Dismiss">
+          <button onClick={() => setBannerDismissed(true)} className="p-1 hover:bg-black/10 rounded-full shrink-0" aria-label="Dismiss">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -541,9 +552,8 @@ export default function WeildBuildApp() {
           for desktop and made small screens unplayable. */}
       {showSidebarChrome && (
         <aside
-          className={`hidden md:flex fixed z-50 backdrop-blur-xl transition-all duration-300 ease-in-out ${isHorizontalSidebar ? 'flex-row items-center' : 'flex-col'}`}
+          className={`hidden md:flex fixed z-50 transition-all duration-300 ease-in-out wb-chrome ${isHorizontalSidebar ? 'flex-row items-center' : 'flex-col'}`}
           style={{
-            background: "var(--wb-bg-sidebar)",
             // Position & size based on sidebar position
             ...(isHorizontalSidebar
               ? {
@@ -553,8 +563,9 @@ export default function WeildBuildApp() {
                   right: 0,
                   height: sidebarH,
                   width: '100%',
-                  borderBottom: sidebarPosition === 'top' ? '1px solid var(--wb-border)' : undefined,
-                  borderTop: sidebarPosition === 'bottom' ? '1px solid var(--wb-border)' : undefined,
+                  borderBottom: sidebarPosition === 'top' ? '3px solid #241e63' : undefined,
+                  boxShadow: sidebarPosition === 'bottom' ? '0 -4px 0 rgba(36,30,99,0.35)' : undefined,
+                  borderTop: sidebarPosition === 'bottom' ? '3px solid #241e63' : undefined,
                 }
               : {
                   top: 0,
@@ -563,32 +574,42 @@ export default function WeildBuildApp() {
                   right: sidebarPosition === 'right' ? 0 : undefined,
                   width: sidebarW,
                   height: '100%',
-                  borderRight: sidebarPosition === 'left' ? '1px solid var(--wb-border)' : undefined,
-                  borderLeft: sidebarPosition === 'right' ? '1px solid var(--wb-border)' : undefined,
+                  borderRight: sidebarPosition === 'left' ? '3px solid #241e63' : undefined,
+                  boxShadow: sidebarPosition === 'left' ? '4px 0 0 rgba(36,30,99,0.35)' : undefined,
+                  borderLeft: sidebarPosition === 'right' ? '3px solid #241e63' : undefined,
                 }),
           }}
         >
-          <div className={`${isHorizontalSidebar ? "px-3 flex items-center gap-2 h-full" : "p-3 flex items-center gap-2 border-b border-indigo-500/10"}`} style={{ transition: 'all 0.3s ease-in-out' }}>
+          <div className={`${isHorizontalSidebar ? "px-3 flex items-center gap-2 h-full" : "p-3 flex items-center gap-2 border-b-2 border-black/25"}`} style={{ transition: 'all 0.3s ease-in-out' }}>
             {!sidebarCollapsed && (
               <>
-                <NextImage src="/logos/logo.png" alt="WB" width={28} height={28} className="rounded-lg shrink-0" unoptimized />
-                {!isHorizontalSidebar && <img src="/logos/text_logo_simple.png" alt="WeildBuild" className="h-8 w-auto object-contain" />}
+                {/* v2.0.1: the text logo got its full-width plate back and
+                    grew to h-9 (user request: "longer and larger") - the
+                    wordmark is ~4.5:1, so at 36px tall it spans ~160px of
+                    the 224px sidebar. The square icon logo stays gone; the
+                    pixel wordmark carries the brand on its own. */}
+                {!isHorizontalSidebar && (
+                  <div className="flex-1 min-w-0 flex justify-center">
+                    <div className="w-full flex items-center justify-center bg-white rounded-lg px-2 py-1.5 border-2 border-[#241e63] shadow-[0_2px_0_#241e63] overflow-hidden">
+                      <img src="/logos/text_logo_retro.png" alt="WeildBuild" className="h-9 w-auto max-w-full object-contain wb-pixel" />
+                    </div>
+                  </div>
+                )}
               </>
             )}
-            <button onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className={`${isHorizontalSidebar ? "" : "ml-auto"} p-1.5 rounded-lg hover:bg-slate-800 text-slate-400`}>
+            <button onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className={`${isHorizontalSidebar ? "" : "ml-auto"} p-1.5 rounded-lg hover:bg-black/20 text-white/80`}>
               <Menu className="w-4 h-4" />
             </button>
           </div>
           {!isHorizontalSidebar && (
-          <nav className="flex-1 py-2 space-y-0.5 px-1.5 overflow-y-auto" style={{ transition: 'opacity 0.2s ease' }}>
+          <nav className="flex-1 py-2 space-y-1 px-1.5 overflow-y-auto" style={{ transition: 'opacity 0.2s ease' }}>
             {sidebarItems.map(({ key, icon: Icon, label, badge }) => (
               <button key={key} onClick={() => key === "create" ? enterCreate(null) : setView(key)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 ${
-                  view === key ? "bg-indigo-500/15 text-indigo-400" : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"}`}>
+                className={`w-full flex items-center gap-3 px-3 py-2.5 wb-nav-btn ${view === key ? "wb-active" : ""}`}>
                 <Icon className="w-5 h-5 shrink-0" />
-                {!sidebarCollapsed && <span className="text-sm font-medium">{label}</span>}
+                {!sidebarCollapsed && <span className="text-sm font-bold">{label}</span>}
                 {!sidebarCollapsed && badge && badge > 0 && (
-                  <span className="ml-auto bg-red-500 text-white text-[9px] font-bold rounded-full w-4 h-4 flex items-center justify-center">
+                  <span className="ml-auto bg-[#ff5c9e] text-white text-[9px] font-bold rounded-full w-4 h-4 flex items-center justify-center border border-[#241e63]">
                     {badge > 9 ? "9+" : badge}
                   </span>
                 )}
@@ -597,33 +618,35 @@ export default function WeildBuildApp() {
           </nav>
           )}
           {isHorizontalSidebar && (
-            <nav className="flex items-center gap-0.5 px-1 h-full overflow-x-auto" style={{ transition: 'opacity 0.2s ease' }}>
+            <nav className="flex items-center gap-1 px-1 h-full overflow-x-auto" style={{ transition: 'opacity 0.2s ease' }}>
               {sidebarItems.map(({ key, icon: Icon, label }) => (
                 <button key={key} onClick={() => key === "create" ? enterCreate(null) : setView(key)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all duration-200 whitespace-nowrap ${
-                    view === key ? "bg-indigo-500/15 text-indigo-400" : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"}`}>
+                  className={`flex items-center gap-1.5 px-2.5 py-1 wb-nav-btn whitespace-nowrap ${view === key ? "wb-active" : ""}`}>
                   <Icon className="w-4 h-4 shrink-0" />
-                  {!sidebarCollapsed && <span className="text-xs font-medium">{label}</span>}
+                  {!sidebarCollapsed && <span className="text-xs font-bold">{label}</span>}
                 </button>
               ))}
             </nav>
           )}
           {!isHorizontalSidebar && (
-          <div className="p-3 border-t border-indigo-500/10" style={{ transition: 'opacity 0.2s ease' }}>
+          <div className="p-3 border-t-2 border-black/25" style={{ transition: 'opacity 0.2s ease' }}>
             <div className="flex items-center gap-2">
               <AvatarIcon avatar={user!.avatar} size={28} />
               {!sidebarCollapsed && (
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-200 truncate flex items-center gap-1.5">
+                  <p className="text-sm font-bold text-white truncate flex items-center gap-1.5">
                     {user?.username}
                     {user?.is_guest && (
-                      <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 text-[9px] px-1.5 py-0 shrink-0">Guest</Badge>
+                      <Badge className="bg-white/25 text-white border-white/50 text-[9px] px-1.5 py-0 shrink-0">Guest</Badge>
                     )}
                   </p>
-                  <div className="flex items-center gap-1">
-                    <Coins className="w-3 h-3 text-amber-400" />
-                    <span className="text-xs text-amber-300">{user?.webuy ?? 0}</span>
-                  </div>
+                  {/* SIMPLE MODE: wallet balance line hidden. */}
+                  {!SIMPLE_MODE && (
+                    <div className="flex items-center gap-1">
+                      <Coins className="w-3 h-3 text-amber-400" />
+                      <span className="text-xs text-amber-300">{user?.webuy ?? 0}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -644,25 +667,32 @@ export default function WeildBuildApp() {
         } as React.CSSProperties}
       >
         {/* Top bar - hidden when in Create editor or playing a game */}
-        {!playingGame && view !== 'create' && <header className="sticky top-0 z-50 backdrop-blur-xl shrink-0" style={{ background: "var(--wb-bg-header)", borderBottom: "1px solid var(--wb-border)" }}>
+        {!playingGame && view !== 'create' && <header className="sticky top-0 z-50 shrink-0" style={{ background: "var(--wb-bg-header)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", borderBottom: "3px solid var(--wb-ink)", boxShadow: "0 3px 0 rgba(36,30,99,0.12)" }}>
           <div className="px-4 h-12 flex items-center justify-between">
             <div className="flex items-center gap-3">
               {playingGame && (
-                <Button variant="ghost" size="sm" onClick={() => setPlayingGame(null)} className="text-slate-400 hover:text-white gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setPlayingGame(null)} className="text-[var(--wb-text-secondary)] hover:text-[var(--wb-text-primary)] gap-1">
                   <ArrowLeft className="w-4 h-4" /> Leave
                 </Button>
               )}
-              {!playingGame && <h2 className="text-sm font-semibold text-slate-300 capitalize">{view}</h2>}
+              {!playingGame && (
+                <h2 className="wb-title text-lg capitalize flex items-center gap-2">
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-gradient-to-br from-[#5865F2] to-[#FF5C9E] border-2 border-[var(--wb-ink)]" />
+                  {view}
+                </h2>
+              )}
             </div>
             <div className="flex items-center gap-2">
-              <WebuyDisplay amount={user?.webuy ?? 0} variant="compact" />
+              {/* SIMPLE MODE: the WeBuy wallet chip is hidden from the
+                  top bar (currency still works server-side). */}
+              {!SIMPLE_MODE && <WebuyDisplay amount={user?.webuy ?? 0} variant="compact" />}
               {/* Discord button */}
               <DiscordIconButton />
               {/* Notifications in top bar */}
-              <button onClick={() => setView("notifications")} className="relative p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors">
+              <button onClick={() => setView("notifications")} className="relative p-1.5 rounded-lg hover:bg-[var(--wb-bg-hover)] text-[var(--wb-text-secondary)] hover:text-[var(--wb-text-primary)] transition-colors">
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[8px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center">
+                  <span className="absolute -top-0.5 -right-0.5 bg-[#ff5c9e] text-white text-[8px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center border border-[var(--wb-ink)]">
                     {unreadCount > 9 ? "9+" : unreadCount}
                   </span>
                 )}
@@ -671,7 +701,7 @@ export default function WeildBuildApp() {
                   guest session (deleted by design) and opens the register
                   form on the landing page via the wb_open_signup flag. */}
               {user?.is_guest && !playingGame && (
-                <Button size="sm" className="bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white border-0 h-8"
+                <Button size="sm" className="wb-btn wb-btn-green h-8"
                   onClick={() => { try { sessionStorage.setItem("wb_open_signup", "1"); } catch {} logout(); }}
                   title="Ends your guest session (everything in it is deleted) and opens the signup form"
                   data-testid="wb-guest-signup-btn">
@@ -687,7 +717,7 @@ export default function WeildBuildApp() {
           </div>
         </header>}
 
-        <main className={`flex-1 ${playingGame || view === 'create' ? 'flex flex-col p-0 overflow-hidden min-h-0' : 'px-4 pt-6 pb-24 md:pb-6 max-w-6xl mx-auto overflow-y-auto'} w-full`}>
+        <main className={`flex-1 ${playingGame || view === 'create' ? 'flex flex-col p-0 overflow-hidden min-h-0' : 'px-4 pt-6 pb-24 md:pb-6 max-w-6xl mx-auto overflow-y-auto wb-scroll'} w-full`}>
           {playingGame ? (
             <GamePlayer key={`gameplayer_${isTestPlay ? 'testplay_' + testPlayKey : playingGame.id}`} game={playingGame} user={user!} socket={socket}
               onExit={() => {
@@ -776,20 +806,21 @@ export default function WeildBuildApp() {
         </main>
         {/* Mobile Bottom Navigation */}
         {!playingGame && view !== "create" && (
-          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 backdrop-blur-xl border-t pb-[env(safe-area-inset-bottom,0px)]" style={{ background: "var(--wb-bg-sidebar)", borderTopColor: "var(--wb-border)" }}>
+          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 pb-[env(safe-area-inset-bottom,0px)] wb-chrome" style={{ borderTop: "3px solid #241e63", boxShadow: "0 -3px 0 rgba(36,30,99,0.25)" }}>
             <div className="flex items-center justify-around h-14">
               {[
                 { key: "lobby" as View, icon: Home, label: "Home" },
-                { key: "shop" as View, icon: ShoppingBag, label: "Shop" },
+                // SIMPLE MODE: Shop dropped from the mobile nav too.
+                ...(SIMPLE_MODE ? [] : [{ key: "shop" as View, icon: ShoppingBag, label: "Shop" }]),
                 { key: "create" as View, icon: Hammer, label: "Create" },
                 { key: "friends" as View, icon: Users, label: "Friends" },
                 { key: "profile" as View, icon: User, label: "Profile" },
               ].map(({ key, icon: Icon, label }) => (
                 <button key={key} onClick={() => key === "create" ? enterCreate(null) : setView(key)}
                   className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-colors ${
-                    view === key ? "text-indigo-400" : "text-slate-500"}`}>
+                    view === key ? "text-[#ffd75e]" : "text-white/70"}`}>
                   <Icon className="w-5 h-5" />
-                  <span className="text-[10px] font-medium">{label}</span>
+                  <span className="text-[10px] font-bold">{label}</span>
                 </button>
               ))}
             </div>

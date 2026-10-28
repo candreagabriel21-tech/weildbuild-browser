@@ -16,6 +16,8 @@ import { motion } from 'framer-motion';
 import NextImage from 'next/image';
 import { moderateText } from '@/components/app/shared';
 import { AgreementCheckbox } from '@/components/app/AgreementCheckbox';
+import { saveVisualSettings } from '@/lib/visual-settings';
+import { requestWebNotificationPermission } from '@/lib/notifications';
 
 export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
   const [open, setOpen] = useState(false);
@@ -75,6 +77,16 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
     const result = tab === 'login' ? await login(username, password) : await register(username, password);
     setLoading(false);
     if (result.success) {
+      if (tab === 'register') {
+        // v2.1 (user request): new accounts start with the sidebar on the
+        // LEFT... (a device-level setting, applied right away)
+        try { saveVisualSettings({ sidebar_position: 'left' }); } catch {}
+        // ...and DESKTOP NOTIFICATIONS on — the browser asks for permission
+        // once, here (in the exe wrapper it is already granted, so this is a
+        // no-op there). If the player denies, the toggle simply stays off
+        // in Settings and can be granted any time later.
+        try { void requestWebNotificationPermission(); } catch {}
+      }
       setOpen(false);
       setUsername('');
       setPassword('');
@@ -106,12 +118,12 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
 
   return (
     <>
-      {/* Nav buttons (shown when logged out) */}
+          {/* Nav buttons (shown when logged out) */}
       {!isLoggedIn && (
         <div className="flex gap-3">
           <Button
             variant="ghost"
-            className="text-white/80 hover:text-white hover:bg-white/10"
+            className="text-[#4a4288] hover:text-[#241e63] hover:bg-[#e9e4ff] font-bold"
             onClick={() => { setTab('login'); setError(''); setOpen(true); }}
           >
             <LogIn className="w-4 h-4 mr-2" />
@@ -121,7 +133,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
               screens it overlapped the logo/nav row. The big "Join the Fun"
               hero button opens the same register dialog, so nothing is lost. */}
           <Button
-            className="hidden sm:inline-flex bg-gradient-to-r from-indigo-500 to-violet-600 hover:from-indigo-600 hover:to-violet-700 text-white border-0 shadow-lg shadow-indigo-500/25"
+            className="wb-btn"
             onClick={() => { setTab('register'); setError(''); setOpen(true); }}
           >
             <UserPlus className="w-4 h-4 mr-2" />
@@ -141,20 +153,22 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
             transition={{ duration: 0.5, type: "spring" }}
             className="w-full"
           >
-            <Card className="bg-slate-900/95 backdrop-blur-xl border-indigo-500/20 shadow-2xl shadow-indigo-500/10">
-              <CardHeader className="text-center pb-2">
+            <Card className="wb-card overflow-hidden">
+              <div className="pt-6 pb-4 px-6 text-center">
                 <motion.div
                   animate={{ rotate: [0, 10, -10, 0] }}
                   transition={{ repeat: Infinity, duration: 3, repeatDelay: 2 }}
-                  className="flex justify-center mb-1"
+                  className="flex justify-center mb-2"
                 >
-                  <NextImage src="/logos/logo.png" alt="WeildBuild" width={64} height={64} className="rounded-xl object-contain" unoptimized />
+                  <div className="rounded-xl border-2 border-[#241e63] shadow-[0_3px_0_#241e63] overflow-hidden">
+                    <NextImage src="/logos/logo.png" alt="WeildBuild" width={60} height={60} className="object-cover" unoptimized />
+                  </div>
                 </motion.div>
-                <img src="/logos/text_logo_simple.png" alt="WeildBuild" className="h-20 w-auto object-contain mx-auto" />
-                <CardTitle className="text-3xl font-bold bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent sr-only">WeildBuild</CardTitle>
-                <p className="text-slate-400 text-sm mt-2">Let&apos;s start building!</p>
-              </CardHeader>
-              <CardContent className="space-y-4 pt-3">
+                <img src="/logos/text_logo_retro.png" alt="WeildBuild" className="h-14 w-auto object-contain mx-auto wb-pixel" />
+                <CardTitle className="text-3xl font-bold sr-only">WeildBuild</CardTitle>
+                <p className="text-[var(--wb-text-secondary)] text-sm mt-2 font-bold">Let&apos;s start building!</p>
+              </div>
+              <CardContent className="space-y-4 px-6 pb-6">
                 {/* v1.9.3: "Continue as Guest" moved UP, right under "Let's
                     start building!" (fills the empty space there), and made
                     NARROWER: auto width, centered, same look. It used to be a
@@ -165,19 +179,19 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                     <Button
                       onClick={handleGuest}
                       disabled={guestLoading || loading}
-                      className="bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-semibold h-11 border-0 px-10"
+                      className="wb-btn wb-btn-green font-bold h-11 px-8"
                       title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
                       data-testid="wb-continue-as-guest"
                     >
                       {guestLoading ? 'Starting guest session...' : 'Continue as Guest'}
                     </Button>
                   </div>
-                  <p className="text-[11px] text-slate-500 text-center mt-1.5">No account needed. Signing out deletes the session.</p>
+                  <p className="text-[11px] text-[var(--wb-text-muted)] text-center mt-1.5 font-semibold">No account needed. Signing out deletes the session.</p>
                 </div>
                 <Tabs value={tab} onValueChange={(v) => { setTab(v as 'login' | 'register'); setError(''); }}>
-                  <TabsList className="w-full bg-slate-800">
-                    <TabsTrigger value="login" className="flex-1 data-[state=active]:bg-indigo-600">Login</TabsTrigger>
-                    <TabsTrigger value="register" className="flex-1 data-[state=active]:bg-indigo-600">Register</TabsTrigger>
+                  <TabsList className="wb-tabs w-full">
+                    <TabsTrigger value="login" className="flex-1 text-sm font-bold">Login</TabsTrigger>
+                    <TabsTrigger value="register" className="flex-1 text-sm font-bold">Register</TabsTrigger>
                   </TabsList>
                 </Tabs>
                 <div className="space-y-3">
@@ -187,12 +201,12 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       maxLength={20}
-                      className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
+                      className="wb-input h-11"
                       onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
                     />
                     <div className="flex items-center justify-between mt-1">
-                      <p className="text-[11px] text-slate-500">3-20 characters, letters, numbers & underscores</p>
-                      <p className={`text-[11px] ${username.length > 20 ? 'text-red-400' : username.length > 0 && username.length < 3 ? 'text-amber-400' : 'text-slate-500'}`}>{username.length}/20</p>
+                      <p className="text-[11px] text-[var(--wb-text-muted)] font-semibold">3-20 characters, letters, numbers & underscores</p>
+                      <p className={`text-[11px] font-bold ${username.length > 20 ? 'text-[#ef4d40]' : username.length > 0 && username.length < 3 ? 'text-[#f5b52e]' : 'text-[var(--wb-text-muted)]'}`}>{username.length}/20</p>
                     </div>
                   </div>
                   <div>
@@ -202,12 +216,12 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       maxLength={128}
-                      className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
+                      className="wb-input h-11"
                       onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
                     />
                     <div className="flex items-center justify-between mt-1">
-                      <p className="text-[11px] text-slate-500">Minimum 6 characters</p>
-                      <p className={`text-[11px] ${password.length > 0 && password.length < 6 ? 'text-amber-400' : 'text-slate-500'}`}>{password.length}/128</p>
+                      <p className="text-[11px] text-[var(--wb-text-muted)] font-semibold">Minimum 6 characters</p>
+                      <p className={`text-[11px] font-bold ${password.length > 0 && password.length < 6 ? 'text-[#f5b52e]' : 'text-[var(--wb-text-muted)]'}`}>{password.length}/128</p>
                     </div>
                   </div>
                 </div>
@@ -215,7 +229,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                   <motion.p
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="text-red-400 text-sm text-center bg-red-500/10 py-2 px-3 rounded-lg"
+                    className="text-[#ef4d40] text-sm text-center font-bold bg-[#ff6b5e]/10 border-2 border-[#ff6b5e]/40 py-2 px-3 rounded-lg"
                   >
                     {error}
                   </motion.p>
@@ -224,7 +238,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                 <Button
                   onClick={handleSubmit}
                   disabled={loading || guestLoading || !username || !password || (tab === 'register' && !agreed)}
-                  className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11"
+                  className="wb-btn w-full font-extrabold h-11"
                 >
                   {loading ? (tab === 'login' ? "Logging in..." : "Creating account...") : (tab === 'login' ? "Login" : "Create Account")}
                 </Button>
