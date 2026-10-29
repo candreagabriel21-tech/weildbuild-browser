@@ -1387,7 +1387,6 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
       if (orbitControlsRef.current) {
         orbitControlsRef.current.enabled = !event.value;
       }
-
       if (event.value) {
         // v13.6: ONE undo snapshot for the whole drag (per-frame pushes are
         // suppressed until endTransformGesture - this is the editor lag fix:
@@ -1645,33 +1644,57 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     };
 
     controls.addEventListener('dragging-changed', onDraggingChanged);
+
+    // v1.2 (user report: "Sometimes there's a bug where you can't look
+    // around, zoom or move your camera in the preview"): the most likely
+    // cause is the OrbitControls.enabled flag getting stuck on `false`.
+    // That happens when:
+    //   - The user starts a TransformControls drag (enabled = false)
+    //   - The pointerup is missed (alt-tab, release outside the window,
+    //     the browser loses focus mid-drag, DevTools opened, etc.)
+    //   - onDraggingChanged({ value: false }) never fires, so the flag
+    //     stays false forever and the camera is locked
+    //
+    // Safety net: on window blur AND on every pointerup that bubbles to
+    // window level, force orbitControls.enabled = true. The drag itself
+    // is already over by then (the gizmo released its pointer), so this
+    // can only ever RESTORE camera control - it never steals it mid-drag.
+    const restoreCamera = () => {
+      if (orbitControlsRef.current) {
+        orbitControlsRef.current.enabled = true;
+      }
+      isDraggingRef.current = false;
+      // Also clear any stuck cursor states from the FaceScaleHighlights drag.
+      try { document.body.style.cursor = ''; } catch {}
+    };
+    window.addEventListener('blur', restoreCamera);
+    window.addEventListener('focus', restoreCamera);
+    // pointerup on window catches releases that happened outside the
+    // canvas (the gizmo's own pointerup only fires inside the canvas).
+    window.addEventListener('pointerup', restoreCamera);
+    document.addEventListener('visibilitychange', restoreCamera);
+
     return () => {
       controls.removeEventListener('dragging-changed', onDraggingChanged);
       setActiveTransformControls(null);
+      window.removeEventListener('blur', restoreCamera);
+      window.removeEventListener('focus', restoreCamera);
+      window.removeEventListener('pointerup', restoreCamera);
+      document.removeEventListener('visibilitychange', restoreCamera);
     };
   }, [orbitControlsRef, targetObject]);
 
   if (!primaryPart || !targetObject || playState.isPlaying || simulationState.isSimulating) return null;
   // Show gizmo for Move/Rotate/Scale tools, AND for Select tool when a group is selected.
   if (activeTool !== 'Move' && activeTool !== 'Rotate' && activeTool !== 'Scale' && !(activeTool === 'Select' && isGroupSelection)) return null;
-  // v13.4: single-part Scale is handled by the FACE HANDLES (FaceScaleHighlights)
-  // which anchor the opposite face like classic studio editors. The TransformControls
-  // scale gizmo is only used for multi-part / group scale.
-  // v1.0.2: the character exception is gone - body parts and the
-  // CharacterRoot resize with the same face handles as every other shape
-  // (the handle math converts through the rig transform; resizing the root
-  // still scales the whole character via the store's root sync).
-  // v1.1 (user request - "delete the old resize tool"): SINGLE-PART
-  // resize of any kind (Block, Sphere, Wedge, Cylinder, Spawn,
-  // baseplate, character body parts, CharacterRoot) now goes through
-  // FaceScaleHighlights - the modern face-handle resize that anchors the
-  // opposite face. The TransformControls scale gizmo is only used for
-  // GROUP / MULTI-PART selections, where it applies per-axis scale
-  // factors to all leaf parts' sizes and pivot-relative positions
-  // (anchored on the group's AABB center via transformPartsBulk). This
-  // is the standard three.js approach for group transforms and is the
-  // same code path used by Move and Rotate on groups.
-  if (activeTool === 'Scale' && !isGroupSelection && selectedIds.length === 1) return null;
+  // v1.2 (user request - "delete the old resize tool"): Scale is now
+  // handled ENTIRELY by the face-handle resize tools (FaceScaleHighlights
+  // for single-part, GroupFaceScaleHighlights for groups + multi-selection).
+  // The TransformControls scale gizmo is no longer used for ANY scale
+  // path - this guard returns null for ALL Scale cases. Move + Rotate still
+  // use TransformControls (and they already work for groups + multi via the
+  // virtual anchor + transformPartsBulk, same code path).
+  if (activeTool === 'Scale') return null;
 
   return (
     <TransformControls
@@ -2118,6 +2141,362 @@ function FaceScaleHighlights() {
         if (face.axis === 'x') localPos[0] = face.sign * (part.size.x / 2 + faceOffset);
         if (face.axis === 'y') localPos[1] = face.sign * (part.size.y / 2 + faceOffset);
         if (face.axis === 'z') localPos[2] = face.sign * (part.size.z / 2 + faceOffset);
+
+        let rot: [number, number, number] = [0, 0, 0];
+        if (face.axis === 'x') rot = [0, face.sign * Math.PI / 2, 0];
+        else if (face.axis === 'y') rot = [face.sign * -Math.PI / 2, 0, 0];
+        else rot = [0, face.sign * Math.PI, 0];
+
+        const color = face.axis === 'x' ? '#ef4444' : face.axis === 'y' ? '#22c55e' : '#3b82f6';
+        const isHovered = hoveredFace === face.key;
+        const isDragging = draggingKey === face.key;
+        const opacity = isDragging ? 0.42 : isHovered ? 0.25 : 0.07;
+
+        return (
+          <mesh
+            key={face.key}
+            ref={(m) => { handleMeshesRef.current[i] = m; }}
+            position={localPos}
+            rotation={rot}
+          >
+            <planeGeometry args={[planeW, planeH]} />
+            <meshBasicMaterial
+              color={color}
+              depthTest={false}
+              transparent
+              opacity={opacity}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+// ─── v1.2 (user request): Group / Multi-selection face-handle resize ───
+//
+// The user wanted the new (face-handle) resize tool to work for groups AND
+// multi-selections too, instead of the old TransformControls scale gizmo.
+// This component is the group/multi equivalent of FaceScaleHighlights: it
+// renders the same 6 face planes on the AABB of all selected parts, and
+// on drag applies a per-axis scale factor to every leaf's size + a
+// pivot-relative scale to every leaf's position (so the whole selection
+// grows/shrinks around its center, the opposite face stays anchored).
+//
+// The write-back uses transformPartsBulk (one atomic store write for the
+// whole drag frame, no per-leaf updateObject calls - same pattern as the
+// TransformControls group-scale path it replaces).
+
+interface GroupFaceDragState {
+  axis: 'x' | 'y' | 'z';
+  growDir: THREE.Vector3;
+  anchor: THREE.Vector3;
+  startBounds: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number };
+  startCenter: THREE.Vector3;
+  startLeafSizes: Map<string, { x: number; y: number; z: number }>;
+  startLeafPositions: Map<string, { x: number; y: number; z: number }>;
+  startPX: number;
+  startPY: number;
+  dirX: number;
+  dirY: number;
+  pxPerUnit: number;
+  leafIds: string[];
+}
+
+function GroupFaceScaleHighlights() {
+  const activeTool = useStudioStore((s) => s.activeTool);
+  const isPlaying = useStudioStore((s) => s.playState.isPlaying);
+  const isSimulating = useStudioStore((s) => s.simulationState.isSimulating);
+  const snapToGrid = useStudioStore((s) => s.snapToGrid);
+  const gridSize = useStudioStore((s) => s.gridSize);
+  const snapInvert = useStudioStore((s) => s.snapInvert);
+  const objects = useStudioStore((s) => s.objects);
+  const selectedIds = useStudioStore((s) => s.selectedIds);
+
+  const { camera, controls, gl } = useThree();
+  const [hoveredFace, setHoveredFace] = useState<string | null>(null);
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const dragRef = useRef<GroupFaceDragState | null>(null);
+  const handleMeshesRef = useRef<Array<THREE.Mesh | null>>([null, null, null, null, null, null]);
+
+  // Resolve the selected leaves (expand any group children + multi-select).
+  const leaves = useMemo<StudioPart[]>(() => {
+    const out: StudioPart[] = [];
+    const seen = new Set<string>();
+    selectedIds.forEach((id) => {
+      const obj = objects.get(id);
+      if (!obj) return;
+      if (isPart(obj)) {
+        if (!seen.has(obj.id)) { seen.add(obj.id); out.push(obj); }
+      } else if ('children' in obj) {
+        // Group: expand to its leaf parts.
+        obj.children.forEach((cid) => {
+          const child = objects.get(cid);
+          if (child && isPart(child) && !seen.has(child.id)) {
+            seen.add(child.id);
+            out.push(child);
+          }
+        });
+      }
+    });
+    return out;
+  }, [selectedIds, objects]);
+
+  // Compute the AABB of all leaves.
+  const aabb = useMemo(() => {
+    if (leaves.length === 0) return null;
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const p of leaves) {
+      const hx = p.size.x / 2, hy = p.size.y / 2, hz = p.size.z / 2;
+      minX = Math.min(minX, p.position.x - hx); maxX = Math.max(maxX, p.position.x + hx);
+      minY = Math.min(minY, p.position.y - hy); maxY = Math.max(maxY, p.position.y + hy);
+      minZ = Math.min(minZ, p.position.z - hz); maxZ = Math.max(maxZ, p.position.z + hz);
+    }
+    return { minX, minY, minZ, maxX, maxY, maxZ };
+  }, [leaves]);
+
+  const effectiveSnap = snapToGrid !== snapInvert;
+  const snapRef = useRef({ snapToGrid: effectiveSnap, gridSize });
+  const activeRef = useRef(false);
+  const aabbRef = useRef<typeof aabb>(aabb);
+  const leavesRef = useRef<StudioPart[]>(leaves);
+
+  useEffect(() => {
+    aabbRef.current = aabb;
+    leavesRef.current = leaves;
+    activeRef.current = !!aabb && !isPlaying && !isSimulating && activeTool === 'Scale';
+    snapRef.current = { snapToGrid: snapToGrid !== snapInvert, gridSize };
+    setOverlayPickMeshes(activeRef.current ? handleMeshesRef.current.filter((m): m is THREE.Mesh => !!m) : []);
+  });
+
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+
+    const pickHandle = (clientX: number, clientY: number): number => {
+      const rect = canvas.getBoundingClientRect();
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const meshes = handleMeshesRef.current.filter((m): m is THREE.Mesh => !!m);
+      const hits = raycaster.intersectObjects(meshes, false);
+      if (hits.length === 0) return -1;
+      // The hit object is one of our handle meshes (the raycaster was given
+      // only the handle meshes, so the hit is guaranteed to be in `meshes`).
+      const hitMesh = hits[0].object as THREE.Object3D;
+      return meshes.findIndex((m) => m === hitMesh);
+    };
+
+    const buildDragState = (face: { axis: 'x' | 'y' | 'z'; sign: 1 | -1 }, ev: PointerEvent): GroupFaceDragState | null => {
+      const currentLeaves = leavesRef.current;
+      const currentAABB = aabbRef.current;
+      if (!currentAABB || currentLeaves.length === 0) return null;
+
+      const center = new THREE.Vector3(
+        (currentAABB.minX + currentAABB.maxX) / 2,
+        (currentAABB.minY + currentAABB.maxY) / 2,
+        (currentAABB.minZ + currentAABB.maxZ) / 2,
+      );
+      const growDir = new THREE.Vector3(
+        face.axis === 'x' ? 1 : 0,
+        face.axis === 'y' ? 1 : 0,
+        face.axis === 'z' ? 1 : 0,
+      ).multiplyScalar(face.sign);
+
+      const boundsSize = face.axis === 'x'
+        ? currentAABB.maxX - currentAABB.minX
+        : face.axis === 'y'
+          ? currentAABB.maxY - currentAABB.minY
+          : currentAABB.maxZ - currentAABB.minZ;
+      // Anchor = center of the OPPOSITE face (locked for the whole drag).
+      const anchor = center.clone().addScaledVector(growDir, -boundsSize / 2);
+
+      // Screen-space mapping (computed once, no per-move camera work).
+      const centerScreen = center.clone().project(camera);
+      const tipWorld = center.clone().add(growDir);
+      const tipScreen = tipWorld.project(camera);
+      const cx = (centerScreen.x * 0.5 + 0.5) * canvas.clientWidth;
+      const cy = (-centerScreen.y * 0.5 + 0.5) * canvas.clientHeight;
+      const tx = (tipScreen.x * 0.5 + 0.5) * canvas.clientWidth;
+      const ty = (-tipScreen.y * 0.5 + 0.5) * canvas.clientHeight;
+      let dirX = tx - cx;
+      let dirY = ty - cy;
+      const len = Math.hypot(dirX, dirY);
+      if (len < 0.5) {
+        // Degenerate: camera looks along the axis. Fall back to "screen up = grow".
+        dirX = 0; dirY = -1;
+      } else {
+        dirX /= len; dirY /= len;
+      }
+      const pxPerUnit = Math.max(len, 1);
+
+      const startLeafSizes = new Map<string, { x: number; y: number; z: number }>();
+      const startLeafPositions = new Map<string, { x: number; y: number; z: number }>();
+      currentLeaves.forEach((p) => {
+        startLeafSizes.set(p.id, { ...p.size });
+        startLeafPositions.set(p.id, { ...p.position });
+      });
+
+      return {
+        axis: face.axis,
+        growDir,
+        anchor,
+        startBounds: { ...currentAABB },
+        startCenter: center,
+        startLeafSizes,
+        startLeafPositions,
+        startPX: ev.clientX,
+        startPY: ev.clientY,
+        dirX,
+        dirY,
+        pxPerUnit,
+        leafIds: currentLeaves.map((p) => p.id),
+      };
+    };
+
+    const onCanvasDown = (ev: PointerEvent) => {
+      if (!activeRef.current) return;
+      if (ev.button !== 0) return;
+      const idx = pickHandle(ev.clientX, ev.clientY);
+      if (idx < 0) return;
+      const face = FACES[idx];
+      const ds = buildDragState(face, ev);
+      if (!ds) return;
+      useStudioStore.getState().beginTransformGesture();
+      dragRef.current = ds;
+      setDraggingKey(face.key);
+      setEditorOverlayDragActive(true);
+      if (controls) (controls as any).enabled = false;
+      document.body.style.cursor = 'grabbing';
+      ev.stopImmediatePropagation();
+      ev.preventDefault();
+    };
+
+    const onWindowMove = (ev: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const alongPx = (ev.clientX - drag.startPX) * drag.dirX + (ev.clientY - drag.startPY) * drag.dirY;
+      const startBoundsSize = drag.axis === 'x'
+        ? drag.startBounds.maxX - drag.startBounds.minX
+        : drag.axis === 'y'
+          ? drag.startBounds.maxY - drag.startBounds.minY
+          : drag.startBounds.maxZ - drag.startBounds.minZ;
+      let newSize = startBoundsSize + alongPx / drag.pxPerUnit;
+
+      const { snapToGrid: snap, gridSize: g0 } = snapRef.current;
+      if (snap) {
+        const g = Math.max(g0, 0.1);
+        newSize = Math.round(newSize / g) * g;
+      }
+      if (!Number.isFinite(newSize)) newSize = PART_MIN_SIZE;
+      newSize = Math.min(Math.max(newSize, PART_MIN_SIZE), PART_MAX_SIZE);
+
+      // Per-axis scale factor (1.0 on the other two axes).
+      const factor = newSize / Math.max(startBoundsSize, 0.001);
+      // New center: anchored opposite face stays put.
+      const newCenter = drag.anchor.clone().addScaledVector(drag.growDir, newSize / 2);
+      // Pivot for resizing leaf positions: the new center.
+      const pivot = newCenter;
+
+      const updates: Array<{ id: string; position?: { x: number; y: number; z: number }; size?: { x: number; y: number; z: number } }> = [];
+      for (const id of drag.leafIds) {
+        const startSize = drag.startLeafSizes.get(id)!;
+        const startPos = drag.startLeafPositions.get(id)!;
+        const newPartSize = { ...startSize };
+        const newPartPos = { ...startPos };
+        if (drag.axis === 'x') {
+          newPartSize.x = clampPartSizeValue(startSize.x * factor);
+          newPartPos.x = pivot.x + (startPos.x - drag.startCenter.x) * factor;
+        } else if (drag.axis === 'y') {
+          newPartSize.y = clampPartSizeValue(startSize.y * factor);
+          newPartPos.y = pivot.y + (startPos.y - drag.startCenter.y) * factor;
+        } else {
+          newPartSize.z = clampPartSizeValue(startSize.z * factor);
+          newPartPos.z = pivot.z + (startPos.z - drag.startCenter.z) * factor;
+        }
+        updates.push({ id, size: newPartSize, position: newPartPos });
+      }
+      if (updates.length > 0) {
+        useStudioStore.getState().transformPartsBulk(updates);
+      }
+    };
+
+    const onWindowUp = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      setDraggingKey(null);
+      setEditorOverlayDragActive(false);
+      document.body.style.cursor = '';
+      if (controls) (controls as any).enabled = true;
+      useStudioStore.getState().endTransformGesture();
+    };
+
+    const onCanvasHover = (ev: PointerEvent) => {
+      if (dragRef.current) return;
+      const idx = pickHandle(ev.clientX, ev.clientY);
+      const key = idx >= 0 ? FACES[idx].key : null;
+      setHoveredFace((prev) => (prev === key ? prev : key));
+      document.body.style.cursor = key ? 'pointer' : '';
+    };
+
+    const onCanvasLeave = () => {
+      if (dragRef.current) return;
+      setHoveredFace(null);
+      document.body.style.cursor = '';
+    };
+
+    canvas.addEventListener('pointerdown', onCanvasDown, true);
+    canvas.addEventListener('pointermove', onCanvasHover);
+    canvas.addEventListener('pointerleave', onCanvasLeave);
+    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointerup', onWindowUp);
+    return () => {
+      canvas.removeEventListener('pointerdown', onCanvasDown, true);
+      canvas.removeEventListener('pointermove', onCanvasHover);
+      canvas.removeEventListener('pointerleave', onCanvasLeave);
+      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointerup', onWindowUp);
+    };
+  }, [gl, camera, controls]);
+
+  if (!aabb || leaves.length === 0 || isPlaying || isSimulating) return null;
+  if (activeTool !== 'Scale') return null;
+  // v1.2: GroupFaceScaleHighlights only renders for GROUP or MULTI-selection.
+  // Single-part Scale is handled by FaceScaleHighlights (which has more
+  // sophisticated math for character body parts + the rig transform).
+  // Without this guard, both would render simultaneously on a single-part
+  // selection and the face-handle raycasts would conflict.
+  if (selectedIds.length === 1) {
+    const onlyObj = objects.get(selectedIds[0]);
+    // Single part selected? Let FaceScaleHighlights handle it.
+    // Single GROUP selected? We handle it (the leaves array has >1 entry).
+    if (onlyObj && isPart(onlyObj)) return null;
+  }
+
+  const faceOffset = 0.005;
+  const hitMargin = 0.35;
+  const boundsSize = { x: aabb.maxX - aabb.minX, y: aabb.maxY - aabb.minY, z: aabb.maxZ - aabb.minZ };
+  const center = { x: (aabb.minX + aabb.maxX) / 2, y: (aabb.minY + aabb.maxY) / 2, z: (aabb.minZ + aabb.maxZ) / 2 };
+
+  return (
+    <group position={[center.x, center.y, center.z]}>
+      {FACES.map((face, i) => {
+        let planeW: number, planeH: number;
+        if (face.axis === 'x') {
+          planeW = Math.max(boundsSize.z, 0.2) + hitMargin; planeH = Math.max(boundsSize.y, 0.2) + hitMargin;
+        } else if (face.axis === 'y') {
+          planeW = Math.max(boundsSize.x, 0.2) + hitMargin; planeH = Math.max(boundsSize.z, 0.2) + hitMargin;
+        } else {
+          planeW = Math.max(boundsSize.x, 0.2) + hitMargin; planeH = Math.max(boundsSize.y, 0.2) + hitMargin;
+        }
+
+        const localPos: [number, number, number] = [0, 0, 0];
+        if (face.axis === 'x') localPos[0] = face.sign * (boundsSize.x / 2 + faceOffset);
+        if (face.axis === 'y') localPos[1] = face.sign * (boundsSize.y / 2 + faceOffset);
+        if (face.axis === 'z') localPos[2] = face.sign * (boundsSize.z / 2 + faceOffset);
 
         let rot: [number, number, number] = [0, 0, 0];
         if (face.axis === 'x') rot = [0, face.sign * Math.PI / 2, 0];
@@ -4609,6 +4988,11 @@ function Scene() {
       <CharacterPreview />
       <SelectedTransformControls orbitControlsRef={orbitControlsRef} />
       <FaceScaleHighlights />
+      {/* v1.2 (user request): the new face-handle resize tool now also
+          handles GROUPS and MULTI-SELECTIONS. The old TransformControls
+          scale gizmo is no longer used for any scale path - it's still
+          mounted for Move + Rotate (where it's the right tool). */}
+      <GroupFaceScaleHighlights />
       <PhysicsSimulation orbitControlsRef={orbitControlsRef} />
       <PlayCharacter orbitControlsRef={orbitControlsRef} />
       <SimulationOnly />

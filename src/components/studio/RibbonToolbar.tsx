@@ -2430,17 +2430,15 @@ export function RibbonToolbar() {
         if (e.key === 'e') { setActiveTool('Move'); return; }
         if (e.key === 'r') { setActiveTool('Rotate'); return; }
         if (e.key === 's' && !ctrl) { setActiveTool('Scale'); return; }
-        // v1.1 (user request): G now has TWO jobs.
-        //  - When the mouse button is UP: enter/confirm Group mode (old behavior).
-        //  - When the mouse button is DOWN (mid-drag): set snapInvert so the
-        //    drag inverts its snapping behavior until G is released.
-        // keyup (handled below) clears snapInvert.
+        // v1.2 (user request): G is PURELY a snap-invert modifier now. It
+        // no longer toggles Group mode (group is reachable via the Group
+        // button in the Model tab, or the existing keyboard shortcut was
+        // removed because the user found the dual behavior confusing).
+        // Holding G during a drag inverts the snap setting for that drag
+        // only; releasing G restores normal snapping. When NOT dragging,
+        // pressing G does nothing.
         if (e.key === 'g' || e.key === 'G') {
-          if (mouseDownRef.current) {
-            useStudioStore.getState().setSnapInvert(true);
-            return;
-          }
-          handleGroupClick();
+          useStudioStore.getState().setSnapInvert(true);
           return;
         }
         if (e.key === 'u') { handleUnionClick(); return; }
@@ -2855,14 +2853,9 @@ export function RibbonToolbar() {
                   openPopup('publish');
                 }}
               />
-              {/* v1.1 (user request): when the user is a guest, the Publish
-                  button is disabled and this hint shows right next to it so
-                  the user immediately knows why + how to unlock publishing. */}
-              {isGuest && (
-                <span className="text-[9px] text-amber-400/70 italic max-w-[180px] leading-tight">
-                  Create an account to publish games!
-                </span>
-              )}
+              {/* v1.2 (user request): the inline "Create an account to publish
+                  games!" hint next to the Publish button was removed. The
+                  tooltip on the disabled button still carries the message. */}
               {/* v1.1: Save/Load to Computer are now Export/Import of
                   tiny encrypted .wbworld files (legacy .json still imports). */}
               <ToolButton icon={<FileDown className="w-4 h-4" />} label="Export" onClick={() => void handleExportWorld()} title="Export this world as a tiny encrypted .wbworld file" />
@@ -3426,22 +3419,32 @@ export function RibbonToolbar() {
             <SettingsSection title="Display & Snapping" defaultOpen>
               <ToggleSetting icon={<Grid3X3 className="w-3.5 h-3.5" />} label="Show Grid" active={showGrid} onClick={() => setShowGrid(!showGrid)} />
               <ToggleSetting icon={<Magnet className="w-3.5 h-3.5" />} label="Toggle Snapping" active={snapToGrid} onClick={() => setSnapToGrid(!snapToGrid)} />
-              {/* v1.1 (user request): the snap-unit slider. Picks from a set of
-                  useful step sizes so the user can build fine detail (0.25) or
-                  chunky structures (2, 5) without typing into a hidden field. */}
-              <div className="flex items-center gap-2 px-2 py-1 rounded bg-white/5 border border-white/10">
+              {/* v1.2 (user request): the snap-unit is now a TYPEABLE input
+                  instead of a fixed-preset slider. Users can type any value
+                  (0.1, 0.25, 0.5, 1, 2, 5, 10, etc.). Clamped to [0.05, 100]
+                  on blur. Hold G while dragging to invert the snap setting. */}
+              <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/5 border border-white/10">
                 <span className="text-[9px] text-white/40 uppercase tracking-wider">Snap Unit</span>
                 <input
-                  type="range"
-                  min={0}
-                  max={4}
-                  step={1}
-                  value={[0.25, 0.5, 1, 2, 5].indexOf(gridSize) === -1 ? 2 : [0.25, 0.5, 1, 2, 5].indexOf(gridSize)}
-                  onChange={(e) => setGridSize([0.25, 0.5, 1, 2, 5][parseInt(e.target.value, 10)])}
-                  className="w-24 accent-violet-500"
+                  type="number"
+                  min={0.05}
+                  max={100}
+                  step={0.05}
+                  value={gridSize}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (Number.isFinite(v)) setGridSize(v);
+                  }}
+                  onBlur={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (!Number.isFinite(v) || v < 0.05) setGridSize(0.05);
+                    else if (v > 100) setGridSize(100);
+                    else setGridSize(v);
+                  }}
+                  className="w-16 h-6 px-1.5 text-[10px] bg-white/5 border border-white/10 text-white rounded font-mono"
                   title="How many studs each snap step is (hold G while dragging to invert)"
                 />
-                <span className="text-[10px] text-violet-400/80 font-mono w-8">{gridSize}</span>
+                <span className="text-[9px] text-white/30">studs</span>
               </div>
               <ToggleSetting icon={<Compass className="w-3.5 h-3.5" />} label="Show XYZ Axis" active={showAxisGizmo} onClick={() => setShowAxisGizmo(!showAxisGizmo)} />
               <ToggleSetting icon={<User className="w-3.5 h-3.5" />} label="Render Studio Character" active={showCharacterPreview} onClick={() => setShowCharacterPreview(!showCharacterPreview)} />
@@ -3454,20 +3457,12 @@ export function RibbonToolbar() {
               <ToggleSetting icon={<Terminal className="w-3.5 h-3.5" />} label="Show Output Panel" active={showOutput} onClick={() => setShowOutput(!showOutput)} />
             </SettingsSection>
 
-            {/* Physics & Play */}
-            <SettingsSection title="Physics & Play" defaultOpen>
-              <ToolButton
-                icon={playState.isPlaying && !playState.isTestPlay ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                label={playState.isPlaying && !playState.isTestPlay ? 'Stop' : 'Test Run'}
-                active={playState.isPlaying && !playState.isTestPlay}
-                onClick={handlePlay}
-              />
-              <ToolButton
-                icon={<Play className="w-4 h-4" />}
-                label="Test Play"
-                onClick={handleTestPlay}
-                title="Play your game FULL SCREEN (the real game player)"
-              />
+            {/* Physics (v1.2: was "Physics & Play" - the Test Run and Test
+                Play buttons were removed per user request; Test Play is
+                still reachable via the floating action bar on /studio and
+                /create. The Forces section was also removed - the explosion
+                and body-force popups were rarely used and cluttered the tab. */}
+            <SettingsSection title="Physics" defaultOpen>
               {/* Inline gravity slider (no popup) - moved here from the removed Test tab. */}
               <div className="flex items-center gap-2 px-2 py-1 rounded bg-white/5 border border-white/10">
                 <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
@@ -3504,12 +3499,6 @@ export function RibbonToolbar() {
                 const unanchored = Array.from(objects.values()).filter(o => 'anchored' in o && !o.anchored).length;
                 addConsoleMessage('info', `Physics Stats: ${partCount} parts, ${unanchored} unanchored, Gravity: ${physicsSettings.gravity.toFixed(1)}`);
               }} />
-            </SettingsSection>
-
-            {/* Forces */}
-            <SettingsSection title="Forces" defaultOpen={false}>
-              <ExplosionControl open={activePopup === 'explosion'} onToggle={() => openPopup('explosion')} onClose={closePopup} />
-              <BodyForceControl open={activePopup === 'bodyForce'} onToggle={() => openPopup('bodyForce')} onClose={closePopup} />
             </SettingsSection>
           </>
         )}

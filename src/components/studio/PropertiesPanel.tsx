@@ -896,7 +896,7 @@ function WorldSettingsPanel() {
 // ─── Main Properties Panel ───
 
 export function PropertiesPanel() {
-  const { selectedIds, objects, updateObject, addBodyMover, addConsoleMessage, ungroupSelected, deleteSelected } = useStudioStore();
+  const { selectedIds, objects, updateObject, addBodyMover, addConsoleMessage, ungroupSelected, deleteSelected, setGroupPosition, setGroupSize, setGroupRotation } = useStudioStore();
 
   // v1.7: the Logic panel is retired. The Code editor (blocks) is the only
   // way to build rules now, opened from THIS header next to Properties.
@@ -1052,28 +1052,39 @@ export function PropertiesPanel() {
 
             <Separator className="bg-white/5" />
 
-            {/* v1.1: Position (read-only AABB center) */}
+            {/* v1.2 (user request): Position is now EDITABLE. Typing a new
+                center moves all child parts by the same delta (so the
+                whole group translates). Implemented via setGroupPosition
+                in the store, which uses transformPartsBulk under one
+                undo-gesture. */}
             <Vector3Input
-              label="Position (group center)"
+              label="Position"
               value={groupCenter}
-              onChange={() => { /* read-only - drag the gizmo to move */ }}
-              readOnly
+              onChange={(v) => setGroupPosition(selectedModel.id, v)}
+              rules={sizeFieldRules}
             />
 
-            {/* v1.1: Size (read-only AABB) */}
+            {/* v1.2 (user request): Size is now EDITABLE. Typing a new
+                size scales all child sizes + pivot-relative positions by
+                the per-axis ratio (so the group grows around its center
+                like the gizmo's group scale path). */}
             <Vector3Input
-              label="Size (group bounds)"
+              label="Size"
               value={groupSize}
-              onChange={() => { /* read-only - use the Scale tool to resize */ }}
-              readOnly
+              onChange={(v) => setGroupSize(selectedModel.id, v)}
+              rules={sizeFieldRules}
             />
 
-            {/* v1.1: Rotation (read-only, first child) */}
+            {/* v1.2 (user request): Rotation is now EDITABLE. Typing a
+                new rotation rotates all child positions around the group
+                pivot AND adds the rotation delta to each child's own
+                rotation. The displayed value is the first child's
+                rotation as a representative. */}
             <Vector3Input
-              label="Rotation (first child)"
+              label="Rotation"
               value={groupRotation}
-              onChange={() => { /* read-only */ }}
-              readOnly
+              onChange={(v) => setGroupRotation(selectedModel.id, v)}
+              rules={rotationFieldRules}
             />
 
             <Separator className="bg-white/5" />

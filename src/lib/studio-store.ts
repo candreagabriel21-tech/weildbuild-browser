@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import * as THREE from 'three';
 import { WeildCodeRule } from './weildcode-types';
 // v13.4: the store fires WeildCode events (when_destroyed, on_property_change).
 // Circular import is safe: both modules only touch each other INSIDE functions
@@ -534,6 +535,14 @@ export interface StudioStore {
    *  NO character-root auto-sync or WeildCode property events fire: the group
    *  path computes character rig conversions itself and gesture-undo wraps it. */
   transformPartsBulk: (updates: Array<{ id: string; position?: Vector3; rotation?: Vector3; size?: Vector3 }>) => void;
+  // v1.2 (user request): group Position/Size/Rotation are now editable
+  // from the Properties panel. These helpers compute the per-leaf deltas
+  // (move all children by the same offset, scale all sizes + pivot-relative
+  // positions by the size ratio, rotate all positions around the pivot +
+  // add the rotation delta) and apply them via transformPartsBulk.
+  setGroupPosition: (groupId: string, newCenter: Vector3) => void;
+  setGroupSize: (groupId: string, newSize: Vector3) => void;
+  setGroupRotation: (groupId: string, newRotation: Vector3) => void;
   /** Part type waiting for the user to click a spot in the 3D view to place it there. */
   pendingPlacement: PartType | null;
   /** Enter click-to-place mode: the next click in the viewport spawns `type` there. */
@@ -2002,6 +2011,150 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       }
       return { objects: newObjects };
     });
+  },
+
+  // ─── v1.2 (user request): editable group transforms ───
+  // The Properties panel for a group shows Position (AABB center), Size
+  // (AABB extents), Rotation (first child). When the user types into those
+  // fields, these helpers compute per-leaf updates and apply them via
+  // transformPartsBulk so the whole group moves/scales/rotates together.
+  setGroupPosition: (groupId, newCenter) => {
+    const state = get();
+    const group = state.objects.get(groupId);
+    if (!group || !('children' in group)) return;
+    const leaves = group.children
+      .map((cid) => state.objects.get(cid))
+      .filter((o): o is StudioPart => !!o && isPart(o));
+    if (leaves.length === 0) return;
+    // AABB of all leaves (current center).
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const p of leaves) {
+      const hx = p.size.x / 2, hy = p.size.y / 2, hz = p.size.z / 2;
+      minX = Math.min(minX, p.position.x - hx); maxX = Math.max(maxX, p.position.x + hx);
+      minY = Math.min(minY, p.position.y - hy); maxY = Math.max(maxY, p.position.y + hy);
+      minZ = Math.min(minZ, p.position.z - hz); maxZ = Math.max(maxZ, p.position.z + hz);
+    }
+    const oldCenter = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
+    const dx = newCenter.x - oldCenter.x;
+    const dy = newCenter.y - oldCenter.y;
+    const dz = newCenter.z - oldCenter.z;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return;
+    // Begin a gesture so this is ONE undo entry (not one per leaf).
+    state.beginTransformGesture();
+    try {
+      state.transformPartsBulk(leaves.map((p) => ({
+        id: p.id,
+        position: { x: p.position.x + dx, y: p.position.y + dy, z: p.position.z + dz },
+      })));
+    } finally {
+      state.endTransformGesture();
+    }
+  },
+
+  setGroupSize: (groupId, newSize) => {
+    const state = get();
+    const group = state.objects.get(groupId);
+    if (!group || !('children' in group)) return;
+    const leaves = group.children
+      .map((cid) => state.objects.get(cid))
+      .filter((o): o is StudioPart => !!o && isPart(o));
+    if (leaves.length === 0) return;
+    // AABB extents (current).
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const p of leaves) {
+      const hx = p.size.x / 2, hy = p.size.y / 2, hz = p.size.z / 2;
+      minX = Math.min(minX, p.position.x - hx); maxX = Math.max(maxX, p.position.x + hx);
+      minY = Math.min(minY, p.position.y - hy); maxY = Math.max(maxY, p.position.y + hy);
+      minZ = Math.min(minZ, p.position.z - hz); maxZ = Math.max(maxZ, p.position.z + hz);
+    }
+    const oldW = Math.max(maxX - minX, 0.001);
+    const oldH = Math.max(maxY - minY, 0.001);
+    const oldD = Math.max(maxZ - minZ, 0.001);
+    const pivot = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
+    // Per-axis scale factor (newSize / oldSize), guarded against divide-by-zero.
+    const sx = Number.isFinite(newSize.x) && newSize.x > 0.001 ? newSize.x / oldW : 1;
+    const sy = Number.isFinite(newSize.y) && newSize.y > 0.001 ? newSize.y / oldH : 1;
+    const sz = Number.isFinite(newSize.z) && newSize.z > 0.001 ? newSize.z / oldD : 1;
+    state.beginTransformGesture();
+    try {
+      state.transformPartsBulk(leaves.map((p) => {
+        // Scale each leaf's size by the per-axis factor (clamped to min).
+        const newPartSize = {
+          x: clampPartSizeValue(p.size.x * sx),
+          y: clampPartSizeValue(p.size.y * sy),
+          z: clampPartSizeValue(p.size.z * sz),
+        };
+        // Position scales relative to pivot (so the whole group grows
+        // around its center, just like the gizmo's group scale path).
+        const rel = { x: p.position.x - pivot.x, y: p.position.y - pivot.y, z: p.position.z - pivot.z };
+        return {
+          id: p.id,
+          size: newPartSize,
+          position: { x: pivot.x + rel.x * sx, y: pivot.y + rel.y * sy, z: pivot.z + rel.z * sz },
+        };
+      }));
+    } finally {
+      state.endTransformGesture();
+    }
+  },
+
+  setGroupRotation: (groupId, newRotation) => {
+    const state = get();
+    const group = state.objects.get(groupId);
+    if (!group || !('children' in group)) return;
+    const leaves = group.children
+      .map((cid) => state.objects.get(cid))
+      .filter((o): o is StudioPart => !!o && isPart(o));
+    if (leaves.length === 0) return;
+    // AABB center = rotation pivot.
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const p of leaves) {
+      const hx = p.size.x / 2, hy = p.size.y / 2, hz = p.size.z / 2;
+      minX = Math.min(minX, p.position.x - hx); maxX = Math.max(maxX, p.position.x + hx);
+      minY = Math.min(minY, p.position.y - hy); maxY = Math.max(maxY, p.position.y + hy);
+      minZ = Math.min(minZ, p.position.z - hz); maxZ = Math.max(maxZ, p.position.z + hz);
+    }
+    const pivot = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
+    // Use the first child's rotation as the "current" rotation (the panel
+    // shows the first child's rotation as a representative value).
+    const firstChild = leaves[0];
+    const oldRot = firstChild.rotation;
+    // Compute per-axis delta in radians.
+    const ddx = (newRotation.x - oldRot.x) * Math.PI / 180;
+    const ddy = (newRotation.y - oldRot.y) * Math.PI / 180;
+    const ddz = (newRotation.z - oldRot.z) * Math.PI / 180;
+    // Build the delta rotation as a quaternion.
+    const dQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(ddx, ddy, ddz, 'XYZ'));
+    state.beginTransformGesture();
+    try {
+      state.transformPartsBulk(leaves.map((p) => {
+        // Rotate each leaf's position around the pivot.
+        const rel = new THREE.Vector3(p.position.x - pivot.x, p.position.y - pivot.y, p.position.z - pivot.z);
+        rel.applyQuaternion(dQuat);
+        // Add the rotation delta to the leaf's own rotation.
+        const leafQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+          p.rotation.x * Math.PI / 180,
+          p.rotation.y * Math.PI / 180,
+          p.rotation.z * Math.PI / 180,
+        ));
+        leafQuat.premultiply(dQuat);
+        const leafEuler = new THREE.Euler().setFromQuaternion(leafQuat, 'XYZ');
+        return {
+          id: p.id,
+          position: { x: pivot.x + rel.x, y: pivot.y + rel.y, z: pivot.z + rel.z },
+          rotation: {
+            x: normalizeRotationValue(leafEuler.x * 180 / Math.PI),
+            y: normalizeRotationValue(leafEuler.y * 180 / Math.PI),
+            z: normalizeRotationValue(leafEuler.z * 180 / Math.PI),
+          },
+        };
+      }));
+    } finally {
+      state.endTransformGesture();
+    }
   },
 
   // ─── v13.6: click-to-place spawning ───
