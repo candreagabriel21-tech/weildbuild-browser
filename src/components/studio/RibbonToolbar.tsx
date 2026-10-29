@@ -12,7 +12,7 @@ import {
   renameLocalDraft, getCurrentDraftId,
   type DraftMeta,
 } from '@/lib/local-drafts';
-import { useAuth, apiFetch } from '@/lib/store';
+import { useAuth, useGames, apiFetch } from '@/lib/store';
 import {
   MousePointer2,
   Move,
@@ -2285,6 +2285,16 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
     try {
       await apiFetch(`/games?id=${encodeURIComponent(game.id)}`, { method: 'DELETE' });
       setGames((prev) => prev.filter((g) => g.id !== game.id));
+      // v6.4: keep the GLOBAL games store in sync too - the Home tab
+      // renders from it, and this dialog used to update only its own local
+      // list, so a game deleted here kept showing on Home until a full
+      // page refresh (user report).
+      try {
+        useGames.setState((s) => ({
+          games: s.games.filter((g) => g.id !== game.id),
+          currentGame: s.currentGame?.id === game.id ? null : s.currentGame,
+        }));
+      } catch { /* the local list above already updated */ }
       addConsoleMessage('success', `Deleted published game "${game.name || game.id}"`);
       setConfirmingDelete(null);
     } catch (e: any) {

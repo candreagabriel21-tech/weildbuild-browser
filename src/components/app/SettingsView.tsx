@@ -14,6 +14,7 @@ import { APP_VERSION_DISPLAY } from "@/lib/server-config";
 import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
 import { setMasterVolume, playClickSound } from "@/lib/sounds";
 import { LogoutConfirmButton } from "./LogoutConfirmButton";
+import { PasswordInput } from "@/components/shared/PasswordInput";
 import {
   webNotificationsSupported,
   webNotificationPermission,
@@ -360,9 +361,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
       <Card className="wb-card overflow-hidden">
         <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Shield className="w-5 h-5" /> Change Password</div>
         <CardContent className="space-y-3">
-          <Input type="password" placeholder="Current password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} className="wb-input" />
-          <Input type="password" placeholder="New password (min 6 chars)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="wb-input" />
-          <Input type="password" placeholder="Confirm new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="wb-input" />
+          {/* v6.4 (user request): every password field here got the
+              show/hide eye button (see PasswordInput) - current, new and
+              confirm. */}
+          <PasswordInput value={oldPassword} onChange={setOldPassword} placeholder="Current password" className="wb-input" testId="wb-settings-old-password" />
+          <PasswordInput value={newPassword} onChange={setNewPassword} placeholder="New password (min 6 chars)" className="wb-input" autoComplete="new-password" testId="wb-settings-new-password" />
+          <PasswordInput value={confirmPassword} onChange={setConfirmPassword} placeholder="Confirm new password" className="wb-input" autoComplete="new-password" testId="wb-settings-confirm-password" />
           <label className="flex items-center gap-2 cursor-pointer py-1">
             <input type="checkbox" checked={endOtherSessions} onChange={(e) => setEndOtherSessions(e.target.checked)} className="w-4 h-4 rounded border-slate-600 bg-slate-700 text-indigo-600 accent-indigo-600 cursor-pointer" />
             <span className="text-sm text-slate-300">Sign out all other devices</span>

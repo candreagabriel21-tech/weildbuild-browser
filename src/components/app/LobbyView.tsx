@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { type UserData, type GameData, type View } from "@/lib/store";
+import { type UserData, type GameData, type View, useGames } from "@/lib/store";
 import { playClickSound } from "@/lib/sounds";
 import { moderateText, isTextClean } from "./shared";
 import { AvatarIcon } from "./AvatarComponents";
@@ -13,7 +13,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Gamepad2, Users, Star, Play, Eye,
-  Search, Sparkles, Hammer, Hand, Info, Calendar, User as UserIcon
+  Search, Sparkles, Hammer, Hand, Info, Calendar, User as UserIcon, RefreshCw
 } from "lucide-react";
 
 // ==================== LOBBY VIEW ====================
@@ -36,6 +36,77 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   // description, plays, and a big green Play button).
   const [infoGame, setInfoGame] = useState<GameData | null>(null);
   const { toast } = useToast();
+
+  // ─── v6.4 FRESH HOME TAB (user report: "when you delete a game or edit
+  // it, it doesn't update in the home tab unless you refresh") ───
+  // The Home tab now refetches the list by itself, three ways:
+  //   1. ON MOUNT: this component unmounts whenever you leave Home (the
+  //      studio, a game, another tab), so every return to Home is a fresh
+  //      fetch - edits and deletions show up immediately.
+  //   2. SCROLL TO REFRESH (user request): scrolling down to the bottom of
+  //      Home refreshes the list. A wheel nudge AT the bottom counts too
+  //      (short pages never fire a scroll event). A cooldown keeps
+  //      browsing from spamming the API.
+  //   3. The little refresh button next to the game count (always works).
+  const fetchGames = useGames((s) => s.fetchGames);
+  const [refreshing, setRefreshing] = useState(false);
+  const lastRefreshAtRef = useRef(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const refreshGames = useCallback(async () => {
+    const now = Date.now();
+    if (now - lastRefreshAtRef.current < 3500) return; // cooldown
+    lastRefreshAtRef.current = now;
+    setRefreshing(true);
+    try { await fetchGames(); } catch { /* the old list stays */ }
+    // hold the spinner a beat so it never just flickers
+    setTimeout(() => setRefreshing(false), 400);
+  }, [fetchGames]);
+
+  // (1) fresh fetch every time Home is entered.
+  useEffect(() => {
+    void refreshGames();
+  }, [refreshGames]);
+
+  // (2) scroll-to-bottom + wheel-nudge-at-bottom refresh.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    // The scroll container depends on the layout: the app shell's <main>
+    // has overflow-y-auto, but in the lobby layout the whole DOCUMENT
+    // grows and scrolls (min-h-screen shell) - main never overflows.
+    // Measure whichever one actually scrolls, and listen on both.
+    const scroller = (el.closest("main") as HTMLElement | null)
+      ?? (document.scrollingElement as HTMLElement | null);
+    if (!scroller) return;
+
+    const atBottom = () => {
+      // Case 1: the inner container itself scrolls (overflow-y-auto).
+      if (scroller.scrollHeight - scroller.clientHeight > 8) {
+        return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 40;
+      }
+      // Case 2: the document scrolls (the normal lobby layout).
+      const doc = document.scrollingElement as HTMLElement | null;
+      if (doc && doc.scrollHeight - window.innerHeight > 8) {
+        return doc.scrollHeight - window.scrollY - window.innerHeight <= 40;
+      }
+      // Case 3: the page fits entirely - "the bottom" is everywhere.
+      return true;
+    };
+    const onScroll = () => { if (atBottom()) void refreshGames(); };
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY > 0 && atBottom()) void refreshGames();
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", onWheel);
+    };
+  }, [refreshGames]);
 
   // Filter & sort games
   let displayGames = games.filter((g) => g.public !== false);
@@ -80,7 +151,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8" ref={rootRef}>
       {/* v2.0 RETRO: the welcome banner is a chunky "player card" - white
           panel, ink border, hard shadow, a sunshine sticker greeting and
           a big beveled Create button. */}
@@ -150,7 +221,22 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
       <section>
         <div className="flex items-center justify-between mb-4">
           <h3 className="wb-title text-xl sm:text-2xl flex items-center gap-2"><Star className="w-5 h-5 text-[#ffc93c] fill-[#ffc93c]" /> Featured Games</h3>
-          <span className="wb-tag wb-tag-pink hidden sm:inline-flex">{displayGames.length} games</span>
+          <div className="flex items-center gap-2">
+            {/* v6.4: a tiny manual refresh button - the spinner doubles as
+                the "refreshing" indicator for the scroll-to-refresh above. */}
+            <button
+              onClick={() => { playClickSound(); void refreshGames(); }}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--wb-text-secondary)] hover:text-[var(--wb-text-primary)] bg-[var(--wb-card-2)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent hover:border-[var(--wb-ink)] transition-all shadow-[0_2px_0_var(--wb-ink)]"
+              title="Refresh the game list (or scroll to the bottom of the page)"
+              aria-label="Refresh games"
+              data-testid="wb-refresh-games"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+            </button>
+            <span className={`wb-tag ${refreshing ? "wb-tag-cyan" : "wb-tag-pink"} hidden sm:inline-flex`}>
+              {refreshing ? "Refreshing..." : `${displayGames.length} games`}
+            </span>
+          </div>
         </div>
         {/* Game Search, Sort + Mode filter */}
         <div className="flex gap-2 mb-4 flex-wrap">

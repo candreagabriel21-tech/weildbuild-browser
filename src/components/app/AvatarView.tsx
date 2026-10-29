@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import type { UserData, ItemData, AvatarData } from "@/lib/store";
 import { playClickSound } from "@/lib/sounds";
 import { SKIN_COLORS } from "./shared";
-import { Avatar3DEditor, Item3DPreview, invalidateUserAvatar } from "./AvatarComponents";
+import { Avatar3DEditor, Item3DPreview, invalidateUserAvatar, AVATAR_PREVIEW_HEIGHT } from "./AvatarComponents";
 import { ItemDetailPopup } from "./ItemDetailPopup";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -68,7 +68,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
       return <p className="text-[var(--wb-text-muted)] text-center py-8 text-sm font-semibold">Nothing here yet.</p>;
     }
     return (
-      <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-0.5 wb-scroll flex-1 min-h-0 max-h-[60vh] lg:max-h-none">
+      <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-0.5 wb-scroll flex-1 min-h-0">
         {list.map((item, i) => {
           const isEquipped = equippedId === item.id;
           return (
@@ -124,12 +124,23 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
           (2 of 5 grid columns on desktop instead of a 50/50 split), and the
           skin/item card matches the avatar preview's height (the grid rows
           stretch, and the item list scrolls INSIDE the card instead of
-          making the card huge). */}
+          making the card huge).
+          v6.4 FIX (user report): the previous version removed the card's
+          height cap, so the Faces/Shirts/Pants card grew as tall as its
+          whole item list (gigantic). The card now has the EXACT SAME
+          height as the avatar preview (the shared AVATAR_PREVIEW_HEIGHT
+          clamp), and only the list INSIDE it scrolls - both cards line up
+          perfectly on every screen, and the preview itself got a bit
+          taller. */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         <div className="lg:col-span-2">
           <Avatar3DEditor avatar={user.avatar} previewAvatar={localAvatar} />
         </div>
-        <Card className={`wb-card lg:col-span-3 flex flex-col overflow-hidden ${isGuest ? "opacity-60 pointer-events-none" : ""}`}>
+        <Card
+          className={`wb-card lg:col-span-3 flex flex-col overflow-hidden ${isGuest ? "opacity-60 pointer-events-none" : ""}`}
+          style={{ height: AVATAR_PREVIEW_HEIGHT }}
+          data-testid="wb-avatar-items-card"
+        >
           <CardContent className="p-3 flex flex-col flex-1 min-h-0">
             {isGuest && <p className="text-[11px] text-[var(--wb-text-muted)] mb-2 font-semibold">Preview only.</p>}
             <Tabs value={avatarTab} onValueChange={setAvatarTab}>
@@ -141,7 +152,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
               </TabsList>
             </Tabs>
             {avatarTab === "skin" && (
-              <div className="mt-3 flex-1 min-h-0 overflow-y-auto max-h-[60vh] lg:max-h-none wb-scroll">
+              <div className="mt-3 flex-1 min-h-0 overflow-y-auto wb-scroll">
                 <div className="grid grid-cols-5 gap-2">
                   {SKIN_COLORS.map(({ name, color }) => (
                     <button key={color} onClick={() => { playClickSound(); setLocalAvatar({ ...localAvatar, skin: color }); }}

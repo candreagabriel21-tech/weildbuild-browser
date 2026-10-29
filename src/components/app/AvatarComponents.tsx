@@ -253,6 +253,21 @@ export function Avatar3D({ avatar, size = 300 }: { avatar: AvatarData; size?: nu
 }
 
 // ==================== 3D AVATAR EDITOR ====================
+// v6.4 (user request): the preview card is a tiny bit taller, and the
+// character is framed on the EXACT MIDDLE OF ITS TORSO. The rig puts the
+// feet at y=0 (see WeildBuildCharacter): legs run 0..LEG_HEIGHT (0.875),
+// the torso sits at LEG_HEIGHT..LEG_HEIGHT+TORSO_HEIGHT (0.875..1.875) -
+// so the torso's exact center is y = 1.375. The camera AND the orbit
+// target both sit there, so the rotation orbits around the chest and the
+// body fills the taller card evenly (head and legs equidistant from the
+// middle).
+/** Legs (0.875) + half the torso (0.5) - the torso's exact middle. */
+const AVATAR_FOCUS_Y = 0.875 + 0.5;
+/** v6.4: the shared preview/card height for the Avatar tab - the item card
+ * next to the preview uses the SAME clamp so the two cards always match
+ * (the item list scrolls INSIDE its card instead of growing it). */
+export const AVATAR_PREVIEW_HEIGHT = "clamp(300px, 46vh, 440px)";
+
 export function Avatar3DEditor({ avatar, previewAvatar }: { avatar: AvatarData; previewAvatar: AvatarData }) {
   const [autoRotate, setAutoRotate] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
@@ -264,12 +279,15 @@ export function Avatar3DEditor({ avatar, previewAvatar }: { avatar: AvatarData; 
           studio's default sky colors) instead of the old dark slate, a
           soft ground disc to match, a RESPONSIVE height (scales with the
           device's screen instead of a fixed 400px), and the "Drag to
-          rotate - Scroll to zoom" hint card was removed. */}
+          rotate - Scroll to zoom" hint card was removed.
+          v6.4: slightly taller (300..440 instead of 280..400) and centered
+          on the torso middle. */}
       <div
         className="relative rounded-2xl overflow-hidden border-2 border-[var(--wb-ink)] shadow-[0_3px_0_var(--wb-ink)]"
-        style={{ height: "clamp(280px, 42vh, 400px)", background: "linear-gradient(to bottom, #6699e6 0%, #b3cce6 100%)" }}
+        style={{ height: AVATAR_PREVIEW_HEIGHT, background: "linear-gradient(to bottom, #6699e6 0%, #b3cce6 100%)" }}
+        data-testid="wb-avatar-preview-card"
       >
-        <Canvas camera={{ position: [0, 1.5, 5], fov: 30 }} shadows gl={{ preserveDrawingBuffer: true, antialias: true }}
+        <Canvas camera={{ position: [0, AVATAR_FOCUS_Y, 5], fov: 30 }} shadows gl={{ preserveDrawingBuffer: true, antialias: true }}
           onPointerDown={() => { setIsDragging(true); setAutoRotate(false); }}
           onPointerUp={() => { setIsDragging(false); setTimeout(() => setAutoRotate(true), 2000); }}
         >
@@ -281,7 +299,7 @@ export function Avatar3DEditor({ avatar, previewAvatar }: { avatar: AvatarData; 
           </Suspense>
           <OrbitControls enablePan={false} enableZoom={true} minDistance={2} maxDistance={10}
             autoRotate={autoRotate} autoRotateSpeed={1.5}
-            maxPolarAngle={Math.PI * 0.98} minPolarAngle={Math.PI * 0.02} target={[0, 1, 0]} />
+            maxPolarAngle={Math.PI * 0.98} minPolarAngle={Math.PI * 0.02} target={[0, AVATAR_FOCUS_Y, 0]} />
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
             <circleGeometry args={[3, 64]} />
             <meshStandardMaterial color="#7fa8d9" transparent opacity={0.45} />

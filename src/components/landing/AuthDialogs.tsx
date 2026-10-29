@@ -16,6 +16,7 @@ import { motion } from 'framer-motion';
 import NextImage from 'next/image';
 import { moderateText } from '@/components/app/shared';
 import { AgreementCheckbox } from '@/components/app/AgreementCheckbox';
+import { PasswordInput } from '@/components/shared/PasswordInput';
 import { saveVisualSettings } from '@/lib/visual-settings';
 import { requestWebNotificationPermission } from '@/lib/notifications';
 import { playClickSound } from '@/lib/sounds';
@@ -216,14 +217,17 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                     </div>
                   </div>
                   <div>
-                    <Input
-                      type="password"
-                      placeholder="Password"
+                    {/* v6.4 (user request): the password field got a
+                        show/hide eye button (see PasswordInput). */}
+                    <PasswordInput
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={setPassword}
+                      placeholder="Password"
                       maxLength={128}
                       className="wb-input h-11"
                       onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+                      autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
+                      testId="wb-auth-password"
                     />
                     <div className="flex items-center justify-between mt-1">
                       <p className="text-[11px] text-[var(--wb-text-muted)] font-semibold">Minimum 6 characters</p>

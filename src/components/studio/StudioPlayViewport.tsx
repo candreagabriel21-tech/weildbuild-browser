@@ -586,6 +586,12 @@ function GamePlayerCharacter({
   const hitboxHRef = useRef(DEFAULT_CHARACTER_HITBOX_SIZE.y);
   // v13.7: death animation state (> 0 while dying)
   const deathTimer = useRef(0);
+  // v6.4: brief post-respawn immunity against the local void check. A stale
+  // position read in the frames right after a respawn teleport could re-arm
+  // the local void death and explode the player a SECOND time at the spawn
+  // ("you die again when you respawn"). Every respawn path stamps a short
+  // window in which the void check holds fire.
+  const voidImmunityUntilRef = useRef(0);
   // v13.8: explosion debris bits (body parts + gibs) + shared unit geometry
   const debrisRef = useRef<DeathBit[]>([]);
   const debrisGeoRef = useRef<THREE.BoxGeometry | null>(null);
@@ -817,9 +823,15 @@ function GamePlayerCharacter({
 
   // ─── v13.8: death explosion ───
   // Spawns the body-part debris burst at the character's current position
-  // and hides the (soon-invisible) body. Called from the two death triggers
-  // in the frame loop (void fall / health 0).
+  // and hides the (soon-invisible) body. Called from the death triggers
+  // in the frame loop (void fall / health 0 / the server's dying flag).
   const startDeath = useCallback(() => {
+    // v6.4 DOUBLE-DEATH FIX: idempotent. Several triggers can race a
+    // single death - a local void/hp trigger and the server's dying flag
+    // in the same breath, or a stale replayed flag after a link gap. The
+    // FIRST call owns the explosion; every later call until the respawn
+    // is ignored. You can only die once per death.
+    if (deathTimer.current > 0) return;
     deathTimer.current = DEATH_DURATION;
     playerVelX.current = 0;
     playerVelZ.current = 0;
@@ -910,6 +922,9 @@ function GamePlayerCharacter({
     jumpBufferTimer.current = 0;
     walkPhase.current = 0;
     squashRef.current = 1;
+    // v6.4: the body is now somewhere safe; give the void check a moment
+    // of immunity so no stale read can re-kill us at the spawn.
+    voidImmunityUntilRef.current = performance.now() + 400;
     // Snap the follow camera next to the new position (the spring-damper
     // would otherwise swoop across the map).
     camPosRef.current.set(target.x + 10, target.y + 8, target.z + 12);
@@ -1124,6 +1139,8 @@ function GamePlayerCharacter({
           if (body) world!.teleportCharacterBody({ x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] });
           playerPos.current = [...spawnRef.current];
           playerVelY.current = 0;
+          // v6.4: same respawn void immunity as the server path.
+          voidImmunityUntilRef.current = performance.now() + 400;
           const maxHp = useStudioStore.getState().playState.characterMaxHealth;
           useStudioStore.getState().setPlayState({
             characterHealth: maxHp,
@@ -1288,16 +1305,35 @@ function GamePlayerCharacter({
       // frame's serverLinked const was captured BEFORE s.has was set, so
       // it would miss the very first entry - and its spawn-slot tp).
       if (serverModeActive) {
+        const wasDying = prevSelfDyingRef.current;
         // Death straight from the authority's flag - the SAME startDeath()
         // the singleplayer death uses (debris burst, scream, explosion
         // sound, camera shake): what YOU see is what everyone sees.
-        if (selfCorr.dying && !prevSelfDyingRef.current) {
-          startDeath();
-          shakeAmount.current = animationsEnabled ? 0.9 : 0;
+        if (selfCorr.dying && !wasDying) {
+          // v6.4 STALE-DEATH GUARD: after a >5 s link gap (a free-tier
+          // server stall, a throttled tab, a wifi hiccup) TCP replays every
+          // buffered snapshot in a burst - including a dying=true that
+          // belongs to a death window the LOCAL fallback already handled
+          // (the body may even have respawned already). The authority's
+          // record of where that death happened is the OLD death spot,
+          // nowhere near the live body in exactly that case - so when the
+          // flagged position is 100+ studs away while no local death is
+          // playing, skip the second explosion. The dying falling edge (and
+          // its respawn tp) below still runs, so the state converges either
+          // way. A genuine server death always happens where our own
+          // reports put us, so real deaths never trip this.
+          const sdx = selfCorr.x - playerPos.current[0];
+          const sdy = selfCorr.y - playerPos.current[1];
+          const sdz = selfCorr.z - playerPos.current[2];
+          const staleDeath = deathTimer.current <= 0 && (sdx * sdx + sdy * sdy + sdz * sdz) > 100 * 100;
+          if (!staleDeath) {
+            startDeath();
+            shakeAmount.current = animationsEnabled ? 0.9 : 0;
+          }
         }
         // Respawn (the dying falling edge + tp): end the local death state
         // and teleport the body to the server's respawn point.
-        if (!selfCorr.dying && prevSelfDyingRef.current) {
+        if (!selfCorr.dying && wasDying) {
           deathTimer.current = 0;
           walkPhase.current = 0;
           squashRef.current = 1;
@@ -1310,7 +1346,9 @@ function GamePlayerCharacter({
         // A teleport rule while alive (or the initial spawn slot arriving
         // behind the load curtain): move the local body there. The tp flag
         // rides exactly one snapshot, so this fires once per forced move.
-        if (selfCorr.tp && !prevSelfDyingRef.current) {
+        // v6.4: wasDying guards the respawn path - its tp was just applied
+        // above (this used to teleport twice for one respawn).
+        if (selfCorr.tp && !wasDying) {
           applyServerTeleport({ x: selfCorr.tp.x, y: selfCorr.tp.y, z: selfCorr.tp.z });
         }
       }
@@ -1435,7 +1473,16 @@ function GamePlayerCharacter({
     // rising edge); firing locally too would double-explode the body.
     {
       const voidY = (world as any)?.voidY ?? -50;
-      if (!serverLinked && playerPos.current[1] < voidY && body && deathTimer.current <= 0) {
+      // v6.4: recompute liveness FRESH - the `serverLinked` const at the top
+      // of the frame was captured before the self-correction block flipped
+      // s.has, so the very first snapshot frame could slip past a linked
+      // server and fire a LOCAL void death on top of the server's (a double
+      // explosion). The post-respawn immunity window also holds fire for a
+      // moment after every respawn teleport.
+      const serverLinkedNow = serverModeActive && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
+      if (!serverLinkedNow
+        && performance.now() >= voidImmunityUntilRef.current
+        && playerPos.current[1] < voidY && body && deathTimer.current <= 0) {
         useStudioStore.getState().setPlayState({ characterHealth: 0 });
         startDeath();
         shakeAmount.current = animationsEnabled ? 0.7 : 0;
@@ -1471,7 +1518,9 @@ function GamePlayerCharacter({
     // firing here too would double-explode the body.
     {
       const currentHp = useStudioStore.getState().playState.characterHealth;
-      if (!serverLinked && currentHp <= 0 && lastHPRef.current > 0 && deathTimer.current <= 0) {
+      // v6.4: fresh liveness here too (see the void block above).
+      const serverLinkedNow = serverModeActive && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
+      if (!serverLinkedNow && currentHp <= 0 && lastHPRef.current > 0 && deathTimer.current <= 0) {
         // Player just died - explode into bits, respawn when it ends
         startDeath();
         shakeAmount.current = animationsEnabled ? 0.9 : 0;
