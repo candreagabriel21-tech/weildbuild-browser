@@ -5,8 +5,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import type { ItemData } from "@/lib/store";
 import { formatPrice, getItemColor } from "./shared";
 import { ItemPreview3DLarge } from "./AvatarComponents";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   Coins, Palette, User, Calendar, Tag, Copy, X, Check, Info, Shield
 } from "lucide-react";
@@ -72,21 +73,21 @@ export function ItemDetailPopup({
           onClick={(e) => e.stopPropagation()}
           className="w-full max-w-lg max-h-[90vh] overflow-y-auto"
         >
-          <Card className="wb-card overflow-hidden">
+          <Card className="bg-slate-900 border-indigo-500/30">
             {/* Header with 3D preview and item name */}
-            <div className="relative overflow-hidden border-b-[2.5px] border-[var(--wb-ink)] wb-thumb-4 p-6">
+            <div className="relative overflow-hidden rounded-t-xl bg-gradient-to-r from-indigo-600/20 via-violet-600/20 to-purple-600/20 border-b border-indigo-500/20 p-6">
               <button
                 onClick={onClose}
-                className="absolute top-3 right-3 p-1.5 rounded-lg bg-white/25 hover:bg-white/40 text-white transition-colors z-10"
+                className="absolute top-3 right-3 p-1.5 rounded-lg hover:bg-slate-700/50 text-slate-400 hover:text-white transition-colors z-10"
               >
                 <X className="w-4 h-4" />
               </button>
               <div className="flex flex-col items-center gap-4">
                 <ItemPreview3DLarge item={item} />
                 <div className="text-center">
-                  <h2 className="text-2xl font-extrabold text-white" style={{ fontFamily: "var(--font-display)", textShadow: "0 2px 0 rgba(36,30,99,0.45)" }}>{item.display_name}</h2>
+                  <h2 className="text-2xl font-bold text-white">{item.display_name}</h2>
                   {owned && (
-                    <span className="wb-tag wb-tag-green mt-2">Owned</span>
+                    <Badge className="mt-2 bg-indigo-600 text-xs">Owned</Badge>
                   )}
                 </div>
               </div>
@@ -96,21 +97,23 @@ export function ItemDetailPopup({
               {/* Stats Grid */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {stats.map((stat) => (
-                  <div key={stat.label} className="wb-card-2 p-3 flex items-center gap-2">
+                  <div key={stat.label} className="bg-slate-800/50 rounded-lg p-3 flex items-center gap-2">
                     <stat.icon className={`w-5 h-5 ${stat.color}`} />
                     <div>
-                      <p className="text-sm font-bold">{stat.value}</p>
-                      <p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">{stat.label}</p>
+                      <p className="text-sm font-bold text-white">{stat.value}</p>
+                      <p className="text-[10px] text-slate-400">{stat.label}</p>
                     </div>
                   </div>
                 ))}
               </div>
 
               {/* Info Card */}
-              <Card className="wb-card-2 overflow-hidden">
-                <div className="px-4 pt-3 pb-1 text-sm font-extrabold flex items-center gap-2" style={{ fontFamily: "var(--font-display)" }}>
-                  <Info className="w-4 h-4 text-[#5865f2]" /> Item Info
-                </div>
+              <Card className="bg-slate-800/50 border-slate-700/50">
+                <CardHeader className="pb-2 pt-3 px-4">
+                  <CardTitle className="text-sm text-white flex items-center gap-2">
+                    <Info className="w-4 h-4 text-indigo-400" /> Item Info
+                  </CardTitle>
+                </CardHeader>
                 <CardContent className="space-y-2 text-sm px-4 pb-3">
                   {/* Description */}
                   <div className="flex flex-col gap-1">
@@ -165,7 +168,7 @@ export function ItemDetailPopup({
               {/* Buy button */}
               {onBuy && !owned && (
                 <Button
-                  className="wb-btn wb-btn-yellow w-full text-sm"
+                  className="w-full bg-amber-600 hover:bg-amber-500 text-sm"
                   loading={buying}
                   onClick={() => onBuy(item.id)}
                   disabled={!canAfford}

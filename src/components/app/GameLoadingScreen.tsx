@@ -46,19 +46,6 @@ const MIN_DISPLAY_MS = 1600;
 const FADE_IN_MS = 350;
 const FADE_OUT_MS = 450;
 
-// Deterministic 0..1 "random" from an integer seed (mulberry32 finalizer) -
-// exactly the same trick as NativeLaunchSplash: integer-only math, so the
-// server pass and the client pass compute identical particle styles.
-const seededRand = (seed: number): number => {
-  let t = (seed + 0x6d2b79f5) >>> 0;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
-// v2.0 candy particle colors - same party as the app background glows.
-const PARTICLE_COLORS = ['#ffc93c', '#ff5c9e', '#37c6f4', '#3ecf6a', '#8b94ff'];
-
 export function GameLoadingScreen({
   gameName,
   creator,
@@ -66,7 +53,6 @@ export function GameLoadingScreen({
   ready,
   onDone,
   fixed = false,
-  onCancel,
 }: {
   gameName: string;
   creator?: string;
@@ -79,11 +65,6 @@ export function GameLoadingScreen({
   /** Full-screen game player mode: cover the whole window, immune to
    *  layout settling in the app shell. */
   fixed?: boolean;
-  /** v2.1: when provided, an X button appears (top-right) to quit the
-   *  game BEFORE it finishes loading — for a stuck server or a change
-   *  of heart. The parent's exit unmounts the player, which emits
-   *  game:leave + closes the socket, so the player leaves completely. */
-  onCancel?: () => void;
 }) {
   // Content layer fade-IN state (starts hidden, revealed after mount).
   const [contentIn, setContentIn] = useState(false);
@@ -101,9 +82,6 @@ export function GameLoadingScreen({
     setGone(true);
     onDone?.();
   }, [onDone]);
-
-  // v2.1: the X button's one-shot latch (see quit() below).
-  const quitRef = useRef(false);
 
   // Fade the CONTENT in on mount (the base is opaque from frame one).
   useEffect(() => {
@@ -145,30 +123,21 @@ export function GameLoadingScreen({
     finish();
   };
 
-  // A few floating particles (same vibe as the launch splash), candy-colored
-  // and SEEDED so server and client agree (no hydration mismatch).
+  // A few floating particles (same vibe as the launch splash).
   const particles = useMemo(
     () =>
       Array.from({ length: 12 }, (_, i) => ({
-        left: `${seededRand(i * 5 + 11) * 100}%`,
-        top: `${52 + seededRand(i * 5 + 12) * 44}%`,
-        size: 2.5 + seededRand(i * 5 + 13) * 3,
-        duration: `${7 + seededRand(i * 5 + 14) * 8}s`,
-        delay: `${-seededRand(i * 5 + 15) * 10}s`,
-        color: PARTICLE_COLORS[i % PARTICLE_COLORS.length],
+        left: `${Math.random() * 100}%`,
+        top: `${52 + Math.random() * 44}%`,
+        size: 2 + Math.random() * 2.5,
+        duration: `${7 + Math.random() * 8}s`,
+        delay: `${-Math.random() * 10}s`,
         key: i,
       })),
     [],
   );
 
   if (gone) return null;
-
-  // v2.1: the quit handler — one-shot (a double click can't double-exit).
-  const quit = () => {
-    if (quitRef.current) return;
-    quitRef.current = true;
-    onCancel?.();
-  };
 
   return (
     // ── BASE layer: opaque from the first frame, fades OUT at the end ──
@@ -182,12 +151,13 @@ export function GameLoadingScreen({
         zIndex: 60,
         overflow: 'hidden',
         // OPAQUE immediately - no fade-in here (this is what hides the
-        // canvas's 300x150 -> full-size mount snap). Solid inky indigo so
+        // canvas's 300x150 -> full-size mount snap). Solid dark so
         // nothing underneath can ever show through, not even for a frame.
-        background: '#100d33',
+        background: '#0a0a1a',
         opacity: fading ? 0 : 1,
         transition: `opacity ${FADE_OUT_MS}ms ease`,
         pointerEvents: fading ? 'none' : 'auto',
+        fontFamily: 'system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
         userSelect: 'none',
         // Own compositor layer: the fade-out never janks, and the layer
         // below (the 3D canvas mounting/resizing) never shows through.
@@ -209,8 +179,8 @@ export function GameLoadingScreen({
         <style>{`
           @keyframes wb-gls-float {
             0%   { transform: translateY(0) scale(1); opacity: 0; }
-            10%  { opacity: .8; }
-            90%  { opacity: .55; }
+            10%  { opacity: .7; }
+            90%  { opacity: .5; }
             100% { transform: translateY(-46vh) scale(.6); opacity: 0; }
           }
           @keyframes wb-gls-spin {
@@ -221,31 +191,22 @@ export function GameLoadingScreen({
             0%   { transform: translateX(-110%); }
             100% { transform: translateX(360%); }
           }
-          @keyframes wb-gls-stripes {
-            from { background-position: 0 0; }
-            to   { background-position: 28px 0; }
-          }
           @keyframes wb-gls-bob {
             0%, 100% { transform: translateY(0); }
             50%      { transform: translateY(-8px); }
           }
         `}</style>
 
-        {/* v2.0 retro arcade-night backdrop: candy glows + dot grid (the
-            in-game twin of the app's .wb-app-bg wallpaper) */}
+        {/* faint studio grid */}
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            backgroundColor: '#16123e',
-            backgroundImage: `
-              radial-gradient(circle at 12% 8%, rgba(255, 201, 60, 0.16), transparent 40%),
-              radial-gradient(circle at 88% 10%, rgba(255, 92, 158, 0.15), transparent 42%),
-              radial-gradient(circle at 84% 88%, rgba(55, 198, 244, 0.16), transparent 42%),
-              radial-gradient(circle at 10% 90%, rgba(62, 207, 106, 0.14), transparent 42%),
-              radial-gradient(rgba(139, 148, 255, 0.15) 1.6px, transparent 1.7px)
-            `,
-            backgroundSize: '100% 100%, 100% 100%, 100% 100%, 100% 100%, 26px 26px',
+            backgroundImage:
+              'linear-gradient(rgba(99,102,241,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(99,102,241,.05) 1px, transparent 1px)',
+            backgroundSize: '44px 44px',
+            maskImage: 'radial-gradient(ellipse 90% 75% at 50% 45%, #000 30%, transparent 100%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 90% 75% at 50% 45%, #000 30%, transparent 100%)',
           }}
         />
 
@@ -259,54 +220,14 @@ export function GameLoadingScreen({
               top: p.top,
               width: p.size,
               height: p.size,
-              borderRadius: '3px',
-              background: p.color,
-              boxShadow: `0 0 6px ${p.color}`,
+              borderRadius: '50%',
+              background: 'rgba(139,92,246,.55)',
               animation: `wb-gls-float ${p.duration} linear infinite`,
               animationDelay: p.delay,
               opacity: 0,
             }}
           />
         ))}
-
-        {/* v2.1: the X — quit before the load finishes (stuck server /
-            changed your mind). Retro candy button, top-right, above the
-            fade so it is clickable for the curtain's whole life. */}
-        {onCancel && (
-          <button
-            onClick={quit}
-            data-testid="wb-gls-quit"
-            aria-label="Quit loading and leave the game"
-            title="Quit and leave the game"
-            style={{
-              position: 'absolute',
-              top: 16,
-              right: 16,
-              zIndex: 5,
-              width: 40,
-              height: 40,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#fff',
-              background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)',
-              border: '2.5px solid #0a0724',
-              borderRadius: 12,
-              boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.25)',
-              cursor: 'pointer',
-              transition: 'filter .12s ease, transform .12s ease',
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.filter = 'brightness(1.12)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.filter = 'none'; }}
-            onMouseDown={(e) => { e.currentTarget.style.transform = 'translateY(2px)'; }}
-            onMouseUp={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" style={{ pointerEvents: 'none' }}>
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        )}
 
         {/* center content */}
         <div
@@ -357,8 +278,8 @@ export function GameLoadingScreen({
                   style={{
                     position: 'absolute',
                     inset: 0,
-                    background: i % 2 === 0 ? 'hsl(250 74% 58% / .95)' : 'hsl(252 70% 66% / .92)',
-                    border: '3px solid #0a0724',
+                    background: 'hsl(250 74% 58% / .92)',
+                    border: '2px solid hsl(250 80% 72% / .95)',
                     boxShadow: 'inset 0 0 18px hsl(250 80% 30% / .55)',
                     transform: t,
                   }}
@@ -370,12 +291,12 @@ export function GameLoadingScreen({
           {/* "Loading <game name>" + "By <creator>" */}
           <h1
             style={{
-              fontFamily: 'var(--font-display), "Trebuchet MS", sans-serif',
-              color: '#ffd75e',
+              color: '#fde047',
+              fontStyle: 'italic',
               fontWeight: 800,
               fontSize: 'clamp(22px, 4.2vw, 38px)',
-              letterSpacing: '.5px',
-              textShadow: '0 3px 0 #060417, 2px 2px 0 rgba(0,0,0,.55), 0 0 22px rgba(255, 201, 60, .35)',
+              letterSpacing: '.3px',
+              textShadow: '2px 2px 0 rgba(0,0,0,.85), 0 0 18px rgba(253,224,71,.25)',
               margin: 0,
               textAlign: 'center',
               maxWidth: '86vw',
@@ -388,11 +309,10 @@ export function GameLoadingScreen({
           </h1>
           <p
             style={{
-              fontFamily: 'var(--font-body), "Segoe UI", sans-serif',
-              color: '#9a90db',
+              color: '#8b8fa8',
               fontSize: 'clamp(13px, 2.2vw, 17px)',
-              fontWeight: 700,
-              margin: '4px 0 0',
+              fontWeight: 600,
+              margin: '2px 0 0',
               textAlign: 'center',
               maxWidth: '86vw',
               overflow: 'hidden',
@@ -409,10 +329,9 @@ export function GameLoadingScreen({
             <p
               data-testid="wb-game-loading-status"
               style={{
-                fontFamily: 'var(--font-body), "Segoe UI", sans-serif',
-                color: '#7a73b5',
+                color: '#6f7492',
                 fontSize: 'clamp(11px, 1.8vw, 14px)',
-                fontWeight: 600,
+                fontWeight: 500,
                 margin: '10px 0 0',
                 textAlign: 'center',
                 maxWidth: '86vw',
@@ -426,31 +345,26 @@ export function GameLoadingScreen({
             </p>
           )}
 
-          {/* sliding load bar - v2.0: chunky candy-striped retro bar */}
+          {/* sliding load bar */}
           <div
             style={{
               marginTop: 26,
-              width: 210,
-              height: 16,
-              background: 'rgba(42, 36, 110, 0.9)',
-              border: '2.5px solid #0a0724',
-              borderRadius: 999,
+              width: 190,
+              height: 4,
+              background: 'rgba(139,92,246,.14)',
+              borderRadius: 99,
               overflow: 'hidden',
               position: 'relative',
-              boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(0,0,0,.35)',
             }}
           >
             <div
               style={{
                 position: 'absolute',
-                inset: 2,
+                inset: 0,
                 width: '42%',
-                borderRadius: 999,
-                background:
-                  'repeating-linear-gradient(115deg, #ffd75e 0 14px, #f5a623 14px 28px)',
-                backgroundSize: '28px 100%',
-                animation: 'wb-gls-bar 1.15s ease-in-out infinite, wb-gls-stripes 0.7s linear infinite',
-                boxShadow: 'inset 0 2px 0 rgba(255,255,255,.45)',
+                borderRadius: 99,
+                background: 'linear-gradient(90deg, #6366f1, #a855f7)',
+                animation: 'wb-gls-bar 1.15s ease-in-out infinite',
               }}
             />
           </div>

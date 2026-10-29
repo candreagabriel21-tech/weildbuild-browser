@@ -36,11 +36,11 @@ export function OutputConsole() {
 
   return (
     <div className="h-full flex flex-col border-t" style={{ background: 'var(--wb-bg-app)', borderColor: 'var(--wb-border-subtle)' }}>
-      <div className="flex items-center justify-between px-3 py-1.5 wb-studio-head">
-        <h3 className="text-[10px] font-semibold uppercase tracking-wider">Output</h3>
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5">
+        <h3 className="text-[10px] font-semibold text-white/40 uppercase tracking-wider">Output</h3>
         <button
           onClick={clearConsole}
-          className="text-white/70 hover:text-white transition-colors"
+          className="text-white/20 hover:text-white/40 transition-colors"
           title="Clear console"
         >
           <Trash2 className="w-3 h-3" />

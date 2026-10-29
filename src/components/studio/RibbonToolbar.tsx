@@ -109,15 +109,15 @@ function ToolButton({ icon, label, active, onClick, size = 'sm', title }: {
         size === 'sm' ? 'min-w-[44px]' : 'min-w-[52px]'
       } ${
         active
-          ? 'text-[#ffd75e] border border-transparent'
+          ? 'text-indigo-400 border border-transparent'
           : 'text-white/60 hover:text-white hover:bg-white/5 border border-transparent'
       }`}
     >
       {icon}
-      <span className={`text-[11px] leading-tight font-bold ${active ? 'text-[#ffd75e]' : ''}`}>{label}</span>
+      <span className={`text-[11px] leading-tight font-medium ${active ? 'text-indigo-400' : ''}`}>{label}</span>
       {/* Active indicator dot */}
-      <div className={`w-1.5 h-1.5 rounded-full transition-all duration-200 ${
-        active ? 'bg-[#ffc93c] scale-100' : 'bg-transparent scale-0'
+      <div className={`w-1 h-1 rounded-full transition-all duration-200 ${
+        active ? 'bg-indigo-400 scale-100' : 'bg-transparent scale-0'
       }`} />
     </button>
   );
@@ -2644,7 +2644,7 @@ export function RibbonToolbar() {
   };
 
   return (
-    <div className="border-b" style={{ background: 'var(--wb-bg-card-solid)', borderBottom: '2.5px solid #0a0724' }} data-ribbon-toolbar>
+    <div className="border-b" style={{ background: 'var(--wb-bg-card-solid)', borderColor: 'var(--wb-border-subtle)' }} data-ribbon-toolbar>
       {/* Tab bar */}
       <div className="flex items-center border-b border-white/5">
         <div className="flex items-center px-2 py-1 gap-0.5">
@@ -2652,12 +2652,11 @@ export function RibbonToolbar() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2 text-sm font-bold transition-colors ${
+              className={`px-4 py-2 text-sm font-medium transition-colors ${
                 activeTab === tab.id
-                  ? 'text-[#ffd75e] border-b-[3px] border-[#ffc93c] bg-white/[0.04]'
+                  ? 'text-indigo-400 border-b-2 border-indigo-400 bg-white/[0.02]'
                   : 'text-white/50 hover:text-white/80'
               }`}
-              style={{ fontFamily: 'var(--font-display), "Trebuchet MS", sans-serif' }}
             >
               {tab.label}
             </button>

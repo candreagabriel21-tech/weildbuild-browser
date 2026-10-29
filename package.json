@@ -18,8 +18,9 @@
     "test:wbworld": "tsx scripts/test-wbworld.ts",
     "test:game-rules": "tsx scripts/test-game-rules.ts",
     "test:group-transforms": "tsx scripts/test-group-transforms.ts",
-    "test:all": "npm run test:wbworld && npm run test:code-editor && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms",
-    "test:code-editor": "tsx scripts/test-code-editor.ts"
+    "test:all": "npm run test:wbworld && npm run test:code-editor && npm run test:weildscript && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms",
+    "test:code-editor": "tsx scripts/test-code-editor.ts",
+    "test:weildscript": "tsx scripts/test-weildscript.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

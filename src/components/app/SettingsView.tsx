@@ -7,7 +7,7 @@ import { apiFetch, saveSessionToken } from "@/lib/store";
 import { moderateText, isTextClean } from "./shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { APP_VERSION_DISPLAY } from "@/lib/server-config";
@@ -163,7 +163,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto pb-24">
-      <h2 className="wb-title text-2xl flex items-center gap-2"><Shield className="w-6 h-6 text-[#5865f2]" /> Settings</h2>
+      <h2 className="text-2xl font-bold text-white flex items-center gap-2"><Shield className="w-6 h-6 text-indigo-400" /> Settings</h2>
 
       {/* ── Save bar (server-synced settings only; visual ones save instantly + locally) ──
           v13.5: FIXED to the bottom of the window and PORTALED to <body> - it
@@ -173,77 +173,77 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           so its overflow-y-auto steals the sticky context. pb-24 on the content
           keeps the last card clear of the bar. */}
       {dirty && (portalReady ? createPortal(
-        <div className="fixed bottom-0 left-0 right-0 z-40 wb-chrome"
-             style={{ borderTop: '3px solid #241e63' }}>
+        <div className="fixed bottom-0 left-0 right-0 z-40 backdrop-blur-xl border-t"
+             style={{ background: 'rgba(16, 20, 38, 0.92)', borderTopColor: 'rgba(99, 102, 241, 0.4)' }}>
           <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-            <p className="text-sm font-bold text-white">You have unsaved profile changes.</p>
-            <Button onClick={handleSaveSettings} loading={saving} disabled={saving} className="wb-btn wb-btn-green text-sm h-9 whitespace-nowrap">
+            <p className="text-sm text-indigo-200">You have unsaved profile changes.</p>
+            <Button onClick={handleSaveSettings} loading={saving} disabled={saving} className="bg-indigo-600 hover:bg-indigo-500 text-sm h-9 whitespace-nowrap">
               <Save className="w-4 h-4 mr-1" /> {saving ? "Saving..." : "Save Settings"}
             </Button>
           </div>
         </div>,
         document.body,
       ) : (
-        <div className="fixed bottom-0 left-0 right-0 z-40 wb-chrome"
-             style={{ borderTop: '3px solid #241e63' }}>
+        <div className="fixed bottom-0 left-0 right-0 z-40 backdrop-blur-xl border-t"
+             style={{ background: 'rgba(16, 20, 38, 0.92)', borderTopColor: 'rgba(99, 102, 241, 0.4)' }}>
           <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-            <p className="text-sm font-bold text-white">You have unsaved profile changes.</p>
-            <Button onClick={handleSaveSettings} loading={saving} disabled={saving} className="wb-btn wb-btn-green text-sm h-9 whitespace-nowrap">
+            <p className="text-sm text-indigo-200">You have unsaved profile changes.</p>
+            <Button onClick={handleSaveSettings} loading={saving} disabled={saving} className="bg-indigo-600 hover:bg-indigo-500 text-sm h-9 whitespace-nowrap">
               <Save className="w-4 h-4 mr-1" /> {saving ? "Saving..." : "Save Settings"}
             </Button>
           </div>
         </div>
       ))}
 
-      <Card className="wb-card overflow-hidden">
-        <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Shield className="w-5 h-5" /> Profile</div>
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Shield className="w-5 h-5 text-indigo-400" /> Profile</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <div><label className="text-sm text-[var(--wb-text-secondary)] font-bold mb-1 block">Username</label><Input value={user.username} disabled className="wb-input opacity-70" /></div>
-          <div><label className="text-sm text-[var(--wb-text-secondary)] font-bold mb-1 block">Description</label>
+          <div><label className="text-sm text-slate-400 mb-1 block">Username</label><Input value={user.username} disabled className="bg-slate-700/50 border-slate-600 text-slate-400" /></div>
+          <div><label className="text-sm text-slate-400 mb-1 block">Description</label>
             <textarea value={description} onChange={(e) => { if (isTextClean(e.target.value)) setDescription(e.target.value); }} maxLength={200}
               disabled={isGuest}
               placeholder={isGuest ? "Create a free account to add a description" : "Tell others about yourself..."}
-              className="wb-input w-full p-3 text-sm resize-none h-20 disabled:opacity-50" />
-            <p className={`text-[11px] mt-0.5 text-right font-semibold ${description.length > 180 ? 'text-[#f5b52e]' : 'text-[var(--wb-text-muted)]'}`}>{description.length}/200</p>
+              className="w-full bg-slate-700 border border-slate-600 text-white p-3 rounded-lg text-sm resize-none h-20 focus:border-indigo-500 focus:outline-none disabled:opacity-50" />
+            <p className={`text-[11px] mt-0.5 text-right ${description.length > 180 ? 'text-amber-400' : 'text-slate-500'}`}>{description.length}/200</p>
           </div>
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Profile Visible</p><p className="text-xs text-slate-400">{isGuest ? "Locked for guest sessions" : "Let others see your profile"}</p></div>
             <button onClick={() => setProfileVisible(!profileVisible)} disabled={isGuest}
-              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${profileVisible ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${profileVisible ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: profileVisible ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
         </CardContent>
       </Card>
 
-      <Card className="wb-card overflow-hidden">
-        <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Bell className="w-5 h-5" /> Notifications</div>
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Bell className="w-5 h-5 text-amber-400" /> Notifications</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {/* v1.0: all three toggles below actually DO something now.
               They gate the small pop-up toasts (and the OS notification
               that goes with them) - the inbox always receives everything,
               and DM pop-ups always show. */}
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Friend Requests</p><p className="text-xs text-slate-400">Pop-up when you get friend requests and acceptances</p></div>
             <button onClick={() => setNotifyFriends(!notifyFriends)} disabled={isGuest}
               data-testid="wb-notify-friends-toggle"
-              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyFriends ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyFriends ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyFriends ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
-          <div className="flex items-center justify-between p-3 wb-card-2">
-            <div><p className="text-sm text-white">Toast Messages</p><p className="text-xs text-slate-400">The small pop-up toasts for events</p></div>
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
+            <div><p className="text-sm text-white">Toast Messages</p><p className="text-xs text-slate-400">The small pop-up toasts for events (new DMs always show)</p></div>
             <button onClick={() => setNotifyToasts(!notifyToasts)} disabled={isGuest}
               data-testid="wb-notify-toasts-toggle"
-              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyToasts ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyToasts ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyToasts ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">WeildBuild Updates</p><p className="text-xs text-slate-400">Official news and announcements from the team</p></div>
             <button onClick={() => setNotifyGames(!notifyGames)} disabled={isGuest}
               data-testid="wb-notify-games-toggle"
-              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyGames ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${notifyGames ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyGames ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
@@ -251,7 +251,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               even when WeildBuild is minimized). Device-level switch - no
               server call. On the website this asks the browser for
               permission once; the desktop exe already has it. */}
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div>
               <p className="text-sm text-white flex items-center gap-1.5"><BellRing className="w-3.5 h-3.5 text-amber-400" /> Desktop Notifications</p>
               <p className="text-xs text-slate-400">System pop-ups for new messages and friends, even when app is minimized</p>
@@ -267,63 +267,59 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               }}
               disabled={deskPerm === "unsupported"}
               data-testid="wb-desktop-notif-toggle"
-              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${deskPerm === "granted" ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${deskPerm === "granted" ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: deskPerm === "granted" ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
         </CardContent>
       </Card>
 
-      <Card className="wb-card overflow-hidden">
-        <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Moon className="w-5 h-5" /> Visual</div>
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Moon className="w-5 h-5 text-violet-400" /> Visual</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Dark Mode</p><p className="text-xs text-slate-400">Use dark theme</p></div>
             <button onClick={() => { setDarkMode(!darkMode); applyVisual("dark_mode", !darkMode); }}
-              className={`w-11 h-6 rounded-full transition-all ${darkMode ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all ${darkMode ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: darkMode ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Animations</p><p className="text-xs text-slate-400">Enable UI animations</p></div>
             <button onClick={() => { setAnimations(!animations); applyVisual("animations", !animations); }}
-              className={`w-11 h-6 rounded-full transition-all ${animations ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all ${animations ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: animations ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Reduce Motion</p><p className="text-xs text-slate-400">Minimize movement for accessibility</p></div>
             <button onClick={() => { setReduceMotion(!reduceMotion); applyVisual("reduce_motion", !reduceMotion); }}
-              className={`w-11 h-6 rounded-full transition-all ${reduceMotion ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all ${reduceMotion ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: reduceMotion ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
           {/* v6.2.2 (user request): the HP bar above other players' heads in
               multiplayer. Your own health stays in the corner HUD either way. */}
-          <div className="flex items-center justify-between p-3 wb-card-2">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
             <div><p className="text-sm text-white">Other Players' HP Bars</p><p className="text-xs text-slate-400">Show the health bar above other players' heads in games</p></div>
             <button onClick={() => { const next = !showHpBars; setShowHpBars(next); applyVisual("show_player_hp_bars", next); }}
               data-testid="wb-hp-bars-toggle"
-              className={`w-11 h-6 rounded-full transition-all ${showHpBars ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              className={`w-11 h-6 rounded-full transition-all ${showHpBars ? "bg-indigo-500" : "bg-slate-600"}`}>
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: showHpBars ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
-          <div className="p-3 wb-card-2">
+          <div className="p-3 rounded-lg bg-slate-700/30">
             <div className="mb-2"><p className="text-sm text-white">Sidebar Position</p><p className="text-xs text-slate-400">Choose where the navigation sidebar appears</p></div>
             <div className="flex gap-2">
-              {/* v2.1: the "top" position was removed — the fixed top bar
-                  + page cards overlapped it and blocked it (user report).
-                  Anyone whose saved setting was "top" falls back to the
-                  default (left) below. */}
-              {(["right", "left", "bottom"] as const).map((pos) => (
+              {(["right", "left", "top", "bottom"] as const).map((pos) => (
                 <button key={pos} onClick={() => { setSidebarPosition(pos); applyVisual("sidebar_position", pos); }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all capitalize ${sidebarPosition === pos ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all capitalize ${sidebarPosition === pos ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}>
                   {pos}
                 </button>
               ))}
             </div>
           </div>
-          <div className="p-3 wb-card-2">
+          <div className="p-3 rounded-lg bg-slate-700/30">
             <div className="flex items-center justify-between mb-2"><p className="text-sm text-white">Volume</p><span className="text-xs text-slate-400">{volume}%</span></div>
             <input type="range" min={0} max={100} value={volume} onChange={(e) => { const v = Number(e.target.value); setVolume(v); applyVisual("volume", v); setMasterVolume(v); }} className="w-full accent-indigo-500" />
             <p className="text-[11px] text-slate-500 mt-1">Saved on this device (not the server).</p>
@@ -334,12 +330,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
       {/* v1.0 (r12): guests have no password (their account is deleted on
           sign out) - the Change Password card is real-account only. */}
       {!isGuest && (
-      <Card className="wb-card overflow-hidden">
-        <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Shield className="w-5 h-5" /> Change Password</div>
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Shield className="w-5 h-5 text-indigo-400" /> Change Password</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <Input type="password" placeholder="Current password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} className="wb-input" />
-          <Input type="password" placeholder="New password (min 6 chars)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="wb-input" />
-          <Input type="password" placeholder="Confirm new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="wb-input" />
+          <Input type="password" placeholder="Current password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500" />
+          <Input type="password" placeholder="New password (min 6 chars)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500" />
+          <Input type="password" placeholder="Confirm new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500" />
           <label className="flex items-center gap-2 cursor-pointer py-1">
             <input type="checkbox" checked={endOtherSessions} onChange={(e) => setEndOtherSessions(e.target.checked)} className="w-4 h-4 rounded border-slate-600 bg-slate-700 text-indigo-600 accent-indigo-600 cursor-pointer" />
             <span className="text-sm text-slate-300">Sign out all other devices</span>
@@ -347,20 +343,20 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           </label>
           {passwordError && <p className="text-red-400 text-xs">{passwordError}</p>}
           {passwordSuccess && <p className="text-green-400 text-xs">{passwordSuccess}</p>}
-          <Button onClick={handleChangePassword} loading={changingPassword} disabled={!oldPassword || !newPassword || !confirmPassword} className="wb-btn w-full">{changingPassword ? "Changing..." : "Change Password"}</Button>
+          <Button onClick={handleChangePassword} loading={changingPassword} disabled={!oldPassword || !newPassword || !confirmPassword} className="w-full bg-indigo-600 hover:bg-indigo-500">{changingPassword ? "Changing..." : "Change Password"}</Button>
         </CardContent>
       </Card>
       )}
 
-      <Card className="wb-card overflow-hidden">
-        <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Smartphone className="w-5 h-5" /> Mobile Controls</div>
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Smartphone className="w-5 h-5 text-sky-400" /> Mobile Controls</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <div className="p-3 wb-card-2">
+          <div className="p-3 rounded-lg bg-slate-700/30">
             <div className="mb-2"><p className="text-sm text-white">Control Style</p><p className="text-xs text-slate-400">Pick the on-screen control style used while playing (tablet / touchscreen)</p></div>
             <div className="flex gap-2">
               {(["joystick", "dpad"] as const).map((style) => (
                 <button key={style} onClick={() => { setMobileControls(style); applyVisual("mobile_controls", style); }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === style ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${mobileControls === style ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}>
                   {style === "joystick" ? "Joystick" : "D-Pad"}
                 </button>
               ))}
@@ -368,12 +364,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             <p className="text-[11px] text-slate-500 mt-1">Saved on this device (not the server). You can also switch it in a game's Settings menu.</p>
           </div>
 
-          <div className="p-3 wb-card-2">
+          <div className="p-3 rounded-lg bg-slate-700/30">
             <div className="mb-2"><p className="text-sm text-white">When Joining a Game</p><p className="text-xs text-slate-400">Should the on-screen controls (joystick / d-pad + jump) be ON when you start a game?</p></div>
             <div className="flex gap-2">
               {([["auto", "Auto"], ["on", "Always On"], ["off", "Always Off"]] as const).map(([mode, label]) => (
                 <button key={mode} onClick={() => { setMobileDefault(mode); applyVisual("mobile_controls_default", mode); }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileDefault === mode ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${mobileDefault === mode ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400 hover:bg-slate-700"}`}>
                   {label}
                 </button>
               ))}
@@ -383,8 +379,8 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
         </CardContent>
       </Card>
 
-      <Card className="wb-card overflow-hidden">
-        <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Info className="w-5 h-5" /> About WeildBuild</div>
+      <Card className="bg-slate-800/50 border-slate-700/50">
+        <CardHeader className="pb-2"><CardTitle className="text-lg text-white flex items-center gap-2"><Info className="w-5 h-5 text-slate-400" /> About WeildBuild</CardTitle></CardHeader>
         <CardContent>
           <div className="space-y-2 text-sm">
             <p className="text-slate-300 font-semibold">Version: {APP_VERSION_DISPLAY}</p>
@@ -395,9 +391,9 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
       </Card>
 
       {isGuest && (
-        <div className="flex items-center gap-2.5 wb-card-2 px-4 py-3" data-testid="wb-guest-settings-banner">
-          <Info className="w-4 h-4 text-[#2eb356] shrink-0" />
-          <p className="text-sm font-semibold text-[var(--wb-text-secondary)]">You are in a guest session. <span className="text-[var(--wb-text-muted)]">Signing out deletes the session and everything in it. Create a free account to keep your progress.</span></p>
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3" data-testid="wb-guest-settings-banner">
+          <Info className="w-4 h-4 text-emerald-400 shrink-0" />
+          <p className="text-sm text-emerald-200">You are in a guest session. <span className="text-emerald-300/80">Signing out deletes the session and everything in it. Create a free account to keep your progress.</span></p>
         </div>
       )}
       {/* v1.9.3: Sign Out now asks for confirmation first (one accidental

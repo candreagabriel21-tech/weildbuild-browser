@@ -688,8 +688,7 @@ export default function WeildCreateStudio({
       <div className="absolute top-1 right-3 z-50 flex items-center gap-1.5">
         <button
           onClick={handleTestPlay}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white transition-all hover:brightness-110 active:translate-y-0.5 text-xs font-bold"
-          style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)', color: '#0c3a1e', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.35)' }}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500/30 transition-colors text-xs font-medium"
           title="Test Play (launches your game full screen, like a published game. Back returns to the studio)"
         >
           <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
@@ -700,8 +699,7 @@ export default function WeildCreateStudio({
         <button
           onClick={handleSave}
           disabled={saving || !!user.is_guest}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${ (saving || user.is_guest) ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-110 active:translate-y-0.5' }`}
-          style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 100%)', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-500/20 text-violet-400 border border-violet-500/30 ${(saving || user.is_guest) ? 'opacity-60 cursor-not-allowed' : 'hover:bg-violet-500/30'} transition-colors text-xs font-medium`}
           title={user.is_guest ? "Create a free account to publish (guests can still Export .wbworld files from the File tab)" : (saving ? "Saving..." : "Save game (Ctrl+S)")}
         >
           {saving ? (
@@ -718,8 +716,7 @@ export default function WeildCreateStudio({
         {onExit && (
           <button
             onClick={onExit}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all hover:brightness-110 active:translate-y-0.5 text-xs font-bold"
-            style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 100%)', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-purple-700/60 text-purple-100 border border-purple-500/40 hover:bg-purple-700/80 hover:text-white transition-colors text-xs font-medium"
             title="Exit to lobby"
           >
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

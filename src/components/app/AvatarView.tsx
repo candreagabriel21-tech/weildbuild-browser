@@ -1,29 +1,20 @@
 'use client';
 
 import { useState } from "react";
-import { motion } from "framer-motion";
 import type { UserData, ItemData, AvatarData } from "@/lib/store";
 import { SKIN_COLORS } from "./shared";
-import { Avatar3DEditor, Item3DPreview, invalidateUserAvatar } from "./AvatarComponents";
-import { ItemDetailPopup } from "./ItemDetailPopup";
+import { Avatar3DEditor, FacePreview, invalidateUserAvatar } from "./AvatarComponents";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { User, Check, MoreVertical } from "lucide-react";
+import { User } from "lucide-react";
 
 // ==================== AVATAR VIEW ====================
-// SIMPLE MODE: the item picker is now the SAME ITEM VIEW AS THE SHOP —
-// 3D snapshot cards with name + creator + "..." details. The old tiny
-// swatch buttons for faces/shirts/pants are gone; clicking a card
-// wears it. Every account starts owning the whole wardrobe (server
-// grants it at signup and backfills it at login), so there's no buy
-// flow in here — just Wear / Wearing.
 export function AvatarView({ user, items, onUpdate }: { user: UserData; items: ItemData[]; onUpdate: (updates: Partial<UserData>) => Promise<void> }) {
   const [avatarTab, setAvatarTab] = useState<string>("skin");
   const [localAvatar, setLocalAvatar] = useState<AvatarData>({ ...user.avatar });
   const [saving, setSaving] = useState(false);
-  const [detailItem, setDetailItem] = useState<ItemData | null>(null);
   const { toast } = useToast();
   const ownedItems = items.filter((i) => user.items_owned.includes(i.id));
   // v1.0 (r12): guests can LOOK at the avatar editor, but changing the
@@ -54,112 +45,94 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
     toast({ title: "Avatar saved!" });
   };
 
-  // ─── Shop-style item card grid (shared by Faces / Shirts / Pants) ───
-  // Same card as the Item Shop: dark preview header, name, creator,
-  // details "..." button — except the action equips instead of buying.
-  const itemGrid = (type: "face" | "shirt" | "pants") => {
-    const list = ownedItems.filter((i) => i.item_type === type);
-    const equippedId =
-      type === "face" ? localAvatar.face
-      : type === "shirt" ? localAvatar.shirt
-      : localAvatar.left_leg;
-    if (list.length === 0) {
-      return <p className="text-[var(--wb-text-muted)] text-center py-8 text-sm font-semibold">Nothing here yet.</p>;
-    }
-    return (
-      <div className="mt-3 grid grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-0.5 wb-scroll">
-        {list.map((item, i) => {
-          const isEquipped = equippedId === item.id;
-          return (
-            <motion.div key={item.id} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i * 0.03, 0.3) }}>
-              <Card className={`wb-card overflow-hidden ${isEquipped ? "ring-4 ring-[#ffc93c]" : ""}`}>
-                <div className={`flex items-center justify-center relative border-b-2 border-[var(--wb-ink)] wb-thumb-${(i % 6) + 1}`}>
-                  <Item3DPreview item={item} />
-                  {isEquipped && <span className="wb-tag wb-tag-yellow absolute top-1.5 right-1.5"><Check className="w-3 h-3" /> Worn</span>}
-                </div>
-                <CardContent className="p-2">
-                  <h4 className="font-extrabold text-xs truncate" style={{ fontFamily: "var(--font-display)" }}>{item.display_name}</h4>
-                  <p className="text-[10px] text-[var(--wb-text-muted)] mt-0.5 truncate font-semibold">By: {item.creator || "WeildBuild"}</p>
-                  <div className="mt-1.5 flex items-center gap-1">
-                    <Button size="sm" className={`flex-1 h-7 text-[11px] wb-btn ${isEquipped ? "wb-btn-green" : ""}`}
-                      onClick={() => equipItem(item.id, type)} disabled={isGuest}>
-                      {isEquipped ? <><Check className="w-3 h-3 mr-1" /> Wearing</> : "Wear"}
-                    </Button>
-                    <button
-                      className="p-1.5 rounded-lg hover:bg-[var(--wb-bg-hover)] text-[var(--wb-text-muted)] hover:text-[var(--wb-text-primary)] transition-colors shrink-0"
-                      onClick={() => setDetailItem(item)}
-                      title="Item details"
-                    >
-                      <MoreVertical className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          );
-        })}
-      </div>
-    );
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="wb-title text-2xl flex items-center gap-2"><User className="w-6 h-6 text-[#5865f2]" /> Avatar Editor</h2>
-        <Button className="wb-btn wb-btn-green" onClick={handleSave} disabled={isGuest || !hasChanges || saving}
+        <h2 className="text-2xl font-bold text-white flex items-center gap-2"><User className="w-6 h-6 text-indigo-400" /> Avatar Editor</h2>
+        <Button className="bg-indigo-600 hover:bg-indigo-500" onClick={handleSave} disabled={isGuest || !hasChanges || saving}
           title={isGuest ? "Create a free account to customize your avatar" : undefined}>
           {saving ? "Saving..." : "Save Changes"}
         </Button>
       </div>
       {isGuest && (
-        <div className="flex items-center gap-2.5 wb-card-2 px-4 py-3" data-testid="wb-guest-avatar-banner">
-          <User className="w-4 h-4 text-[#2eb356] shrink-0" />
-          <p className="text-sm font-semibold text-[var(--wb-text-secondary)]">You are browsing as a guest. <span className="text-[var(--wb-text-muted)]">Create a free account to customize your avatar.</span></p>
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3" data-testid="wb-guest-avatar-banner">
+          <User className="w-4 h-4 text-emerald-400 shrink-0" />
+          <p className="text-sm text-emerald-200">You are browsing as a guest. <span className="text-emerald-300/80">Create a free account to customize your avatar.</span></p>
         </div>
       )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Avatar3DEditor avatar={user.avatar} previewAvatar={localAvatar} />
         <div className="space-y-4">
-          <Card className={`wb-card ${isGuest ? "opacity-60 pointer-events-none" : ""}`}>
+          <Card className={`bg-slate-800/50 border-slate-700/50 ${isGuest ? "opacity-60 pointer-events-none" : ""}`}>
             <CardContent className="p-3">
-              {isGuest && <p className="text-[11px] text-[var(--wb-text-muted)] mb-2 font-semibold">Preview only.</p>}
+              {isGuest && <p className="text-[11px] text-emerald-300/80 mb-2">Preview only.</p>}
               <Tabs value={avatarTab} onValueChange={setAvatarTab}>
-                <TabsList className="wb-tabs w-full h-9">
-                  <TabsTrigger value="skin" className="flex-1 text-xs font-bold">Skin</TabsTrigger>
-                  <TabsTrigger value="face" className="flex-1 text-xs font-bold">Faces</TabsTrigger>
-                  <TabsTrigger value="shirt" className="flex-1 text-xs font-bold">Shirts</TabsTrigger>
-                  <TabsTrigger value="pants" className="flex-1 text-xs font-bold">Pants</TabsTrigger>
+                <TabsList className="bg-slate-800 w-full h-8">
+                  <TabsTrigger value="skin" className="flex-1 data-[state=active]:bg-indigo-600 text-xs">Skin</TabsTrigger>
+                  <TabsTrigger value="face" className="flex-1 data-[state=active]:bg-indigo-600 text-xs">Faces</TabsTrigger>
+                  <TabsTrigger value="shirt" className="flex-1 data-[state=active]:bg-indigo-600 text-xs">Shirts</TabsTrigger>
+                  <TabsTrigger value="pants" className="flex-1 data-[state=active]:bg-indigo-600 text-xs">Pants</TabsTrigger>
                 </TabsList>
               </Tabs>
               {avatarTab === "skin" && (
-                <div className="mt-3 max-h-[420px] overflow-y-auto">
+                <div className="mt-3 max-h-64 overflow-y-auto">
                   <div className="grid grid-cols-5 gap-2">
                     {SKIN_COLORS.map(({ name, color }) => (
                       <button key={color} onClick={() => setLocalAvatar({ ...localAvatar, skin: color })}
-                        className={`flex flex-col items-center p-1.5 rounded-lg transition-all border-2 ${localAvatar.skin === color ? "border-[#241e63] bg-[#ffc93c] shadow-[0_2px_0_#241e63]" : "border-transparent hover:border-[#d9d2f5] hover:bg-[var(--wb-card-2)]"}`}>
-                        <div className="w-8 h-8 rounded-md border-2 border-[#241e63]" style={{ backgroundColor: color }} />
-                        <span className="text-[11px] font-bold text-[var(--wb-text-secondary)] mt-1 truncate w-full text-center leading-tight">{name}</span>
+                        className={`flex flex-col items-center p-1.5 rounded transition-all border-2 ${localAvatar.skin === color ? "border-indigo-500 ring-1 ring-indigo-400 bg-indigo-600/20" : "border-transparent hover:border-slate-500 hover:bg-slate-700/30"}`}>
+                        <div className="w-8 h-8 rounded" style={{ backgroundColor: color }} />
+                        <span className="text-xs text-slate-300 mt-1 truncate w-full text-center leading-tight">{name}</span>
                       </button>
                     ))}
                   </div>
                 </div>
               )}
-              {/* SIMPLE MODE: shop-style item cards (see component comment) */}
-              {avatarTab === "face" && itemGrid("face")}
-              {avatarTab === "shirt" && itemGrid("shirt")}
-              {avatarTab === "pants" && itemGrid("pants")}
+              {avatarTab === "face" && (
+                <div className="mt-3 grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-64 overflow-y-auto">
+                  {ownedItems.filter(i => i.item_type === "face").map(item => {
+                    const isEquipped = localAvatar.face === item.id;
+                    return (
+                      <button key={item.id} onClick={() => equipItem(item.id, "face")}
+                        className={`p-1.5 rounded text-center transition-all ${isEquipped ? "bg-indigo-600/30 ring-2 ring-indigo-500" : "bg-slate-700/30 hover:bg-slate-700/50"}`}>
+                        <div className="flex justify-center"><FacePreview faceId={item.id} size={44} /></div>
+                        <p className="text-[9px] text-slate-400 mt-0.5 truncate">{isEquipped ? "✓ " : ""}{item.display_name}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {avatarTab === "shirt" && (
+                <div className="mt-3 grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-64 overflow-y-auto">
+                  {ownedItems.filter(i => i.item_type === "shirt").map(item => {
+                    const isEquipped = localAvatar.shirt === item.id;
+                    return (
+                      <button key={item.id} onClick={() => equipItem(item.id, "shirt")}
+                        className={`p-1.5 rounded text-center transition-all ${isEquipped ? "bg-indigo-600/30 ring-2 ring-indigo-500" : "bg-slate-700/30 hover:bg-slate-700/50"}`}>
+                        <div className="w-8 h-8 rounded mx-auto mb-0.5" style={{ backgroundColor: item.color }} />
+                        <p className="text-[9px] text-slate-400 truncate">{isEquipped ? "✓ " : ""}{item.display_name}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {avatarTab === "pants" && (
+                <div className="mt-3 grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-64 overflow-y-auto">
+                  {ownedItems.filter(i => i.item_type === "pants").map(item => {
+                    const isEquipped = localAvatar.left_leg === item.id;
+                    return (
+                      <button key={item.id} onClick={() => equipItem(item.id, "pants")}
+                        className={`p-1.5 rounded text-center transition-all ${isEquipped ? "bg-indigo-600/30 ring-2 ring-indigo-500" : "bg-slate-700/30 hover:bg-slate-700/50"}`}>
+                        <div className="w-8 h-8 rounded mx-auto mb-0.5" style={{ backgroundColor: item.color }} />
+                        <p className="text-[9px] text-slate-400 truncate">{isEquipped ? "✓ " : ""}{item.display_name}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
       </div>
-      {detailItem && (
-        <ItemDetailPopup
-          item={detailItem}
-          onClose={() => setDetailItem(null)}
-          owned={user.items_owned.includes(detailItem.id)}
-          canAfford
-        />
-      )}
     </div>
   );
 }

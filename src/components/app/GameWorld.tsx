@@ -91,15 +91,14 @@ function MobileActionButton({
         width: size,
         height: size,
         borderRadius: "50%",
-        // v2.0 retro: candy fill + chunky ink ring + hard offset shadow
         background: pressed
-          ? `radial-gradient(circle, ${color} 0%, ${color}aa 100%)`
-          : `radial-gradient(circle, ${color}cc 0%, ${color}77 100%)`,
-        border: `3px solid #0a0724`,
+          ? `radial-gradient(circle, ${color}ee 0%, ${color}99 100%)`
+          : `radial-gradient(circle, ${color}88 0%, ${color}44 100%)`,
+        border: `2.5px solid ${color}99`,
         boxShadow: pressed
-          ? `0 2px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.3)`
-          : `0 5px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.22)`,
-        transform: pressed ? "scale(0.92) translateY(2px)" : "scale(1)",
+          ? `0 0 24px ${color}66, inset 0 2px 0 rgba(255,255,255,0.2)`
+          : `0 0 15px ${color}33, inset 0 1px 0 rgba(255,255,255,0.12)`,
+        transform: pressed ? "scale(0.92)" : "scale(1)",
         transition: "transform 0.08s, background 0.12s, box-shadow 0.12s",
         touchAction: "none",
         userSelect: "none",
@@ -114,7 +113,7 @@ function MobileActionButton({
       onMouseLeave={release}
     >
       {icon}
-      <span className="text-[9px] font-bold mt-0.5" style={{ color: `${color}`, fontFamily: 'var(--font-display), "Trebuchet MS", sans-serif', letterSpacing: '.5px' }}>{label}</span>
+      <span className="text-[9px] font-bold mt-0.5" style={{ color: `${color}` }}>{label}</span>
     </div>
   );
 }
@@ -202,11 +201,11 @@ function TouchJoystick() {
         height: 130,
         borderRadius: "50%",
         background: active
-          ? "radial-gradient(circle, rgba(123,132,255,0.35) 0%, rgba(88,101,242,0.14) 78%)"
-          : "radial-gradient(circle, rgba(36,30,99,0.55) 0%, rgba(24,19,68,0.45) 78%)",
-        border: `2.5px solid ${active ? "#ffd75e" : "#0a0724"}`,
+          ? "radial-gradient(circle, rgba(99,102,241,0.28) 0%, rgba(99,102,241,0.10) 78%)"
+          : "radial-gradient(circle, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.18) 78%)",
+        border: `2px solid ${active ? "rgba(129,140,248,0.85)" : "rgba(255,255,255,0.22)"}`,
         backdropFilter: "blur(8px)",
-        boxShadow: active ? "0 4px 0 #060417, 0 0 18px rgba(123,132,255,0.35)" : "0 4px 0 #060417",
+        boxShadow: active ? "0 0 22px rgba(99,102,241,0.35)" : "0 2px 10px rgba(0,0,0,0.3)",
         touchAction: "none",
         userSelect: "none",
         WebkitUserSelect: "none",
@@ -237,10 +236,10 @@ function TouchJoystick() {
           borderRadius: "50%",
           transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
           background: active
-            ? "linear-gradient(135deg, #ffd75e 0%, #ffc93c 100%)"
-            : "linear-gradient(135deg, rgba(123,132,255,0.95) 0%, rgba(88,101,242,0.8) 100%)",
-          border: "2.5px solid #0a0724",
-          boxShadow: active ? "0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.3)" : "0 4px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.2)",
+            ? "linear-gradient(135deg, rgba(129,140,248,0.95) 0%, rgba(99,102,241,0.75) 100%)"
+            : "linear-gradient(135deg, rgba(255,255,255,0.32) 0%, rgba(255,255,255,0.14) 100%)",
+          border: "2px solid rgba(255,255,255,0.35)",
+          boxShadow: active ? "0 4px 18px rgba(99,102,241,0.55), inset 0 1px 0 rgba(255,255,255,0.25)" : "0 2px 8px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.15)",
           transition: active ? "none" : "transform 0.18s ease, background 0.18s",
           touchAction: "none",
         }}
@@ -287,20 +286,20 @@ export function MobileControls() {
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: dir === 'center' ? 8 : 10,
-    // v2.0 retro: chunky ink borders + candy press state
     background: pressedDirs.has(dir)
-      ? 'linear-gradient(180deg, rgba(123,132,255,0.9) 0%, rgba(88,101,242,0.7) 100%)'
-      : 'linear-gradient(180deg, rgba(36,30,99,0.85) 0%, rgba(24,19,68,0.85) 100%)',
-    border: '2.5px solid #0a0724',
+      ? 'linear-gradient(135deg, rgba(99,102,241,0.7) 0%, rgba(99,102,241,0.5) 100%)'
+      : 'linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.04) 100%)',
+    border: pressedDirs.has(dir)
+      ? '2px solid rgba(99,102,241,0.9)'
+      : '2px solid rgba(255,255,255,0.2)',
     boxShadow: pressedDirs.has(dir)
-      ? '0 1px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.25)'
-      : '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.1)',
+      ? '0 0 16px rgba(99,102,241,0.4), inset 0 1px 0 rgba(255,255,255,0.15)'
+      : '0 2px 8px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
     touchAction: 'none',
     userSelect: 'none',
     WebkitUserSelect: 'none',
     cursor: 'pointer',
-    transition: 'background 0.1s, border-color 0.1s, box-shadow 0.1s, transform 0.1s',
-    transform: pressedDirs.has(dir) ? 'translateY(2px)' : 'translateY(0)',
+    transition: 'background 0.1s, border-color 0.1s, box-shadow 0.1s',
   });
 
   return (
@@ -322,10 +321,9 @@ export function MobileControls() {
             gap: DPAD_GAP,
             padding: '6px',
             borderRadius: 16,
-            background: 'rgba(24, 19, 68, 0.6)',
+            background: 'rgba(0,0,0,0.35)',
             backdropFilter: 'blur(8px)',
-            border: '2.5px solid #0a0724',
-            boxShadow: '0 4px 0 rgba(6,4,23,.6)',
+            border: '1px solid rgba(255,255,255,0.1)',
           }}
         >
           {/* Row 1: empty, UP, empty */}

@@ -1,20 +1,16 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild - Sign out confirmation (v1.9.3 / v2.0 retro)
+// WeildBuild - Sign out confirmation (v1.9.3)
 // ═══════════════════════════════════════════════════════════
 // Clicking Sign Out used to end the session INSTANTLY, and one
 // accidental tap was enough to log yourself out (and for guests,
 // to delete the whole session). Both sign out buttons (the big
 // one in Settings and the small one in the top bar) now open a
 // confirmation dialog first.
-//
-// v2.0 RETRO: the dialog is a chunky candy card now — white
-// panel, ink border, hard offset shadow, a "sticker" heading and
-// beveled buttons, matching the rest of the Fun & Games theme.
 
 import { useState } from "react";
-import { LogOut, TriangleAlert } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -54,70 +50,47 @@ export function LogoutConfirmButton({
         <Button
           variant="outline"
           onClick={() => setOpen(true)}
-          className="w-full wb-btn wb-btn-red h-12"
+          className="w-full border-red-500/30 text-red-400 hover:bg-red-500/10 h-12"
           data-testid="wb-sign-out-btn"
         >
-          <LogOut className="w-5 h-5" /> Sign Out
+          {/* v1.9.4: warning sign instead of the door — signing out is
+              destructive (guest sessions are deleted), so the card now
+              shows a caution icon like the other destructive cards. */}
+          <AlertTriangle className="w-5 h-5 mr-2" /> Sign Out
         </Button>
       ) : (
         <Button
           variant="ghost"
           size="sm"
           onClick={() => setOpen(true)}
-          className="text-[var(--wb-text-secondary)] hover:text-[#ef4d40] hover:bg-[#ff6b5e]/15 h-8 w-8 p-0"
+          className="text-slate-400 hover:text-red-400 h-8 w-8 p-0"
           title="Sign out"
           aria-label="Sign out"
         >
-          <LogOut className="w-4 h-4" />
+          <AlertTriangle className="w-4 h-4" />
         </Button>
       )}
 
       <AlertDialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o); }}>
-        <AlertDialogContent className="wb-card p-0 overflow-hidden gap-0 border-2.5 border-[var(--wb-ink)] rounded-2xl shadow-[0_6px_0_var(--wb-ink)] max-w-md">
-          <AlertDialogHeader className="sr-only">
+        <AlertDialogContent>
+          <AlertDialogHeader>
             <AlertDialogTitle>{isGuest ? "Sign out and delete this guest session?" : "Sign out of WeildBuild?"}</AlertDialogTitle>
             <AlertDialogDescription>
               {isGuest
-                ? "Signing out deletes the guest session and everything in it."
-                : "You will be logged out."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <div className="p-6 text-center">
-            {/* Chunky warning sticker (v2.1 user request: the door icon
-                became a warning sign - signing out is a destructive-ish
-                action, the triangle reads instantly at any size) */}
-            <div className="w-14 h-14 mx-auto mb-4 rounded-xl bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] border-2.5 border-[#241e63] shadow-[0_4px_0_#241e63] flex items-center justify-center">
-              <TriangleAlert className="w-7 h-7 text-[#241e63]" strokeWidth={2.5} />
-            </div>
-
-            <h3 className="text-xl text-[#241e63]" style={{ fontFamily: "var(--font-display)", fontWeight: 800 }}>
-              {isGuest ? "Delete this guest session?" : "Sign out of WeildBuild?"}
-            </h3>
-            <p className="text-sm text-[var(--wb-text-secondary)] font-semibold mt-2 leading-relaxed">
-              {isGuest
                 ? "Signing out deletes the guest session and everything in it. This cannot be undone. Create a free account to keep your progress."
                 : "You will be logged out. You can log back in any time with your username and password."}
-            </p>
-
-            <div className="flex gap-3 mt-6">
-              <AlertDialogCancel
-                disabled={busy}
-                className="wb-btn wb-btn-ghost flex-1 mt-0 h-11"
-                data-testid="wb-sign-out-cancel"
-              >
-                Cancel
-              </AlertDialogCancel>
-              <button
-                onClick={confirm}
-                disabled={busy}
-                data-testid="wb-sign-out-confirm"
-                className="wb-btn wb-btn-red flex-1 h-11 gap-1.5 disabled:opacity-60 inline-flex items-center justify-center"
-              >
-                <LogOut className="w-4 h-4 shrink-0" /> {busy ? "Signing out..." : "Yes, sign out"}
-              </button>
-            </div>
-          </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirm}
+              className="bg-red-600 hover:bg-red-500 text-white"
+              data-testid="wb-sign-out-confirm"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 mr-1.5" /> {busy ? "Signing out..." : "Yes, sign out"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>
