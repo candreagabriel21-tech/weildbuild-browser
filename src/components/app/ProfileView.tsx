@@ -9,12 +9,12 @@ import { AvatarIcon3D } from "./AvatarComponents";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { SIMPLE_MODE } from "@/lib/simple-mode";
 import { Coins, Palette, Users, Shield, Gamepad2, Pencil, User } from "lucide-react";
 
 // ==================== PROFILE VIEW ====================
-export function ProfileView({ user, onNavigate, onUpdate }: { user: UserData; onNavigate: (v: View) => void; onUpdate: (updates: Partial<UserData>) => Promise<void> }) {
+export function ProfileView({ user, onUpdate }: { user: UserData; onNavigate: (v: View) => void; onUpdate: (updates: Partial<UserData>) => Promise<void> }) {
   const [editingDesc, setEditingDesc] = useState(false);
   const [descText, setDescText] = useState(user.description || "");
   const [savingDesc, setSavingDesc] = useState(false);
@@ -47,89 +47,82 @@ export function ProfileView({ user, onNavigate, onUpdate }: { user: UserData; on
 
   return (
     <div className="space-y-6">
-      {/* Profile Header */}
+      {/* Profile Header - chunky player card */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-600/20 via-violet-600/20 to-purple-600/20 border border-indigo-500/20 p-8">
-        <div className="flex items-center gap-6">
+        className="wb-card relative overflow-hidden p-6 sm:p-8">
+        <div className="absolute -top-12 -right-12 w-44 h-44 rounded-full bg-gradient-to-br from-[#8b94ff] to-[#5865f2] opacity-20 pointer-events-none" />
+        <div className="absolute -bottom-16 -left-12 w-48 h-48 rounded-full bg-gradient-to-br from-[#ffda7a] to-[#ffc93c] opacity-20 pointer-events-none" />
+        <div className="relative flex items-center gap-6 flex-wrap">
           <div className="w-28 h-28 shrink-0">
             <AvatarIcon3D avatar={user.avatar} size={112} />
           </div>
-          <div className="flex-1">
-            <h2 className="text-3xl font-bold text-white">{moderateText(user.username)}</h2>
+          <div className="flex-1 min-w-[220px]">
+            <div className="wb-sticker text-[11px] mb-2"><User className="w-3.5 h-3.5" /> PLAYER CARD</div>
+            <h2 className="wb-title text-3xl">{moderateText(user.username)}</h2>
             {editingDesc ? (
               <div className="mt-1 flex gap-2">
                 <div className="flex-1">
-                  <Input value={descText} onChange={(e) => setDescText(e.target.value)} maxLength={200} className="bg-slate-800/50 border-slate-700 text-white text-sm h-8" />
-                  <p className="text-[11px] text-slate-500 mt-0.5">{descText.length}/200</p>
+                  <Input value={descText} onChange={(e) => setDescText(e.target.value)} maxLength={200} className="wb-input text-sm h-8" />
+                  <p className="text-[11px] text-[var(--wb-text-muted)] mt-0.5">{descText.length}/200</p>
                 </div>
-                <Button size="sm" className="bg-indigo-600" loading={savingDesc} onClick={handleSaveDesc}>{savingDesc ? "Saving..." : "Save"}</Button>
-                <Button size="sm" variant="outline" className="border-slate-600 text-slate-300" onClick={() => { setEditingDesc(false); setDescText(user.description || ""); }}>Cancel</Button>
+                <Button size="sm" className="wb-btn wb-btn-green" loading={savingDesc} onClick={handleSaveDesc}>{savingDesc ? "Saving..." : "Save"}</Button>
+                <Button size="sm" variant="outline" className="wb-btn wb-btn-ghost" onClick={() => { setEditingDesc(false); setDescText(user.description || ""); }}>Cancel</Button>
               </div>
             ) : (
               <div className="flex items-start gap-2 mt-1">
-                <p className="text-slate-300 text-sm line-clamp-2 flex-1">{user.description || "No description yet"}</p>
-                <button onClick={() => setEditingDesc(true)} className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition-colors shrink-0"><Pencil className="w-3.5 h-3.5" /></button>
+                <p className="text-[var(--wb-text-secondary)] text-sm line-clamp-2 flex-1 font-semibold">{user.description || "No description yet"}</p>
+                <button onClick={() => setEditingDesc(true)} className="p-1 rounded hover:bg-[var(--wb-bg-hover)] text-[var(--wb-text-muted)] hover:text-[var(--wb-text-primary)] transition-colors shrink-0"><Pencil className="w-3.5 h-3.5" /></button>
               </div>
             )}
           </div>
         </div>
       </motion.div>
 
-      {/* Stats */}
+      {/* Stats — SIMPLE MODE drops the WeBuy card (currency hidden) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: "WeBuy", value: user.webuy, icon: Coins, color: "text-amber-400" },
-          { label: "Games", value: (user as any).games_created?.length || 0, icon: Gamepad2, color: "text-indigo-400" },
-          { label: "Items", value: user.items_owned.length, icon: Palette, color: "text-purple-400" },
-          { label: "Friends", value: user.friends.length, icon: Users, color: "text-violet-400" },
+          { label: "Games", value: (user as any).games_created?.length || 0, icon: Gamepad2, chip: "from-[#8b94ff] to-[#5865f2]" },
+          { label: "Items", value: user.items_owned.length, icon: Palette, chip: "from-[#ff9bc8] to-[#ff5c9e]" },
+          { label: "Friends", value: user.friends.length, icon: Users, chip: "from-[#7be3a0] to-[#3ecf6a]" },
+          ...(SIMPLE_MODE ? [] : [
+            { label: "WeBuy", value: user.webuy, icon: Coins, chip: "from-[#ffda7a] to-[#ffc93c]" },
+          ] as { label: string; value: any; icon: any; chip: string }[]),
         ].map((stat) => (
-          <Card key={stat.label} className="bg-slate-800/50 border-slate-700/50">
+          <Card key={stat.label} className="wb-card">
             <CardContent className="p-4 flex items-center gap-3">
-              <stat.icon className={`w-8 h-8 ${stat.color}`} />
-              <div><p className="text-2xl font-bold text-white">{stat.value}</p><p className="text-xs text-slate-400">{stat.label}</p></div>
+              <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${stat.chip} border-2 border-[var(--wb-ink)] flex items-center justify-center text-white shadow-[0_2px_0_var(--wb-ink)]`}>
+                <stat.icon className="w-5 h-5" />
+              </div>
+              <div><p className="text-2xl font-extrabold" style={{ fontFamily: "var(--font-display)" }}>{stat.value}</p><p className="text-xs text-[var(--wb-text-muted)] font-bold uppercase tracking-wide">{stat.label}</p></div>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      {/* Info Cards */}
+      {/* Info Cards — SIMPLE MODE hides the Badges card (declutter) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card className="bg-slate-800/50 border-slate-700/50">
-          <CardHeader className="pb-2 pt-3 px-4"><CardTitle className="text-sm text-white flex items-center gap-2"><User className="w-4 h-4 text-indigo-400" /> Account Info</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-sm px-4 pb-3">
-            <div className="flex justify-between"><span className="text-slate-400">Username</span><span className="text-white font-medium">{moderateText(user.username)}</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">Role</span><span className="text-indigo-400 font-medium capitalize">{user.admin_role || "player"}</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">Joined</span><span className="text-white">{user.created ? new Date(user.created).toLocaleDateString() : "Unknown"}</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">Status</span><Badge variant="outline" className="border-green-500/50 text-green-400 text-[10px]">Online</Badge></div>
+        <Card className="wb-card overflow-hidden">
+          <div className="wb-panel-head px-4 py-2.5 text-sm flex items-center gap-2"><User className="w-4 h-4" /> Account Info</div>
+          <CardContent className="space-y-2 text-sm p-4">
+            <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Username</span><span className="font-bold">{moderateText(user.username)}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Role</span><span className="text-[#5865f2] font-bold capitalize">{user.admin_role || "player"}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Joined</span><span className="font-semibold">{user.created ? new Date(user.created).toLocaleDateString() : "Unknown"}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Status</span><span className="wb-tag wb-tag-green">Online</span></div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-800/50 border-slate-700/50">
-          <CardHeader className="pb-2 pt-3 px-4"><CardTitle className="text-sm text-white flex items-center gap-2"><Shield className="w-4 h-4 text-violet-400" /> Badges</CardTitle></CardHeader>
-          <CardContent className="space-y-2 px-4 pb-3">
+        {!SIMPLE_MODE && (
+        <Card className="wb-card overflow-hidden">
+          <div className="wb-panel-head px-4 py-2.5 text-sm flex items-center gap-2"><Shield className="w-4 h-4" /> Badges</div>
+          <CardContent className="p-4">
             <div className="flex flex-wrap gap-2">
-              {user.admin_role === "admin" || user.admin_role === "top_admin" ? <Badge className="bg-red-500/20 text-red-400 border-red-500/30">Admin</Badge> : null}
-              {user.items_owned.length > 0 && <Badge className="bg-purple-500/20 text-purple-400 border-purple-500/30">Collector</Badge>}
-              {user.friends.length >= 5 && <Badge className="bg-violet-500/20 text-violet-400 border-violet-500/30">Social</Badge>}
-              <Badge className="bg-indigo-500/20 text-indigo-400 border-indigo-500/30">Member</Badge>
+              {user.admin_role === "admin" || user.admin_role === "top_admin" ? <span className="wb-tag wb-tag-red">Admin</span> : null}
+              {user.items_owned.length > 0 && <span className="wb-tag wb-tag-pink">Collector</span>}
+              {user.friends.length >= 5 && <span className="wb-tag wb-tag-cyan">Social</span>}
+              <span className="wb-tag">Member</span>
             </div>
           </CardContent>
         </Card>
-      </div>
-
-      {/* Quick Links */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { key: "avatar" as View, icon: Palette, label: "Edit Avatar" },
-          { key: "shop" as View, icon: Coins, label: "Visit Shop" },
-          { key: "friends" as View, icon: Users, label: "Friends" },
-          { key: "settings" as View, icon: Shield, label: "Settings" },
-        ].map(({ key, icon: Icon, label }) => (
-          <button key={key} onClick={() => onNavigate(key)}
-            className="p-4 rounded-xl bg-slate-800/50 border border-slate-700/50 hover:border-indigo-500/50 transition-all flex flex-col items-center gap-2">
-            <Icon className="w-6 h-6 text-indigo-400" />
-            <span className="text-xs text-slate-300">{label}</span>
-          </button>
-        ))}
+        )}
       </div>
     </div>
   );

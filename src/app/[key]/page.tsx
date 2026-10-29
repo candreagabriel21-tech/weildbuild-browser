@@ -354,8 +354,10 @@ function UserProfilePage({ userKey }: { userKey: string }) {
               </CardContent>
             </Card>
 
-            {/* Action buttons - only shown when logged in */}
-            {isLoggedIn && !isMe && (
+            {/* Action buttons - only shown when logged in.
+                v2.1: hidden for GUEST targets (Guest-NNNN) - friend/block
+                actions are meaningless on ephemeral accounts. */}
+            {isLoggedIn && !isMe && !/^Guest-\d+$/.test(targetData.username) && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <Button size="sm" className="bg-indigo-600 hover:bg-indigo-500 text-xs">
                   <UserPlus className="w-3 h-3 mr-1" /> Add Friend

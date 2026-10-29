@@ -278,7 +278,7 @@ export function ObjectExplorer() {
     <div id="object-explorer-panel" className="h-full flex flex-col border-r" style={{ background: 'var(--wb-bg-card-solid)', borderColor: 'var(--wb-border-subtle)' }}
       onClick={(e) => { if ((e.target as HTMLElement) === e.currentTarget || (e.target as HTMLElement).closest('.studio-panel')) { const target = e.target as HTMLElement; if (target.tagName !== 'BUTTON' && !target.closest('[data-obj-id]')) useStudioStore.getState().selectObject(null); } }}
     >
-      <div className="flex items-center justify-between px-3 py-2 border-b border-white/5"><h3 className="text-xs font-semibold text-white/60 uppercase tracking-wider">Explorer</h3></div>
+      <div className="flex items-center justify-between px-3 py-2 wb-studio-head"><h3 className="text-xs font-semibold uppercase tracking-wider">Explorer</h3></div>
       <div className="flex-1 overflow-y-auto studio-panel"><div className="py-1">
 
         <CollapsibleFolder

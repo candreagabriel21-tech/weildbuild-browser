@@ -51,9 +51,9 @@ export function WelcomePopup({ open, username, onClose }: { open: boolean; usern
             className="w-full max-w-md"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Same dark slate + indigo look as the announcement letter,
-                so the two official "letters from WeildBuild" feel like family. */}
-            <div className="rounded-xl shadow-2xl shadow-indigo-950/50 overflow-hidden border border-indigo-500/30 bg-slate-900/95 backdrop-blur-xl">
+            {/* v2.0 RETRO: same chunky look as the announcement letter -
+                white card, ink border, hard shadow, candy button. */}
+            <div className="wb-card overflow-hidden">
               <div className="px-6 pt-8 pb-6 flex flex-col items-center text-center">
                 {/* The default profile photo. It lives in the app bundle
                     (public/avatars), so there is no server call and no
@@ -63,18 +63,18 @@ export function WelcomePopup({ open, username, onClose }: { open: boolean; usern
                   alt="Your profile photo"
                   width={96}
                   height={96}
-                  className="w-24 h-24 rounded-2xl object-cover shadow-lg shadow-indigo-950/40 ring-2 ring-indigo-400/40"
+                  className="w-24 h-24 rounded-2xl object-cover border-[3px] border-[var(--wb-ink)] shadow-[0_3px_0_var(--wb-ink)]"
                 />
-                <h2 className="text-2xl font-bold text-center mt-4 bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent">
-                  Welcome to WeildBuild!
+                <h2 className="wb-title text-2xl text-center mt-4">
+                  Welcome to <span className="text-[#5865f2]">WeildBuild</span>!
                 </h2>
-                <p className="text-[15px] leading-relaxed text-slate-300 mt-3">
-                  Welcome to WeildBuild, <span className="text-white font-semibold">{username}</span>! Have fun playing!
+                <p className="text-[15px] leading-relaxed text-[var(--wb-text-secondary)] mt-3 font-semibold">
+                  Welcome to WeildBuild, <span className="text-[var(--wb-text-primary)] font-extrabold">{username}</span>! Have fun playing!
                 </p>
               </div>
-              <div className="px-6 py-4 border-t border-indigo-500/20 flex items-center justify-center">
+              <div className="px-6 py-4 flex items-center justify-center">
                 <button
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-lg text-sm font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500"
+                  className="wb-btn wb-btn-green inline-flex items-center gap-1.5 px-6 py-2.5 text-sm"
                   onClick={onClose}
                   data-testid="wb-welcome-lets-play"
                 >

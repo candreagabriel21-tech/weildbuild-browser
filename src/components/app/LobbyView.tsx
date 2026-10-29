@@ -8,12 +8,11 @@ import { AvatarIcon } from "./AvatarComponents";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Gamepad2, Coins, Palette, Users, Star, Play, Eye,
-  Search, Sparkles, Hammer
+  Gamepad2, Users, Star, Play, Eye,
+  Search, Sparkles, Hammer, Hand, Info, Calendar, User as UserIcon
 } from "lucide-react";
 
 // ==================== LOBBY VIEW ====================
@@ -31,6 +30,10 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   // toggle, or derived from max players > 1 on studio publish. Legacy
   // games saved without the field count as singleplayer.
   const [gameFilter, setGameFilter] = useState<string>("all");
+  // v2.1: the game whose details are open in the info pop-up (the tiny
+  // "i" button on a game card — who made it, when it was uploaded, the
+  // description, plays, and a big green Play button).
+  const [infoGame, setInfoGame] = useState<GameData | null>(null);
   const { toast } = useToast();
 
   // Filter & sort games
@@ -48,7 +51,6 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   else if (gameSort === "oldest") displayGames = [...displayGames].sort((a, b) => new Date(a.created || 0).getTime() - new Date(b.created || 0).getTime());
   else if (gameSort === "alpha") displayGames = [...displayGames].sort((a, b) => a.name.localeCompare(b.name));
   const featuredGames = displayGames.slice(0, 8);
-  const myGames = games.filter((g) => g.creator === user.username);
 
   const handleCreate = async () => {
     if (!newName.trim()) return;
@@ -78,18 +80,25 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
 
   return (
     <div className="space-y-8">
+      {/* v2.0 RETRO: the welcome banner is a chunky "player card" - white
+          panel, ink border, hard shadow, a sunshine sticker greeting and
+          a big beveled Create button. */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-600/20 via-violet-600/20 to-purple-600/20 border border-indigo-500/20 p-8">
-        <div className="flex items-center gap-6">
-          <div className="hidden md:flex items-center justify-center">
+        className="wb-card relative overflow-hidden p-6 sm:p-8">
+        {/* candy corner blobs */}
+        <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-gradient-to-br from-[#ff9bc8] to-[#ff5c9e] opacity-25 pointer-events-none" />
+        <div className="absolute -bottom-14 -left-10 w-44 h-44 rounded-full bg-gradient-to-br from-[#7ad9ff] to-[#37c6f4] opacity-20 pointer-events-none" />
+        <div className="relative flex items-center gap-6 flex-wrap">
+          <div className="hidden md:flex items-center justify-center shrink-0">
             <AvatarIcon avatar={user.avatar} size={112} />
           </div>
-          <div className="flex-1">
-            <h2 className="text-3xl font-bold text-white">Welcome back, <span className="text-indigo-400">{moderateText(user.username)}</span>!</h2>
-            <p className="text-slate-300 mt-2 text-lg">Ready to create something amazing?</p>
+          <div className="flex-1 min-w-[220px]">
+            <div className="wb-sticker text-xs mb-2"><Hand className="w-3.5 h-3.5" /> HELLO AGAIN!</div>
+            <h2 className="wb-title text-2xl sm:text-3xl">Welcome back, <span className="text-[#5865f2]">{moderateText(user.username)}</span>!</h2>
+            <p className="text-[var(--wb-text-secondary)] mt-2 text-base sm:text-lg font-semibold">Ready to create something amazing?</p>
           </div>
           <div className="flex gap-2">
-            <Button onClick={onOpenCreate} className="bg-indigo-600 hover:bg-indigo-500 text-white gap-2">
+            <Button onClick={onOpenCreate} className="wb-btn wb-btn-green gap-2 h-11 px-5">
               <Hammer className="w-4 h-4" /> Create Game
             </Button>
           </div>
@@ -100,32 +109,32 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
       <AnimatePresence>
         {showCreate && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#241e63]/60 backdrop-blur-sm"
             onClick={() => setShowCreate(false)}>
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}>
-              <Card className="bg-slate-900 border-indigo-500/30 w-[400px] max-w-[90vw]">
-                <CardHeader className="pb-3"><CardTitle className="text-xl text-white flex items-center gap-2"><Sparkles className="w-5 h-5 text-indigo-400" /> Quick Create</CardTitle></CardHeader>
-                <CardContent className="space-y-4">
-                  <div><label className="text-sm text-slate-400 mb-1 block">Game Name</label>
-                    <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="My awesome game" className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500" /></div>
-                  <div><label className="text-sm text-slate-400 mb-1 block">Description</label>
-                    <Input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Describe your game..." className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500" /></div>
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
-                    <div><p className="text-sm text-white">Public Game</p></div>
-                    <button onClick={() => setNewPublic(!newPublic)} className={`w-11 h-6 rounded-full transition-all ${newPublic ? "bg-indigo-500" : "bg-slate-600"}`}>
+              <Card className="wb-card w-[400px] max-w-[90vw] overflow-hidden">
+                <div className="wb-panel-head px-4 py-3 text-lg flex items-center gap-2"><Sparkles className="w-5 h-5" /> Quick Create</div>
+                <CardContent className="space-y-4 p-4">
+                  <div><label className="text-sm font-bold text-[var(--wb-text-secondary)] mb-1 block">Game Name</label>
+                    <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="My awesome game" className="wb-input h-10" /></div>
+                  <div><label className="text-sm font-bold text-[var(--wb-text-secondary)] mb-1 block">Description</label>
+                    <Input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Describe your game..." className="wb-input h-10" /></div>
+                  <div className="flex items-center justify-between p-3 wb-card-2">
+                    <div><p className="text-sm font-bold">Public Game</p></div>
+                    <button onClick={() => setNewPublic(!newPublic)} className={`w-11 h-6 rounded-full transition-all wb-toggle ${newPublic ? "wb-toggle-on" : "wb-toggle-off"}`}>
                       <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: newPublic ? "translateX(22px)" : "translateX(2px)" }} />
                     </button>
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-slate-700/30">
-                    <div><p className="text-sm text-white">Multiplayer</p></div>
-                    <button onClick={() => setNewMulti(!newMulti)} className={`w-11 h-6 rounded-full transition-all ${newMulti ? "bg-indigo-500" : "bg-slate-600"}`}>
+                  <div className="flex items-center justify-between p-3 wb-card-2">
+                    <div><p className="text-sm font-bold">Multiplayer</p></div>
+                    <button onClick={() => setNewMulti(!newMulti)} className={`w-11 h-6 rounded-full transition-all wb-toggle ${newMulti ? "wb-toggle-on" : "wb-toggle-off"}`}>
                       <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: newMulti ? "translateX(22px)" : "translateX(2px)" }} />
                     </button>
                   </div>
                   <div className="flex gap-3 pt-2">
-                    <Button variant="outline" className="flex-1 border-slate-600 text-slate-300" onClick={() => setShowCreate(false)}>Cancel</Button>
-                    <Button className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white" onClick={handleCreate} disabled={creating || !newName.trim()}>{creating ? "Creating..." : "Create"}</Button>
+                    <Button variant="outline" className="wb-btn wb-btn-ghost flex-1" onClick={() => setShowCreate(false)}>Cancel</Button>
+                    <Button className="wb-btn flex-1" onClick={handleCreate} disabled={creating || !newName.trim()}>{creating ? "Creating..." : "Create"}</Button>
                   </div>
                 </CardContent>
               </Card>
@@ -134,48 +143,36 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
         )}
       </AnimatePresence>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {[
-          { label: "WeBuy", value: user.webuy, icon: Coins, color: "text-amber-400" },
-          { label: "Games", value: myGames.length, icon: Gamepad2, color: "text-indigo-400" },
-          { label: "Items", value: user.items_owned.length, icon: Palette, color: "text-purple-400" },
-          { label: "Friends", value: user.friends.length, icon: Users, color: "text-violet-400" },
-        ].map((stat) => (
-          <Card key={stat.label} className="bg-slate-800/50 border-slate-700/50">
-            <CardContent className="p-2.5 flex items-center gap-2.5">
-              <stat.icon className={`w-6 h-6 ${stat.color}`} />
-              <div><p className="text-lg font-bold text-white leading-tight">{stat.value}</p><p className="text-[11px] text-slate-400 leading-tight">{stat.label}</p></div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {/* The old webuy/items/games/friends stat cards are gone (declutter) —
+          the page jumps straight to Featured Games. */}
 
       <section>
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-xl font-bold text-white flex items-center gap-2"><Star className="w-5 h-5 text-amber-400" /> Featured Games</h3>
+          <h3 className="wb-title text-xl sm:text-2xl flex items-center gap-2"><Star className="w-5 h-5 text-[#ffc93c] fill-[#ffc93c]" /> Featured Games</h3>
+          <span className="wb-tag wb-tag-pink hidden sm:inline-flex">{displayGames.length} games</span>
         </div>
         {/* Game Search, Sort + Mode filter */}
         <div className="flex gap-2 mb-4 flex-wrap">
           <div className="relative flex-1 min-w-[180px]">
-            <Search className="absolute left-2.5 top-2.5 w-4 h-4 text-slate-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--wb-text-muted)]" />
             <Input placeholder="Search games..." value={gameSearch} onChange={(e) => setGameSearch(e.target.value)}
-              className="bg-slate-800 border-slate-700 text-white text-sm h-9 pl-8" />
+              className="wb-input text-sm h-9 pl-9" />
           </div>
           <Select value={gameFilter} onValueChange={setGameFilter}>
-            <SelectTrigger className="bg-slate-800 border-slate-700 text-white text-sm h-9 w-[150px]" data-testid="wb-game-filter">
+            <SelectTrigger className="wb-input text-sm h-9 w-[150px] font-semibold" data-testid="wb-game-filter">
               <SelectValue placeholder="All games" />
             </SelectTrigger>
-            <SelectContent className="bg-slate-800 border-slate-700">
+            <SelectContent className="wb-pop">
               <SelectItem value="all">All Games</SelectItem>
               <SelectItem value="multiplayer">Multiplayer</SelectItem>
               <SelectItem value="singleplayer">Singleplayer</SelectItem>
             </SelectContent>
           </Select>
           <Select value={gameSort} onValueChange={setGameSort}>
-            <SelectTrigger className="bg-slate-800 border-slate-700 text-white text-sm h-9 w-[160px]">
+            <SelectTrigger className="wb-input text-sm h-9 w-[160px] font-semibold">
               <SelectValue placeholder="Sort by" />
             </SelectTrigger>
-            <SelectContent className="bg-slate-800 border-slate-700">
+            <SelectContent className="wb-pop">
               <SelectItem value="most_played">Most Played</SelectItem>
               <SelectItem value="newest">Newest</SelectItem>
               <SelectItem value="oldest">Oldest</SelectItem>
@@ -184,16 +181,20 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
           </Select>
         </div>
         {featuredGames.length === 0 ? (
-          <Card className="bg-slate-800/30 border-slate-700/50"><CardContent className="p-8 text-center">
-            <Gamepad2 className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-            <p className="text-slate-400">{games.length === 0 ? "No games yet! Create one to get started." : "No games match your search or filters."}</p>
+          <Card className="wb-card"><CardContent className="p-8 text-center">
+            <Gamepad2 className="w-12 h-12 text-[#8b94ff] mx-auto mb-3" />
+            <p className="text-[var(--wb-text-secondary)] font-semibold">{games.length === 0 ? "No games yet! Create one to get started." : "No games match your search or filters."}</p>
           </CardContent></Card>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {featuredGames.map((game, i) => (
               <motion.div key={game.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
-                <Card className="bg-slate-800/50 border-slate-700/50 hover:border-indigo-500/50 transition-all cursor-pointer group overflow-hidden" onClick={() => onPlayGame(game)}>
-                  <div className="h-32 bg-gradient-to-br from-indigo-600/30 to-violet-600/30 flex items-center justify-center relative overflow-hidden">
+                {/* v2.1: the CARD itself no longer auto-plays on click — the
+                    big green PLAY button does (new players always know what
+                    to press), and the tiny "i" button opens the game's
+                    details (creator, upload date, description, plays). */}
+                <Card className="wb-card wb-card-lift group overflow-hidden flex flex-col">
+                  <div className={`h-32 wb-thumb-${(i % 6) + 1} flex items-center justify-center relative overflow-hidden border-b-[2.5px] border-[var(--wb-ink)]`}>
                     {/* 1.0.2 GAME THUMBNAILS: games saved with the new studio
                         carry a studio-view photo of the project (same 3/4
                         angle as the editor's load-in view); older games
@@ -207,15 +208,32 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                         onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                       />
                     ) : (
-                      <Gamepad2 className="w-10 h-10 text-indigo-400/50" />
+                      <Gamepad2 className="w-10 h-10 text-white/70 drop-shadow-[0_2px_0_rgba(36,30,99,0.4)]" />
                     )}
-                    {game.multiplayer && <Badge className="absolute top-2 right-2 bg-violet-500/80 text-xs z-10"><Users className="w-3 h-3 mr-1" /> Multi</Badge>}
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"><Play className="w-12 h-12 text-white" /></div>
+                    {game.multiplayer && <span className="wb-tag wb-tag-cyan absolute top-2 right-2"><Users className="w-3 h-3" /> Multi</span>}
+                    {i === 0 && <span className="wb-tag wb-tag-yellow absolute top-2 left-2"><Star className="w-3 h-3 fill-current" /> HOT</span>}
+                    {/* tiny info button — who made it, when, description.
+                        v2.0.1: the ICON gets an explicit arbitrary white
+                        (NOT the .text-white class) - the Classic light-mode
+                        remap re-inks .text-white elements, which left the
+                        glyph nearly invisible on the navy button. */}
+                    <button
+                      onClick={() => setInfoGame(game)}
+                      className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#241e63]/85 border-2 border-[#0a0724] text-white flex items-center justify-center hover:bg-[#362f8a] transition-colors shadow-[0_2px_0_#0a0724]"
+                      title="Game info"
+                      aria-label={`Info about ${game.name}`}
+                      data-testid={`wb-game-info-${game.id}`}
+                    >
+                      <Info className="w-3.5 h-3.5 text-[#ffffff]" />
+                    </button>
                   </div>
-                  <CardContent className="p-3">
-                    <h4 className="font-semibold text-white truncate">{moderateText(game.name)}</h4>
-                    <p className="text-xs text-slate-400 mt-1">by {moderateText(game.creator)}</p>
-                    <div className="flex items-center gap-3 mt-2 text-xs text-slate-500"><span className="flex items-center gap-1"><Eye className="w-3 h-3" /> {game.plays || 0}</span></div>
+                  <CardContent className="p-3 flex-1 flex flex-col">
+                    <h4 className="font-extrabold truncate" style={{ fontFamily: "var(--font-display)" }}>{moderateText(game.name)}</h4>
+                    <p className="text-xs text-[var(--wb-text-secondary)] mt-1">by {moderateText(game.creator)}</p>
+                    <div className="flex items-center gap-3 mt-2 text-xs text-[var(--wb-text-muted)] font-semibold"><span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> {game.plays || 0} plays</span></div>
+                    <Button onClick={() => onPlayGame(game)} className="wb-btn wb-btn-green w-full mt-3 h-9 gap-1.5" data-testid={`wb-game-play-${game.id}`}>
+                      <Play className="w-4 h-4 fill-current" /> Play
+                    </Button>
                   </CardContent>
                 </Card>
               </motion.div>
@@ -223,6 +241,57 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
           </div>
         )}
       </section>
+
+      {/* v2.1: GAME INFO pop-up — the tiny "i" button's payload. Who made
+          it, when it was uploaded, the description and plays, plus the big
+          green Play button so you can jump straight in from here. */}
+      <AnimatePresence>
+        {infoGame && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#241e63]/60 backdrop-blur-sm p-4"
+            onClick={() => setInfoGame(null)}>
+            <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()} className="w-full max-w-sm">
+              <Card className="wb-card overflow-hidden">
+                <div className={`h-28 wb-thumb-${(featuredGames.indexOf(infoGame) % 6) + 1} relative flex items-center justify-center`}>
+                  {infoGame.thumbnail ? (
+                    <img src={infoGame.thumbnail} alt={infoGame.name} className="absolute inset-0 w-full h-full object-cover" />
+                  ) : (
+                    <Gamepad2 className="w-10 h-10 text-white/70" />
+                  )}
+                  {infoGame.multiplayer && <span className="wb-tag wb-tag-cyan absolute top-2 right-2"><Users className="w-3 h-3" /> Multiplayer</span>}
+                </div>
+                <CardContent className="p-4 space-y-3">
+                  <h4 className="text-xl text-[#241e63]" style={{ fontFamily: "var(--font-display)", fontWeight: 800 }}>{moderateText(infoGame.name)}</h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="wb-card-2 p-2.5 flex items-center gap-2">
+                      <UserIcon className="w-4 h-4 text-[#5865f2] shrink-0" />
+                      <div className="min-w-0"><p className="text-xs font-extrabold truncate">{moderateText(infoGame.creator)}</p><p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">Creator</p></div>
+                    </div>
+                    <div className="wb-card-2 p-2.5 flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#ff5c9e] shrink-0" />
+                      <div className="min-w-0"><p className="text-xs font-extrabold truncate">{infoGame.created ? new Date(infoGame.created).toLocaleDateString() : "Unknown"}</p><p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">Uploaded</p></div>
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase tracking-wide mb-1">Description</p>
+                    <p className="text-sm text-[var(--wb-text-secondary)] font-semibold leading-relaxed">{infoGame.description || "No description"}</p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-[var(--wb-text-muted)] font-semibold">
+                    <Eye className="w-3.5 h-3.5" /> {infoGame.plays || 0} plays
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button variant="outline" className="wb-btn wb-btn-ghost flex-1" onClick={() => setInfoGame(null)}>Close</Button>
+                    <Button className="wb-btn wb-btn-green flex-1 gap-1.5" onClick={() => { const g = infoGame; setInfoGame(null); onPlayGame(g); }}>
+                      <Play className="w-4 h-4 fill-current" /> Play
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

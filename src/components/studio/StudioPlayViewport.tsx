@@ -740,6 +740,13 @@ function GamePlayerCharacter({
       }
     };
     const handleWheel = (e: WheelEvent) => {
+      // v2.1 SCROLL FIX: only zoom the camera when the wheel scrolls over
+      // the GAME CANVAS itself. The listener lives on window, so without
+      // this gate it swallowed (preventDefault) EVERY wheel event on the
+      // page — including the ones meant to scroll pop-ups (the player
+      // profile modal, in-game settings, the DM card...), which made those
+      // unscrollable while a game was running.
+      if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target))) return;
       e.preventDefault();
       // Scroll all the way in → enter first person
       const newDist = Math.max(2, Math.min(30, cameraDistTarget.current + e.deltaY * 0.01));
@@ -748,7 +755,13 @@ function GamePlayerCharacter({
       else if (newDist >= 4) firstPersonRef.current = false;
       if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
     };
-    const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+    // v2.1: same gate for the context menu — right-click stays free inside
+    // pop-ups (copy a username, open in new tab...) and is only suppressed
+    // over the play canvas, where it used to fight the camera drag.
+    const handleContextMenu = (e: MouseEvent) => {
+      if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target as Node))) return;
+      e.preventDefault();
+    };
 
     // Touch camera
     const canvasEl = gl.domElement;
@@ -978,7 +991,13 @@ function GamePlayerCharacter({
     // where it is (the bridge throttles to PLAYER_REPORT_HZ) so it can run
     // its light checks and relay us to everyone else. The jump flag comes
     // from the latch so remote viewers see exactly one hop edge.
-    if (serverModeActive) {
+    // v6.2.9 VOID DOUBLE-DEATH FIX: while OUR death animation plays with
+    // the server linked, the body is frozen AT THE DEATH SPOT - reporting
+    // it is pure noise, and the in-flight reports landing after the
+    // server's respawn used to re-arm its void check (a SECOND explosion
+    // at the spawn point + another full death wait). The server drops
+    // below-void reports for a grace window too; this halves the window.
+    if (serverModeActive && !(deathTimer.current > 0 && serverLinked)) {
       reportPlayerState({
         x: playerPos.current[0],
         y: playerPos.current[1],
@@ -2359,6 +2378,11 @@ export interface StudioPlayViewportProps {
   /** v6.2.2: show a small HP bar above every OTHER player's head in
    * multiplayer (user setting; your own HP stays in the corner HUD). */
   showRemoteHpBars?: boolean;
+  /** v2.1: the loading curtain's X button — quit the game BEFORE it
+   * finishes loading (a stuck/slow server, or you changed your mind).
+   * The parent's exit path unmounts the player, which leaves the
+   * instance and closes the socket — the player leaves completely. */
+  onQuitLoading?: () => void;
 }
 
 export function StudioPlayViewport({
@@ -2378,6 +2402,7 @@ export function StudioPlayViewport({
   serverReady = true,
   showCharacterHitboxes = false,
   showRemoteHpBars = true,
+  onQuitLoading,
 }: StudioPlayViewportProps) {
   // ─── Wire the HP bar to the real play state ───
   // The HP bar in GamePlayer reads from onHPChange(hp, max). Previously this
@@ -2461,6 +2486,7 @@ export function StudioPlayViewport({
           statusLine={loadingStatus}
           ready={loadReady}
           onDone={() => setLoadingDone(true)}
+          onCancel={onQuitLoading}
         />
       )}
     </div>
