@@ -16,6 +16,7 @@
 import { useState } from "react";
 import { LogOut, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { playClickSound } from "@/lib/sounds";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,7 +54,7 @@ export function LogoutConfirmButton({
       {variant === "full" ? (
         <Button
           variant="outline"
-          onClick={() => setOpen(true)}
+          onClick={() => { playClickSound(); setOpen(true); }}
           className="w-full wb-btn wb-btn-red h-12"
           data-testid="wb-sign-out-btn"
         >
@@ -63,7 +64,7 @@ export function LogoutConfirmButton({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setOpen(true)}
+          onClick={() => { playClickSound(); setOpen(true); }}
           className="text-[var(--wb-text-secondary)] hover:text-[#ef4d40] hover:bg-[#ff6b5e]/15 h-8 w-8 p-0"
           title="Sign out"
           aria-label="Sign out"
@@ -109,7 +110,7 @@ export function LogoutConfirmButton({
                 Cancel
               </AlertDialogCancel>
               <button
-                onClick={confirm}
+                onClick={() => { playClickSound(); confirm(); }}
                 disabled={busy}
                 data-testid="wb-sign-out-confirm"
                 className="wb-btn wb-btn-red flex-1 h-11 gap-1.5 disabled:opacity-60 inline-flex items-center justify-center"

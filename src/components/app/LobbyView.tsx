@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { type UserData, type GameData, type View } from "@/lib/store";
+import { playClickSound } from "@/lib/sounds";
 import { moderateText, isTextClean } from "./shared";
 import { AvatarIcon } from "./AvatarComponents";
 import { useToast } from "@/hooks/use-toast";
@@ -231,7 +232,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                     <h4 className="font-extrabold truncate" style={{ fontFamily: "var(--font-display)" }}>{moderateText(game.name)}</h4>
                     <p className="text-xs text-[var(--wb-text-secondary)] mt-1">by {moderateText(game.creator)}</p>
                     <div className="flex items-center gap-3 mt-2 text-xs text-[var(--wb-text-muted)] font-semibold"><span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> {game.plays || 0} plays</span></div>
-                    <Button onClick={() => onPlayGame(game)} className="wb-btn wb-btn-green w-full mt-3 h-9 gap-1.5" data-testid={`wb-game-play-${game.id}`}>
+                    <Button onClick={() => { playClickSound(); onPlayGame(game); }} className="wb-btn wb-btn-green w-full mt-3 h-9 gap-1.5" data-testid={`wb-game-play-${game.id}`}>
                       <Play className="w-4 h-4 fill-current" /> Play
                     </Button>
                   </CardContent>

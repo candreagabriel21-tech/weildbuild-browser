@@ -465,14 +465,66 @@ export class PhysicsWorld {
     let shape: CANNON.Shape;
     switch (part.type) {
       case 'Sphere': {
-        const radius = Math.max(part.size.x, part.size.y, part.size.z) / 2;
-        shape = new CANNON.Sphere(Math.max(radius, 0.01));
+        // v1.1 FIX (user report: "the sphere can be stretched, but its
+        // collision doesn't match what it is visually"):
+        // The visual mesh is a UNIT SphereGeometry scaled by mesh.scale to
+        // (size.x, size.y, size.z) - so a stretched sphere renders as an
+        // ellipsoid. The old collision used CANNON.Sphere(max(size.x,y,z)/2)
+        // which is a perfect sphere of the LARGEST dimension: it poked
+        // past the thin ends of the visual ellipsoid by up to half a stud.
+        //
+        // Switched to CANNON.Box matching the AABB - WYSIWYG with the
+        // face-handle resize the editor uses (the handles sit at the AABB
+        // corners). A real ellipsoid ConvexPolyhedron would be smoother,
+        // but it's overkill for the studio and the box is exactly what
+        // every other part type does for collision anyway.
+        const hx = Math.max(part.size.x / 2, 0.005);
+        const hy = Math.max(part.size.y / 2, 0.005);
+        const hz = Math.max(part.size.z / 2, 0.005);
+        shape = new CANNON.Box(new CANNON.Vec3(hx, hy, hz));
         break;
       }
       case 'Cylinder': {
-        const cylRadius = Math.max(part.size.x, part.size.z) / 2;
-        const cylHeight = part.size.y;
-        shape = new CANNON.Cylinder(Math.max(cylRadius, 0.01), Math.max(cylRadius, 0.01), Math.max(cylHeight, 0.01), 12);
+        // v1.1 FIX (same class of bug as Sphere): the visual mesh is a
+        // unit CylinderGeometry scaled by (size.x, size.y, size.z), but
+        // the old cannon Cylinder used max(x,z)/2 for BOTH radii - so X != Z
+        // stretching produced a visual ellipsoid-cylinder but a circular
+        // cannon cylinder that poked out. Now using an 8-segment
+        // ConvexPolyhedron that approximates the stretched cylinder
+        // (close enough for a blocky sandbox engine; matches the AABB on
+        // X and Z, leaves the round top/bottom caps approximately).
+        const hx = Math.max(part.size.x / 2, 0.005);
+        const hy = Math.max(part.size.y / 2, 0.005);
+        const hz = Math.max(part.size.z / 2, 0.005);
+        const sides = 8;
+        const verts: CANNON.Vec3[] = [];
+        for (let i = 0; i < sides; i++) {
+          const a = (i / sides) * Math.PI * 2;
+          const cx = Math.cos(a) * hx;
+          const cz = Math.sin(a) * hz;
+          verts.push(new CANNON.Vec3(cx,  hy, cz)); // top ring
+          verts.push(new CANNON.Vec3(cx, -hy, cz)); // bottom ring
+        }
+        const faces: number[][] = [];
+        // top cap (triangle fan)
+        for (let i = 0; i < sides; i++) {
+          const a = i * 2;
+          const b = ((i + 1) % sides) * 2;
+          faces.push([a, b, b + 1, a + 1]);
+        }
+        // bottom cap (reversed winding)
+        for (let i = 0; i < sides; i++) {
+          const a = i * 2 + 1;
+          const b = ((i + 1) % sides) * 2 + 1;
+          faces.push([a, a - 1, b - 1, b]);
+        }
+        // side quads
+        for (let i = 0; i < sides; i++) {
+          const a = i * 2;
+          const b = ((i + 1) % sides) * 2;
+          faces.push([a, a + 1, b + 1, b]);
+        }
+        shape = new CANNON.ConvexPolyhedron({ vertices: verts, faces });
         break;
       }
       case 'Wedge': {

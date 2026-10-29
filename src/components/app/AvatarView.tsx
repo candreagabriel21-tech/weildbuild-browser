@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import type { UserData, ItemData, AvatarData } from "@/lib/store";
+import { playClickSound } from "@/lib/sounds";
 import { SKIN_COLORS } from "./shared";
 import { Avatar3DEditor, Item3DPreview, invalidateUserAvatar } from "./AvatarComponents";
 import { ItemDetailPopup } from "./ItemDetailPopup";
@@ -82,7 +83,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
                   <p className="text-[10px] text-[var(--wb-text-muted)] mt-0.5 truncate font-semibold">By: {item.creator || "WeildBuild"}</p>
                   <div className="mt-1.5 flex items-center gap-1">
                     <Button size="sm" className={`flex-1 h-7 text-[11px] wb-btn ${isEquipped ? "wb-btn-green" : ""}`}
-                      onClick={() => equipItem(item.id, type)} disabled={isGuest}>
+                      onClick={() => { playClickSound(); equipItem(item.id, type); }} disabled={isGuest}>
                       {isEquipped ? <><Check className="w-3 h-3 mr-1" /> Wearing</> : "Wear"}
                     </Button>
                     <button
@@ -106,7 +107,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="wb-title text-2xl flex items-center gap-2"><User className="w-6 h-6 text-[#5865f2]" /> Avatar Editor</h2>
-        <Button className="wb-btn wb-btn-green" onClick={handleSave} disabled={isGuest || !hasChanges || saving}
+        <Button className="wb-btn wb-btn-green" onClick={() => { playClickSound(); handleSave(); }} disabled={isGuest || !hasChanges || saving}
           title={isGuest ? "Create a free account to customize your avatar" : undefined}>
           {saving ? "Saving..." : "Save Changes"}
         </Button>
@@ -135,7 +136,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
                 <div className="mt-3 max-h-[420px] overflow-y-auto">
                   <div className="grid grid-cols-5 gap-2">
                     {SKIN_COLORS.map(({ name, color }) => (
-                      <button key={color} onClick={() => setLocalAvatar({ ...localAvatar, skin: color })}
+                      <button key={color} onClick={() => { playClickSound(); setLocalAvatar({ ...localAvatar, skin: color }); }}
                         className={`flex flex-col items-center p-1.5 rounded-lg transition-all border-2 ${localAvatar.skin === color ? "border-[#241e63] bg-[#ffc93c] shadow-[0_2px_0_#241e63]" : "border-transparent hover:border-[#d9d2f5] hover:bg-[var(--wb-card-2)]"}`}>
                         <div className="w-8 h-8 rounded-md border-2 border-[#241e63]" style={{ backgroundColor: color }} />
                         <span className="text-[11px] font-bold text-[var(--wb-text-secondary)] mt-1 truncate w-full text-center leading-tight">{name}</span>

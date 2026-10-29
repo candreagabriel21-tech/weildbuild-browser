@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/lib/store';
 
-const StudioLayout = dynamic(
-  () => import('@/components/studio/StudioLayout').then((mod) => mod.StudioLayout),
+const CreateStudio = dynamic(
+  () => import('@/components/CreateStandalone').then((mod) => mod.CreateStandalone),
   {
     ssr: false,
     loading: () => <StudioBootSplash />,
@@ -21,6 +21,11 @@ const StudioLayout = dynamic(
 // Logged-in users go straight in; guests get a small "guest mode"
 // hint bar on top (their session is deleted on sign out, exactly
 // like the Continue as Guest flow on the landing page).
+//
+// v1.1 (user request): /studio now mounts CreateStandalone (the same
+// wrapper /create uses) so it has the floating Test Play, Save and
+// Exit buttons that were missing. The Exit button sends the user to
+// the root route.
 // ═══════════════════════════════════════════════════════════════════
 
 function StudioBootSplash() {
@@ -95,7 +100,7 @@ export default function StudioPage() {
         </div>
       )}
       <div className="flex-1 min-h-0">
-        <StudioLayout />
+        <CreateStudio />
       </div>
     </div>
   );

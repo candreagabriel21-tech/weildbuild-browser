@@ -11,6 +11,7 @@ import { buildPublishStudioState, decodeGameWorld } from '@/lib/wbworld';
 import {
   saveLocalDraft, loadLocalDraft, getCurrentDraftId, setCurrentDraftId,
 } from '@/lib/local-drafts';
+import { playClickSound } from '@/lib/sounds';
 
 // ==================== DATA FORMAT BRIDGE ====================
 
@@ -479,14 +480,41 @@ export default function WeildCreateStudio({
   // the button check this flag.
   const [saving, setSaving] = useState(false);
 
+  // v1.1 (user request): guests can now SAVE their project as a local draft
+  // from the floating Save button. A popup asks for a filename first
+  // ("What name should the file have?" with a "My Game..." placeholder),
+  // a green Save button and a red Cancel button. The draft goes to
+  // IndexedDB (device-local), so guests don't need a server account.
+  const [guestSaveOpen, setGuestSaveOpen] = useState(false);
+  const [guestSaveName, setGuestSaveName] = useState('My Game');
+  const [guestSaving, setGuestSaving] = useState(false);
+
+  const handleGuestSave = useCallback(async () => {
+    if (guestSaving) return;
+    setGuestSaving(true);
+    try {
+      const name = (guestSaveName || '').trim() || 'My Game';
+      // Reuse the existing local-draft machinery (the same path File > My
+      // Drafts > Save Draft uses) so the draft shows up in that list and
+      // can be loaded back later.
+      await saveLocalDraft({ name, description: 'Saved as a guest' });
+      useStudioStore.getState().addConsoleMessage('success', `Saved draft "${name}" to this device. Sign up to publish it!`);
+      setGuestSaveOpen(false);
+    } catch (e: any) {
+      useStudioStore.getState().addConsoleMessage('error', `Could not save draft: ${e?.message || e}`);
+    } finally {
+      setGuestSaving(false);
+    }
+  }, [guestSaveName, guestSaving]);
+
   const handleSave = useCallback(async () => {
     if (saving) return;
-    // v1.0 (r12) GUEST GUARD: guests build + Test Play freely, but Save
-    // publishes to the platform - that needs a real account. The guard in
-    // handlePublishEvent covers the Publish dialog; this one covers the
-    // floating Save button and Ctrl+S. The server rejects the call anyway.
+    // v1.1 (user request): guests can now SAVE (as a local draft) instead
+    // of being told "you can't". The popup below asks for a filename and
+    // routes the save into IndexedDB. Logged-in users still publish to
+    // the platform as before.
     if (user.is_guest) {
-      useStudioStore.getState().addConsoleMessage('error', "Guests can't publish. Create a free account to save your worlds!");
+      setGuestSaveOpen(true);
       return;
     }
     setSaving(true);
@@ -687,7 +715,7 @@ export default function WeildCreateStudio({
       {/* Floating action bar for platform integration */}
       <div className="absolute top-1 right-3 z-50 flex items-center gap-1.5">
         <button
-          onClick={handleTestPlay}
+          onClick={() => { playClickSound(); handleTestPlay(); }}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white transition-all hover:brightness-110 active:translate-y-0.5 text-xs font-bold"
           style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)', color: '#0c3a1e', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.35)' }}
           title="Test Play (launches your game full screen, like a published game. Back returns to the studio)"
@@ -698,11 +726,15 @@ export default function WeildCreateStudio({
           Test Play
         </button>
         <button
-          onClick={handleSave}
-          disabled={saving || !!user.is_guest}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${ (saving || user.is_guest) ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-110 active:translate-y-0.5' }`}
+          onClick={() => { playClickSound(); handleSave(); }}
+          disabled={saving}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${ saving ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-110 active:translate-y-0.5' }`}
           style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 100%)', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
-          title={user.is_guest ? "Create a free account to publish (guests can still Export .wbworld files from the File tab)" : (saving ? "Saving..." : "Save game (Ctrl+S)")}
+          title={
+            user.is_guest
+              ? 'Save this project as a local draft on your device (guests cannot publish to the platform - sign up for that)'
+              : (saving ? 'Saving...' : 'Save game (Ctrl+S)')
+          }
         >
           {saving ? (
             <svg className="w-3.5 h-3.5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -713,11 +745,11 @@ export default function WeildCreateStudio({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
             </svg>
           )}
-          {saving ? "Saving..." : "Save"}
+          {saving ? 'Saving...' : 'Save'}
         </button>
         {onExit && (
           <button
-            onClick={onExit}
+            onClick={() => { playClickSound(); onExit(); }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all hover:brightness-110 active:translate-y-0.5 text-xs font-bold"
             style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 100%)', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
             title="Exit to lobby"
@@ -729,6 +761,117 @@ export default function WeildCreateStudio({
           </button>
         )}
       </div>
+
+      {/* v1.1 (user request): guest save popup. Asks for a filename, has a
+          green Save button and a red Cancel button. The draft is saved
+          locally (IndexedDB) - guests can keep their work without an account. */}
+      {guestSaveOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 200,
+            background: 'rgba(10, 7, 36, 0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          onClick={() => !guestSaving && setGuestSaveOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: 'linear-gradient(180deg, #1c1747 0%, #14102f 100%)',
+              border: '3px solid #0a0724',
+              borderRadius: 14,
+              boxShadow: '0 6px 0 #060417, 0 12px 28px rgba(0,0,0,.55)',
+              padding: 22,
+              width: 'min(420px, 92vw)',
+              color: '#fff',
+            }}
+          >
+            <h3
+              style={{
+                fontFamily: 'var(--font-display), "Trebuchet MS", sans-serif',
+                fontSize: 18,
+                fontWeight: 800,
+                color: '#ffd75e',
+                textShadow: '0 2px 0 #060417',
+                margin: 0,
+                textAlign: 'center',
+              }}
+            >
+              Save your game
+            </h3>
+            <p style={{ fontSize: 12, color: '#c8c2f5', textAlign: 'center', margin: '6px 0 16px' }}>
+              What name should the file have?
+            </p>
+            <input
+              type="text"
+              value={guestSaveName}
+              onChange={(e) => setGuestSaveName(e.target.value)}
+              placeholder="My Game..."
+              maxLength={60}
+              autoFocus
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleGuestSave(); } }}
+              style={{
+                width: '100%',
+                background: '#0a0724',
+                border: '2px solid #2a2363',
+                borderRadius: 8,
+                color: '#fff',
+                padding: '10px 12px',
+                fontSize: 14,
+                fontWeight: 600,
+                outline: 'none',
+              }}
+            />
+            <p style={{ fontSize: 10, color: '#8b80c0', marginTop: 8, marginBottom: 14 }}>
+              Saved on this device as a local draft. Sign up for an account to publish games to the WeildBuild platform.
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={() => { playClickSound(); handleGuestSave(); }}
+                disabled={guestSaving}
+                style={{
+                  flex: 1,
+                  background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)',
+                  color: '#0c3a1e',
+                  border: '2.5px solid #0a0724',
+                  borderRadius: 8,
+                  boxShadow: '0 3px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.35)',
+                  padding: '10px 14px',
+                  fontSize: 14,
+                  fontWeight: 800,
+                  cursor: guestSaving ? 'not-allowed' : 'pointer',
+                  opacity: guestSaving ? 0.6 : 1,
+                }}
+              >
+                {guestSaving ? 'Saving...' : 'Save'}
+              </button>
+              <button
+                onClick={() => { playClickSound(); setGuestSaveOpen(false); }}
+                disabled={guestSaving}
+                style={{
+                  flex: 1,
+                  background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 100%)',
+                  color: '#fff',
+                  border: '2.5px solid #0a0724',
+                  borderRadius: 8,
+                  boxShadow: '0 3px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)',
+                  padding: '10px 14px',
+                  fontSize: 14,
+                  fontWeight: 800,
+                  cursor: guestSaving ? 'not-allowed' : 'pointer',
+                  opacity: guestSaving ? 0.6 : 1,
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

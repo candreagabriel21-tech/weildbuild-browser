@@ -30,7 +30,7 @@ import { weildCodeEngine } from "@/lib/weildcode-engine";
 import {
   setStateSender, setClickSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
-import { playSound } from "@/lib/sounds";
+import { playSound, playClickSound } from "@/lib/sounds";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1549,7 +1549,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     <Settings className="w-4 h-4 mr-2" /> Settings
                   </Button>
                   <Separator className="bg-[#4a4288]" />
-                  <Button className="w-full text-white font-bold" style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 #060417' }} onClick={onExit}>
+                  <Button className="w-full text-white font-bold" style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 #060417' }} onClick={() => { playClickSound(); onExit(); }}>
                     <ArrowLeft className="w-4 h-4 mr-2" /> Leave Game
                   </Button>
                 </CardContent>

@@ -92,11 +92,17 @@ function handleNumberInput(val: string): number | undefined {
 type AxisKey = 'x' | 'y' | 'z';
 type AxisRules = (axis: AxisKey, value: number) => number | null;
 
-function Vector3Input({ label, value, onChange, rules }: {
+function Vector3Input({ label, value, onChange, rules, readOnly }: {
   label: string;
   value: { x: number; y: number; z: number };
   onChange: (v: { x: number; y: number; z: number }) => void;
   rules?: AxisRules;
+  // v1.1: when true, the inputs render disabled (group Position/Size/
+  // Rotation are read-only summaries; the user uses the gizmos to change
+  // them). Without this, the onChange no-op pattern was a footgun
+  // (typing into the field looked like it was working but silently did
+  // nothing).
+  readOnly?: boolean;
 }) {
   // Draft text per axis while the user is typing ({axis, text} = editing).
   const [draft, setDraft] = useState<{ axis: AxisKey; text: string } | null>(null);
@@ -120,6 +126,7 @@ function Vector3Input({ label, value, onChange, rules }: {
   };
 
   const onAxisChange = (axis: AxisKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (readOnly) return;
     setDraft({ axis, text: e.target.value });
   };
 
@@ -140,7 +147,8 @@ function Vector3Input({ label, value, onChange, rules }: {
                 onChange={onAxisChange(axis)}
                 onBlur={() => commit(axis)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { commit(axis); (e.target as HTMLInputElement).blur(); } }}
-                className="h-6 text-[10px] bg-white/5 border-white/10 text-white pl-5"
+                disabled={readOnly}
+                className={`h-6 text-[10px] bg-white/5 border-white/10 text-white pl-5 ${readOnly ? 'opacity-50 cursor-not-allowed' : ''}`}
               />
             </div>
           );
@@ -967,13 +975,58 @@ export function PropertiesPanel() {
 
     if (selectedModel && 'children' in selectedModel) {
       const childCount = selectedModel.children.length;
-      // v1.1: the "Color All" picker now starts from the first child's CURRENT
-      // color instead of a hard-coded blue, so re-coloring a group doesn't
-      // jump the swatch to an unrelated value.
-      const firstChild = selectedModel.children
+      // v1.1: the group now behaves "almost like a single object" (user
+      // request). We compute the AABB of all child parts (read-only
+      // Position + Size + a representative Rotation) and show it in the
+      // panel as the group's spatial summary. The user-editable fields
+      // (Color, Material, Transparency, Reflectance) live just below and
+      // APPLY TO ALL CHILDREN at once, so editing the group is the same
+      // gesture as editing a part.
+      const childParts = selectedModel.children
         .map((cid) => objects.get(cid))
-        .find((c) => c && isPart(c)) as StudioPart | undefined;
+        .filter((c): c is StudioPart => !!c && isPart(c));
+      const firstChild = childParts[0];
       const groupColor = firstChild?.color ?? '#4a90d9';
+      const groupMaterial = firstChild?.material ?? 'Plastic';
+      const groupTransparency = firstChild?.transparency ?? 0;
+      const groupReflectance = firstChild?.reflectance ?? 0;
+
+      // Compute the AABB of all child parts (group's "size + center").
+      // Falls back to (0,0,0) size and the first child's position when
+      // the group is empty or has only non-part children.
+      const aabb = childParts.length > 0
+        ? childParts.reduce(
+            (acc, p) => {
+              const hx = p.size.x / 2, hy = p.size.y / 2, hz = p.size.z / 2;
+              acc.minX = Math.min(acc.minX, p.position.x - hx);
+              acc.minY = Math.min(acc.minY, p.position.y - hy);
+              acc.minZ = Math.min(acc.minZ, p.position.z - hz);
+              acc.maxX = Math.max(acc.maxX, p.position.x + hx);
+              acc.maxY = Math.max(acc.maxY, p.position.y + hy);
+              acc.maxZ = Math.max(acc.maxZ, p.position.z + hz);
+              return acc;
+            },
+            { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity }
+          )
+        : { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
+      const groupCenter = {
+        x: (aabb.minX + aabb.maxX) / 2,
+        y: (aabb.minY + aabb.maxY) / 2,
+        z: (aabb.minZ + aabb.maxZ) / 2,
+      };
+      const groupSize = {
+        x: aabb.maxX - aabb.minX,
+        y: aabb.maxY - aabb.minY,
+        z: aabb.maxZ - aabb.minZ,
+      };
+      // v1.1: rotation summary - we show the first child's rotation as a
+      // representative read-only value. Group rotation editing is a much
+      // larger feature (it would require rotating every child around the
+      // group's pivot), and the user's request was "almost everything a
+      // single object can have" - we leave rotation editing to the
+      // TransformControls gizmo, which already handles group rotation.
+      const groupRotation = firstChild?.rotation ?? { x: 0, y: 0, z: 0 };
+
       return (
         <div className="h-full flex flex-col border-l" style={{ background: 'var(--wb-bg-card-solid)', borderColor: 'var(--wb-border-subtle)' }}>
           <div className="flex items-center px-3 py-2 wb-studio-head">
@@ -999,6 +1052,32 @@ export function PropertiesPanel() {
 
             <Separator className="bg-white/5" />
 
+            {/* v1.1: Position (read-only AABB center) */}
+            <Vector3Input
+              label="Position (group center)"
+              value={groupCenter}
+              onChange={() => { /* read-only - drag the gizmo to move */ }}
+              readOnly
+            />
+
+            {/* v1.1: Size (read-only AABB) */}
+            <Vector3Input
+              label="Size (group bounds)"
+              value={groupSize}
+              onChange={() => { /* read-only - use the Scale tool to resize */ }}
+              readOnly
+            />
+
+            {/* v1.1: Rotation (read-only, first child) */}
+            <Vector3Input
+              label="Rotation (first child)"
+              value={groupRotation}
+              onChange={() => { /* read-only */ }}
+              readOnly
+            />
+
+            <Separator className="bg-white/5" />
+
             {/* Group-level color - applies to all children */}
             <div className="space-y-1.5">
               <Label className="text-[9px] text-white/40 uppercase tracking-wider flex items-center gap-1">
@@ -1019,10 +1098,11 @@ export function PropertiesPanel() {
             <div className="space-y-1.5">
               <Label className="text-[9px] text-white/40 uppercase tracking-wider">Material All</Label>
               <Select
-                value="Plastic"
+                value={groupMaterial}
                 onValueChange={(material) => {
+                  const mat = getMaterialProps(material);
                   selectedModel.children.forEach(childId => {
-                    updateObject(childId, { material: material as MaterialType });
+                    updateObject(childId, { material: material as MaterialType, friction: mat.friction, elasticity: mat.elasticity });
                   });
                 }}
               >
@@ -1037,6 +1117,46 @@ export function PropertiesPanel() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            {/* v1.1: Transparency All - applies to all children */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label className="text-[10px] text-white/40 uppercase">Transparency All</Label>
+                <span className="text-[10px] text-white/30 font-mono">{groupTransparency.toFixed(2)}</span>
+              </div>
+              <Slider
+                value={[groupTransparency]}
+                onValueChange={([v]) => {
+                  selectedModel.children.forEach(childId => {
+                    updateObject(childId, { transparency: v });
+                  });
+                }}
+                min={0}
+                max={1}
+                step={0.01}
+                className="py-1"
+              />
+            </div>
+
+            {/* v1.1: Reflectance All - applies to all children */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label className="text-[10px] text-white/40 uppercase">Reflectance All</Label>
+                <span className="text-[10px] text-white/30 font-mono">{groupReflectance.toFixed(2)}</span>
+              </div>
+              <Slider
+                value={[groupReflectance]}
+                onValueChange={([v]) => {
+                  selectedModel.children.forEach(childId => {
+                    updateObject(childId, { reflectance: v });
+                  });
+                }}
+                min={0}
+                max={1}
+                step={0.01}
+                className="py-1"
+              />
             </div>
 
             <Separator className="bg-white/5" />

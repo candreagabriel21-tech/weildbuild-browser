@@ -18,6 +18,7 @@ import { moderateText } from '@/components/app/shared';
 import { AgreementCheckbox } from '@/components/app/AgreementCheckbox';
 import { saveVisualSettings } from '@/lib/visual-settings';
 import { requestWebNotificationPermission } from '@/lib/notifications';
+import { playClickSound } from '@/lib/sounds';
 
 export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
   const [open, setOpen] = useState(false);
@@ -124,7 +125,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
           <Button
             variant="ghost"
             className="text-[#4a4288] hover:text-[#241e63] hover:bg-[#e9e4ff] font-bold"
-            onClick={() => { setTab('login'); setError(''); setOpen(true); }}
+            onClick={() => { playClickSound(); setTab('login'); setError(''); setOpen(true); }}
           >
             <LogIn className="w-4 h-4 mr-2" />
             Login
@@ -134,7 +135,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
               hero button opens the same register dialog, so nothing is lost. */}
           <Button
             className="wb-btn"
-            onClick={() => { setTab('register'); setError(''); setOpen(true); }}
+            onClick={() => { playClickSound(); setTab('register'); setError(''); setOpen(true); }}
           >
             <UserPlus className="w-4 h-4 mr-2" />
             Sign Up
@@ -177,7 +178,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                 <div>
                   <div className="flex justify-center">
                     <Button
-                      onClick={handleGuest}
+                      onClick={() => { playClickSound(); handleGuest(); }}
                       disabled={guestLoading || loading}
                       className="wb-btn wb-btn-green font-bold h-11 px-8"
                       title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
@@ -236,7 +237,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
                 )}
                 {tab === 'register' && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-dialog" />}
                 <Button
-                  onClick={handleSubmit}
+                  onClick={() => { playClickSound(); handleSubmit(); }}
                   disabled={loading || guestLoading || !username || !password || (tab === 'register' && !agreed)}
                   className="wb-btn w-full font-extrabold h-11"
                 >

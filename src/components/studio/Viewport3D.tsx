@@ -924,6 +924,16 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   const modeRef = useRef(mode);
   const snapToGridRef = useRef(snapToGrid);
   const gridSizeRef = useRef(gridSize);
+  // v1.1 (user request): snapInvert is set when G is held during a drag.
+  // The effective snap state is snapToGrid XOR snapInvert; the drag
+  // handlers below consult snapToGridRef.current, so we keep this ref
+  // updated to the EFFECTIVE state (already XORed). This way pressing G
+  // mid-drag immediately flips the snapping behavior without restarting
+  // the drag.
+  const snapInvert = useStudioStore((s) => s.snapInvert);
+  useEffect(() => {
+    snapToGridRef.current = snapToGrid !== snapInvert;
+  }, [snapToGrid, snapInvert]);
 
   // Keep refs in sync
   useEffect(() => {
@@ -932,7 +942,9 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     selectedIdsRef.current = selectedIds;
     primaryPartRef.current = primaryPart;
     modeRef.current = mode;
-    snapToGridRef.current = snapToGrid;
+    // v1.1: snapToGridRef is updated above (after XOR with snapInvert) so
+    // the drag handlers always read the EFFECTIVE snap state. We don't
+    // overwrite it here.
     gridSizeRef.current = gridSize;
   });
 
@@ -1649,9 +1661,16 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   // CharacterRoot resize with the same face handles as every other shape
   // (the handle math converts through the rig transform; resizing the root
   // still scales the whole character via the store's root sync).
-  // v1.1: GROUP scale now works through the virtual anchor + pivot math
-  // (sizes and pivot-relative positions scale per axis), so groups keep the
-  // TransformControls scale gizmo.
+  // v1.1 (user request - "delete the old resize tool"): SINGLE-PART
+  // resize of any kind (Block, Sphere, Wedge, Cylinder, Spawn,
+  // baseplate, character body parts, CharacterRoot) now goes through
+  // FaceScaleHighlights - the modern face-handle resize that anchors the
+  // opposite face. The TransformControls scale gizmo is only used for
+  // GROUP / MULTI-PART selections, where it applies per-axis scale
+  // factors to all leaf parts' sizes and pivot-relative positions
+  // (anchored on the group's AABB center via transformPartsBulk). This
+  // is the standard three.js approach for group transforms and is the
+  // same code path used by Move and Rotate on groups.
   if (activeTool === 'Scale' && !isGroupSelection && selectedIds.length === 1) return null;
 
   return (
@@ -1667,9 +1686,12 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
       // group path snaps the DELTA instead (see handleChange), which keeps
       // the model rigid. Scale snapping is likewise done on the FACTOR so
       // the group's bounds land on grid multiples.
-      translationSnap={snapToGrid && !isGroupSelection ? gridSize : null}
-      rotationSnap={snapToGrid ? THREE.MathUtils.degToRad(15) : null}
-      scaleSnap={snapToGrid && !isGroupSelection ? gridSize : null}
+      // v1.1 (user request): the effective snap state is snapToGrid XOR
+      // snapInvert (G-held-to-invert). For groups we use the snapToGridRef
+      // which already has the XORed value (set in the effect above).
+      translationSnap={snapToGridRef.current && !isGroupSelection ? gridSize : null}
+      rotationSnap={snapToGridRef.current ? THREE.MathUtils.degToRad(15) : null}
+      scaleSnap={snapToGridRef.current && !isGroupSelection ? gridSize : null}
     />
   );
 }
@@ -1784,6 +1806,10 @@ function FaceScaleHighlights() {
   const isSimulating = useStudioStore((s) => s.simulationState.isSimulating);
   const snapToGrid = useStudioStore((s) => s.snapToGrid);
   const gridSize = useStudioStore((s) => s.gridSize);
+  // v1.1 (user request): snapInvert is set when G is held during a drag.
+  // The effective snap state is snapToGrid XOR snapInvert; reading it here
+  // makes the ref update live when the user holds/releases G mid-drag.
+  const snapInvert = useStudioStore((s) => s.snapInvert);
 
   const { camera, controls, gl } = useThree();
   const [hoveredFace, setHoveredFace] = useState<string | null>(null);
@@ -1809,7 +1835,10 @@ function FaceScaleHighlights() {
   // Tool active? (kept in a ref so the native listeners never see stale data)
   const activeRef = useRef(false);
   // Snap settings in refs (read live by the move handler).
-  const snapRef = useRef({ snapToGrid, gridSize });
+  // v1.1: snapToGrid here is the EFFECTIVE state (already XORed with
+  // snapInvert) so holding G mid-drag immediately flips the snapping.
+  const effectiveSnap = snapToGrid !== snapInvert;
+  const snapRef = useRef({ snapToGrid: effectiveSnap, gridSize });
 
   // Keep the "latest value" refs in sync after every render. (Doing it in the
   // render body is the "latest ref" anti-pattern the linter rejects; this
@@ -1818,7 +1847,9 @@ function FaceScaleHighlights() {
   useEffect(() => {
     partRef.current = part;
     activeRef.current = !!part && !isPlaying && !isSimulating && activeTool === 'Scale';
-    snapRef.current = { snapToGrid, gridSize };
+    // v1.1: store the EFFECTIVE snap state (snapToGrid XOR snapInvert) so
+    // the drag handler picks up G-held-to-invert immediately.
+    snapRef.current = { snapToGrid: snapToGrid !== snapInvert, gridSize };
     // v1.0.2: while the handles are live, publish them as overlay pick
     // meshes so pressing one can't steal the selection (see
     // pointerPressTargetsGizmo in mesh-registry).

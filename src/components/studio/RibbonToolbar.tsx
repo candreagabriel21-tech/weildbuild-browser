@@ -81,6 +81,7 @@ import {
   Save,
   HardDrive,
   Code,
+  ChevronRight,
 } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
 import { CodeEditorDialog } from './CodeEditor';
@@ -93,19 +94,25 @@ import {
   type StudioProjectState,
 } from '@/lib/studio-project';
 
-function ToolButton({ icon, label, active, onClick, size = 'sm', title }: {
+function ToolButton({ icon, label, active, onClick, size = 'sm', title, disabled }: {
   icon: React.ReactNode;
   label: string;
   active?: boolean;
   onClick: () => void;
   size?: 'sm' | 'md';
   title?: string;
+  // v1.1: disabled ToolButtons render dimmed and ignore clicks. Used by the
+  // guest-gated Publish / Published buttons.
+  disabled?: boolean;
 }) {
   return (
     <button
-      onClick={onClick}
-      title={title || label}
-      className={`flex flex-col items-center justify-center gap-1 rounded-md px-2 py-1.5 transition-all duration-200 hover:scale-105 ${
+      onClick={disabled ? undefined : onClick}
+      disabled={disabled}
+      title={disabled ? (title ? `${title} (disabled: ${label})` : 'Disabled') : (title || label)}
+      className={`flex flex-col items-center justify-center gap-1 rounded-md px-2 py-1.5 transition-all duration-200 ${
+        disabled ? 'opacity-40 cursor-not-allowed' : 'hover:scale-105'
+      } ${
         size === 'sm' ? 'min-w-[44px]' : 'min-w-[52px]'
       } ${
         active
@@ -222,6 +229,47 @@ function RibbonGroup({ label, children }: { label: string; children: React.React
     <div className="flex flex-col">
       <div className="flex items-center gap-1 pb-1">{children}</div>
       <span className="text-[9px] text-white/30 text-center">{label}</span>
+    </div>
+  );
+}
+
+// ─── v1.1 (user request): Settings tab collapsible grid ───
+//
+// The Settings tab (formerly View, plus the contents of the removed Test
+// tab) uses a "collapsible grid of all settings and toggles" instead of
+// the ribbon's standard icon-button groups. Each section is a small
+// Collapsible (Radix) that opens/closes on header click. The expanded
+// content is a horizontal row of toggle buttons + inline sliders.
+
+function ToggleSetting({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-md transition-colors min-w-[60px] border ${
+        active
+          ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
+          : 'bg-white/5 text-white/50 hover:bg-white/10 hover:text-white/80 border-white/5'
+      }`}
+      title={label}
+    >
+      {icon}
+      <span className="text-[9px] leading-tight text-center whitespace-nowrap">{label}</span>
+    </button>
+  );
+}
+
+function SettingsSection({ title, defaultOpen = false, children }: { title: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="flex flex-col rounded-md border border-white/5 bg-white/[0.02]">
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-1 px-2 py-1 text-[9px] text-white/50 hover:text-white/80 uppercase tracking-wider font-semibold"
+      >
+        <ChevronRight className={`w-3 h-3 transition-transform ${open ? 'rotate-90' : ''}`} />
+        {title}
+      </button>
+      {open && <div className="flex items-center gap-1.5 px-2 pb-2 flex-wrap">{children}</div>}
     </div>
   );
 }
@@ -1777,7 +1825,7 @@ function UniversesList() {
 
 // ─── New Universe Dialog ───
 function NewUniverseDialog({ onClose }: { onClose: () => void }) {
-  const { addUniverse, addBaseplate, addSpawnPoint, addConsoleMessage, universes } = useStudioStore();
+  const { addUniverse, addBaseplate, addSpawnPoint, addDefaultCharacterParts, ensureCharacterRoot, addConsoleMessage, universes } = useStudioStore();
   const [name, setName] = useState('New Universe');
 
   const maxUniverses = 3;
@@ -1793,6 +1841,12 @@ function NewUniverseDialog({ onClose }: { onClose: () => void }) {
     // Add a baseplate and spawn point using the proper store functions
     addBaseplate();
     addSpawnPoint();
+    // v1.1 (user request - Fix 5): character body parts also appear in a
+    // new universe, so the avatar rig is immediately available for the
+    // user to edit (was missing - the rig was only added on the very
+    // first studio mount, never when switching universes).
+    addDefaultCharacterParts();
+    ensureCharacterRoot();
     addConsoleMessage('success', `New universe "${name}" created. Your previous scene has been saved.`);
     onClose();
   };
@@ -2156,6 +2210,10 @@ export function RibbonToolbar() {
     simulationState,
     showExplorer, setShowExplorer, showProperties, setShowProperties, showOutput, setShowOutput,
     showAxisGizmo, setShowAxisGizmo, showCharacterPreview, setShowCharacterPreview,
+    // v1.1: gridSize + setter, used by the new snap-unit slider in the
+    // Settings tab. (Was previously only changed programmatically - the
+    // user wanted a slider so the snap step can be 0.25, 0.5, 1, 2 or 5.)
+    gridSize, setGridSize,
     stopPlayMode, startPlayMode, startTestPlayMode, startSimulationMode, stopSimulationMode,
     // Terrain v2 hooks
     terrainConfig, setTerrainConfig, brushSettings, setBrushSettings,
@@ -2164,6 +2222,15 @@ export function RibbonToolbar() {
   } = useStudioStore();
 
   const { showTerrain: isTerrainShown } = useStudioStore();
+
+  // v1.1 (user request): publish/published buttons are disabled for guests
+  // with a friendly hint. The guest guard already lives in WeildCreateStudio's
+  // handlePublishEvent (it bails with a console message), but the user
+  // wouldn't see that until AFTER clicking Publish and filling the form.
+  // Disabling the buttons up front is the friendlier path the user asked for.
+  const { user: studioUser } = useAuth();
+  const isGuest = !!(studioUser as any)?.is_guest;
+  const guestPublishHint = "Create an account to publish games!";
 
   const anchoredCount = useMemo(() => {
     if (selectedIds.length === 0) return false;
@@ -2204,6 +2271,36 @@ export function RibbonToolbar() {
   // anymore. Leaving the studio happens through the Exit button in the
   // floating bar (WeildCreateStudio), which runs the same clean shutdown.
 
+  // ─── v1.1 (user request): hold G to invert snapping while dragging ───
+  // Track whether the mouse button is currently held down. When it is,
+  // G-press should INVERT snapping (not toggle Group mode). When it
+  // isn't, G-press keeps its old meaning (enter / confirm Group mode).
+  // The keyup handler clears snapInvert regardless - it's a transient
+  // modifier, never a sticky state.
+  const mouseDownRef = useRef(false);
+  useEffect(() => {
+    const onDown = (e: PointerEvent | MouseEvent) => {
+      if (e.button === 0) mouseDownRef.current = true;
+    };
+    const onUp = (e: PointerEvent | MouseEvent) => {
+      if (e.button === 0) mouseDownRef.current = false;
+      // v1.1: any mouseup also clears snapInvert (safety in case the keyup
+      // fired before the mouseup - the drag was the only thing making it
+      // meaningful anyway).
+      useStudioStore.getState().setSnapInvert(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, []);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -2231,6 +2328,27 @@ export function RibbonToolbar() {
       if (playState.isPlaying) return; // Don't intercept during play mode
 
       const ctrl = e.ctrlKey || e.metaKey;
+
+      // ─── v1.1 (user request): Undo / Redo keyboard shortcuts ───
+      // Ctrl+Z = undo. Ctrl+Y OR Ctrl+Shift+Z = redo (both common
+      // conventions). Disabled during play mode (already returned above).
+      if (ctrl && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) {
+        const s = useStudioStore.getState();
+        if (e.shiftKey || e.key === 'y' || e.key === 'Y') {
+          if (s.redoStack.length > 0) {
+            e.preventDefault();
+            s.redo();
+            addConsoleMessage('info', 'Redo');
+          }
+        } else {
+          if (s.undoStack.length > 0) {
+            e.preventDefault();
+            s.undo();
+            addConsoleMessage('info', 'Undo');
+          }
+        }
+        return;
+      }
 
       // Clipboard shortcuts
       if (ctrl && e.key === 'c') { e.preventDefault(); copySelected(); return; }
@@ -2312,7 +2430,19 @@ export function RibbonToolbar() {
         if (e.key === 'e') { setActiveTool('Move'); return; }
         if (e.key === 'r') { setActiveTool('Rotate'); return; }
         if (e.key === 's' && !ctrl) { setActiveTool('Scale'); return; }
-        if (e.key === 'g') { handleGroupClick(); return; }
+        // v1.1 (user request): G now has TWO jobs.
+        //  - When the mouse button is UP: enter/confirm Group mode (old behavior).
+        //  - When the mouse button is DOWN (mid-drag): set snapInvert so the
+        //    drag inverts its snapping behavior until G is released.
+        // keyup (handled below) clears snapInvert.
+        if (e.key === 'g' || e.key === 'G') {
+          if (mouseDownRef.current) {
+            useStudioStore.getState().setSnapInvert(true);
+            return;
+          }
+          handleGroupClick();
+          return;
+        }
         if (e.key === 'u') { handleUnionClick(); return; }
         if (e.key === 'f') {
           // v13.6: F to Focus - the old handler only printed a console message
@@ -2338,8 +2468,25 @@ export function RibbonToolbar() {
       }
     };
 
+    // v1.1: clear snapInvert on G keyup. Also clear on window blur (in case
+    // the user alt-tabs while holding G).
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'g' || e.key === 'G') {
+        useStudioStore.getState().setSnapInvert(false);
+      }
+    };
+    const handleBlur = () => {
+      useStudioStore.getState().setSnapInvert(false);
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
   }, [copySelected, cutSelected, pasteClipboard, duplicateSelected, deleteSelected, selectedIds, objects, playState.isPlaying, clearSelection, setActiveTool, addConsoleMessage, closePopup, groupModeIds, unionModeIds, activeTool]);
 
   // ─── Play / Test / Simulate Handlers ───
@@ -2549,8 +2696,13 @@ export function RibbonToolbar() {
     { id: 'Home', label: 'Home' },
     { id: 'Model', label: 'Model' },
     { id: 'Terrain', label: 'Terrain' },
-    { id: 'Test', label: 'Test' },
-    { id: 'View', label: 'View' },
+    // v1.1 (user request): the View tab was renamed to Settings, and the
+    // standalone Test tab was removed. The gravity slider, collisions
+    // toggle and Test Play button all moved into the Settings tab so
+    // everything related to "how the editor and the simulation behave"
+    // lives in one place. (Test Play is ALSO still reachable via the
+    // floating action bar on /studio and /create.)
+    { id: 'Settings', label: 'Settings' },
   ];
 
   const hasSelection = selectedIds.length > 0;
@@ -2690,8 +2842,28 @@ export function RibbonToolbar() {
         {activeTab === 'File' && (
           <>
             <RibbonGroup label="Save">
-              <ToolButton icon={<Globe className="w-4 h-4" />} label="Publish" onClick={() => openPopup('publish')} />
-              {/* v1.0 (r12): Save/Load to Computer are now Export/Import of
+              <ToolButton
+                icon={<Globe className="w-4 h-4" />}
+                label="Publish"
+                disabled={isGuest}
+                title={isGuest ? guestPublishHint : 'Publish your game to the WeildBuild platform'}
+                onClick={() => {
+                  if (isGuest) {
+                    addConsoleMessage('warn', guestPublishHint);
+                    return;
+                  }
+                  openPopup('publish');
+                }}
+              />
+              {/* v1.1 (user request): when the user is a guest, the Publish
+                  button is disabled and this hint shows right next to it so
+                  the user immediately knows why + how to unlock publishing. */}
+              {isGuest && (
+                <span className="text-[9px] text-amber-400/70 italic max-w-[180px] leading-tight">
+                  Create an account to publish games!
+                </span>
+              )}
+              {/* v1.1: Save/Load to Computer are now Export/Import of
                   tiny encrypted .wbworld files (legacy .json still imports). */}
               <ToolButton icon={<FileDown className="w-4 h-4" />} label="Export" onClick={() => void handleExportWorld()} title="Export this world as a tiny encrypted .wbworld file" />
               <ToolButton icon={<FileUp className="w-4 h-4" />} label="Import" onClick={handleImportWorld} title="Import a .wbworld world file (or a legacy .json project)" />
@@ -2699,7 +2871,19 @@ export function RibbonToolbar() {
             <Separator />
             <RibbonGroup label="Project">
               <ToolButton icon={<FilePlus className="w-4 h-4" />} label="New" onClick={() => openPopup('newUniverse')} />
-              <ToolButton icon={<Globe className="w-4 h-4" />} label="Published" onClick={() => openPopup('loadPublished')} />
+              <ToolButton
+                icon={<Globe className="w-4 h-4" />}
+                label="Published"
+                disabled={isGuest}
+                title={isGuest ? guestPublishHint : 'Open a game you have already published'}
+                onClick={() => {
+                  if (isGuest) {
+                    addConsoleMessage('warn', guestPublishHint);
+                    return;
+                  }
+                  openPopup('loadPublished');
+                }}
+              />
               {/* v1.6: My Drafts is the home of drafts now. Save Draft lives
                   inside the dialog (user request). */}
               <ToolButton icon={<Laptop className="w-4 h-4" />} label="My Drafts" onClick={() => openPopup('localDrafts')} title="Drafts saved on this device. Save, load, rename or delete them here" />
@@ -3230,16 +3414,53 @@ export function RibbonToolbar() {
           </>
         )}
 
-        {/* Test Tab */}
-        {activeTab === 'Test' && (
+        {/* Settings Tab (v1.1: was View, plus everything from the removed Test
+            tab. The user wanted a "collapsible grid of all settings and
+            toggles" instead of ribbon buttons. The settings are grouped into
+            collapsible sections (Display, Panels, Snapping, Physics, Forces);
+            each expanded section shows a horizontal row of toggle buttons +
+            inline sliders. Click a section header to collapse/expand it. */}
+        {activeTab === 'Settings' && (
           <>
-            <RibbonGroup label="Play">
+            {/* Display & Snapping */}
+            <SettingsSection title="Display & Snapping" defaultOpen>
+              <ToggleSetting icon={<Grid3X3 className="w-3.5 h-3.5" />} label="Show Grid" active={showGrid} onClick={() => setShowGrid(!showGrid)} />
+              <ToggleSetting icon={<Magnet className="w-3.5 h-3.5" />} label="Toggle Snapping" active={snapToGrid} onClick={() => setSnapToGrid(!snapToGrid)} />
+              {/* v1.1 (user request): the snap-unit slider. Picks from a set of
+                  useful step sizes so the user can build fine detail (0.25) or
+                  chunky structures (2, 5) without typing into a hidden field. */}
+              <div className="flex items-center gap-2 px-2 py-1 rounded bg-white/5 border border-white/10">
+                <span className="text-[9px] text-white/40 uppercase tracking-wider">Snap Unit</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={4}
+                  step={1}
+                  value={[0.25, 0.5, 1, 2, 5].indexOf(gridSize) === -1 ? 2 : [0.25, 0.5, 1, 2, 5].indexOf(gridSize)}
+                  onChange={(e) => setGridSize([0.25, 0.5, 1, 2, 5][parseInt(e.target.value, 10)])}
+                  className="w-24 accent-violet-500"
+                  title="How many studs each snap step is (hold G while dragging to invert)"
+                />
+                <span className="text-[10px] text-violet-400/80 font-mono w-8">{gridSize}</span>
+              </div>
+              <ToggleSetting icon={<Compass className="w-3.5 h-3.5" />} label="Show XYZ Axis" active={showAxisGizmo} onClick={() => setShowAxisGizmo(!showAxisGizmo)} />
+              <ToggleSetting icon={<User className="w-3.5 h-3.5" />} label="Render Studio Character" active={showCharacterPreview} onClick={() => setShowCharacterPreview(!showCharacterPreview)} />
+            </SettingsSection>
+
+            {/* Panels */}
+            <SettingsSection title="Panels" defaultOpen>
+              <ToggleSetting icon={<Search className="w-3.5 h-3.5" />} label="Show Explorer Panel" active={showExplorer} onClick={() => setShowExplorer(!showExplorer)} />
+              <ToggleSetting icon={<Palette className="w-3.5 h-3.5" />} label="Show Properties Panel" active={showProperties} onClick={() => setShowProperties(!showProperties)} />
+              <ToggleSetting icon={<Terminal className="w-3.5 h-3.5" />} label="Show Output Panel" active={showOutput} onClick={() => setShowOutput(!showOutput)} />
+            </SettingsSection>
+
+            {/* Physics & Play */}
+            <SettingsSection title="Physics & Play" defaultOpen>
               <ToolButton
-                icon={playState.isPlaying && !playState.isTestPlay ? <Square className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+                icon={playState.isPlaying && !playState.isTestPlay ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 label={playState.isPlaying && !playState.isTestPlay ? 'Stop' : 'Test Run'}
                 active={playState.isPlaying && !playState.isTestPlay}
                 onClick={handlePlay}
-                size="md"
               />
               <ToolButton
                 icon={<Play className="w-4 h-4" />}
@@ -3247,12 +3468,30 @@ export function RibbonToolbar() {
                 onClick={handleTestPlay}
                 title="Play your game FULL SCREEN (the real game player)"
               />
-            </RibbonGroup>
-            <Separator />
-            <RibbonGroup label="Physics">
-              <GravityControl open={activePopup === 'gravity'} onToggle={() => openPopup('gravity')} onClose={closePopup} />
-              <ToolButton
-                icon={<Zap className="w-4 h-4" />}
+              {/* Inline gravity slider (no popup) - moved here from the removed Test tab. */}
+              <div className="flex items-center gap-2 px-2 py-1 rounded bg-white/5 border border-white/10">
+                <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                <span className="text-[9px] text-white/40 uppercase tracking-wider">Gravity</span>
+                <input
+                  type="range"
+                  min={-500}
+                  max={0}
+                  value={physicsSettings.gravity}
+                  onChange={(e) => setPhysicsSettings({ gravity: parseFloat(e.target.value) })}
+                  className="w-28 accent-amber-500"
+                  title="World gravity in studs/s². Default is -9.81 (Earth)."
+                />
+                <span className="text-[10px] text-amber-400/80 font-mono w-10">{physicsSettings.gravity.toFixed(1)}</span>
+                <button
+                  onClick={() => { setPhysicsSettings({ gravity: -9.81 }); addConsoleMessage('info', 'Gravity set to default: -9.81'); }}
+                  className="text-[9px] px-2 py-0.5 bg-white/5 hover:bg-white/10 rounded text-white/60 hover:text-white"
+                  title="Reset gravity to Earth default (-9.81)"
+                >
+                  Default
+                </button>
+              </div>
+              <ToggleSetting
+                icon={<Zap className="w-3.5 h-3.5" />}
                 label="Collisions"
                 active={physicsSettings.collisionsEnabled}
                 onClick={() => {
@@ -3260,38 +3499,18 @@ export function RibbonToolbar() {
                   addConsoleMessage('info', `Collisions ${!physicsSettings.collisionsEnabled ? 'enabled' : 'disabled'}`);
                 }}
               />
-            </RibbonGroup>
-            <Separator />
-            <RibbonGroup label="Forces">
-              <ExplosionControl open={activePopup === 'explosion'} onToggle={() => openPopup('explosion')} onClose={closePopup} />
-              <BodyForceControl open={activePopup === 'bodyForce'} onToggle={() => openPopup('bodyForce')} onClose={closePopup} />
-            </RibbonGroup>
-            <Separator />
-            <RibbonGroup label="Info">
               <ToolButton icon={<Wrench className="w-4 h-4" />} label="Stats" onClick={() => {
                 const partCount = Array.from(objects.values()).filter(o => 'type' in o).length;
                 const unanchored = Array.from(objects.values()).filter(o => 'anchored' in o && !o.anchored).length;
                 addConsoleMessage('info', `Physics Stats: ${partCount} parts, ${unanchored} unanchored, Gravity: ${physicsSettings.gravity.toFixed(1)}`);
               }} />
-            </RibbonGroup>
-          </>
-        )}
+            </SettingsSection>
 
-        {/* View Tab */}
-        {activeTab === 'View' && (
-          <>
-            <RibbonGroup label="Display">
-              <ToolButton icon={<Grid3X3 className="w-4 h-4" />} label="Grid" active={showGrid} onClick={() => setShowGrid(!showGrid)} />
-              <ToolButton icon={<Magnet className="w-4 h-4" />} label="Snap" active={snapToGrid} onClick={() => setSnapToGrid(!snapToGrid)} />
-              <ToolButton icon={<Compass className="w-4 h-4" />} label="Axis" active={showAxisGizmo} onClick={() => setShowAxisGizmo(!showAxisGizmo)} />
-              <ToolButton icon={<User className="w-4 h-4" />} label="Character" active={showCharacterPreview} onClick={() => setShowCharacterPreview(!showCharacterPreview)} />
-            </RibbonGroup>
-            <Separator />
-            <RibbonGroup label="Panels">
-              <ToolButton icon={<Search className="w-4 h-4" />} label="Explorer" active={showExplorer} onClick={() => setShowExplorer(!showExplorer)} />
-              <ToolButton icon={<Palette className="w-4 h-4" />} label="Properties" active={showProperties} onClick={() => setShowProperties(!showProperties)} />
-              <ToolButton icon={<Terminal className="w-4 h-4" />} label="Output" active={showOutput} onClick={() => setShowOutput(!showOutput)} />
-            </RibbonGroup>
+            {/* Forces */}
+            <SettingsSection title="Forces" defaultOpen={false}>
+              <ExplosionControl open={activePopup === 'explosion'} onToggle={() => openPopup('explosion')} onClose={closePopup} />
+              <BodyForceControl open={activePopup === 'bodyForce'} onToggle={() => openPopup('bodyForce')} onClose={closePopup} />
+            </SettingsSection>
           </>
         )}
       </div>

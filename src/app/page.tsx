@@ -12,6 +12,7 @@ import { loadVisualSettings, applyVisualSettings, VISUAL_SETTINGS_CHANGED } from
 import { classifyConnectionError, notifyConnectionFailure, checkMainServer } from "@/lib/connection";
 import { dispatchModeration, dispatchForceHome, FORCE_HOME_EVENT } from "@/lib/moderation";
 import { dispatchAppNotification, NAVIGATE_EVENT, isDmChatActive, openLetter, type NavigateTarget, type LetterPayload } from "@/lib/notifications";
+import { playClickSound } from "@/lib/sounds";
 import { useSessionHeartbeat, refreshNotificationsNow } from "@/hooks/use-session-heartbeat";
 import WeildCreateStudio from "@/components/WeildCreateStudio";
 import { AdminView } from "@/components/app/AdminView";
@@ -55,12 +56,34 @@ import { LogoutConfirmButton } from "@/components/app/LogoutConfirmButton";
 // ==================== MAIN APP ====================
 export default function WeildBuildApp() {
   const { user, isLoggedIn, login, register, logout, refreshUser, updateUser } = useAuth();
+  // v1.1 (user report: "sometimes even logging out" has a long wait).
+  // The logout flow calls the server, which takes ~0.5-2s. Show an
+  // overlay so the user knows the sign-out is in progress (instead of
+  // the screen just freezing). The overlay disappears when the user
+  // state changes (logout completes and `user` becomes null).
+  const [signingOut, setSigningOut] = useState(false);
+  const handleLogout = useCallback(async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+    } finally {
+      setSigningOut(false);
+    }
+  }, [logout]);
   const { items, fetchItems, buyItem } = useItems();
   const { games, fetchGames, fetchGame, createGame, updateGame, deleteGame } = useGames();
   const { fetchNotifications, markRead, notifications, unreadCount } = useNotifications();
   const [view, setView] = useState<View>("lobby");
   const [loading, setLoading] = useState(true);
   const [playingGame, setPlayingGame] = useState<GameData | null>(null);
+  // v1.1 (user report: "When you click 'play game' there's a long wait
+  // (1/2 seconds) which players will not love at all"): the perceived
+  // delay is the network call to fetchGame(game.id) that runs BEFORE
+  // setPlayingGame mounts the GamePlayer (which has its own loading
+  // screen). Show an INSTANT overlay the moment the user clicks Play so
+  // they get feedback within ~1 frame, then the GameLoadingScreen takes
+  // over once the data arrives.
+  const [gameStarting, setGameStarting] = useState<GameData | null>(null);
   // v1.0: clicking a DM notification asks to open that exact conversation.
   // FriendsView consumes it (switches to the Chat tab + loads the DMs),
   // then reports back so the value resets and the same chat can be
@@ -532,6 +555,79 @@ export default function WeildBuildApp() {
 
   return (
     <div className={`${view === 'create' || playingGame ? 'h-screen' : 'min-h-screen'} flex flex-col ${view === 'create' || playingGame ? '' : 'wb-app-bg'}`} style={{ background: view === 'create' ? '#020617' : undefined }}>
+      {/* v1.1: INSTANT loading overlay shown the moment the user clicks
+          "Play Game" in the lobby / inventory. The fetch to load the full
+          game data takes ~0.5-2s, during which nothing visible happened
+          (the user reported this as "the long wait, players won't love
+          it"). This overlay covers the gap until the GamePlayer's own
+          GameLoadingScreen takes over. Fixed position + high z-index so
+          it sits above the sidebar, header, and any popups. */}
+      {gameStarting && !playingGame && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: '#100d33',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+            color: '#fff',
+          }}
+        >
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              border: '4px solid rgba(255,255,255,0.12)',
+              borderTopColor: '#ffd75e',
+              borderRadius: '50%',
+              animation: 'wb-instant-spin 0.8s linear infinite',
+            }}
+          />
+          <p style={{ fontSize: 16, fontWeight: 700, color: '#ffd75e', textShadow: '0 2px 0 #060417' }}>
+            Loading {gameStarting.name || 'game'}...
+          </p>
+          <style>{`@keyframes wb-instant-spin { to { transform: rotate(360deg); } }`}</style>
+        </div>
+      )}
+      {/* v1.1: signing-out overlay. Same look as the game-starting overlay
+          so the user sees consistent feedback for any ~1s server round
+          trip. Fixed at the same z-index so it sits above the sidebar /
+          Settings / header. */}
+      {signingOut && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            background: '#100d33',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+            color: '#fff',
+          }}
+        >
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              border: '4px solid rgba(255,255,255,0.12)',
+              borderTopColor: '#ff9a8a',
+              borderRadius: '50%',
+              animation: 'wb-instant-spin 0.8s linear infinite',
+            }}
+          />
+          <p style={{ fontSize: 16, fontWeight: 700, color: '#ff9a8a', textShadow: '0 2px 0 #060417' }}>
+            Signing out...
+          </p>
+          <style>{`@keyframes wb-instant-spin { to { transform: rotate(360deg); } }`}</style>
+        </div>
+      )}
       {/* Optional update nudge - dismissible (roadmap 2.5) */}
       {versionGate === "available" && !bannerDismissed && !playingGame && view !== "create" && (
         <div className="w-full bg-gradient-to-r from-amber-300 to-yellow-400 text-[#241e63] border-b-[3px] border-[#241e63] text-xs sm:text-sm px-4 py-2 flex items-center justify-center gap-3 z-40">
@@ -604,7 +700,7 @@ export default function WeildBuildApp() {
           {!isHorizontalSidebar && (
           <nav className="flex-1 py-2 space-y-1 px-1.5 overflow-y-auto" style={{ transition: 'opacity 0.2s ease' }}>
             {sidebarItems.map(({ key, icon: Icon, label, badge }) => (
-              <button key={key} onClick={() => key === "create" ? enterCreate(null) : setView(key)}
+              <button key={key} onClick={() => { playClickSound(); if (key === "create") enterCreate(null); else setView(key); }}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 wb-nav-btn ${view === key ? "wb-active" : ""}`}>
                 <Icon className="w-5 h-5 shrink-0" />
                 {!sidebarCollapsed && <span className="text-sm font-bold">{label}</span>}
@@ -620,7 +716,7 @@ export default function WeildBuildApp() {
           {isHorizontalSidebar && (
             <nav className="flex items-center gap-1 px-1 h-full overflow-x-auto" style={{ transition: 'opacity 0.2s ease' }}>
               {sidebarItems.map(({ key, icon: Icon, label }) => (
-                <button key={key} onClick={() => key === "create" ? enterCreate(null) : setView(key)}
+                <button key={key} onClick={() => { playClickSound(); if (key === "create") enterCreate(null); else setView(key); }}
                   className={`flex items-center gap-1.5 px-2.5 py-1 wb-nav-btn whitespace-nowrap ${view === key ? "wb-active" : ""}`}>
                   <Icon className="w-4 h-4 shrink-0" />
                   {!sidebarCollapsed && <span className="text-xs font-bold">{label}</span>}
@@ -689,7 +785,7 @@ export default function WeildBuildApp() {
               {/* Discord button */}
               <DiscordIconButton />
               {/* Notifications in top bar */}
-              <button onClick={() => setView("notifications")} className="relative p-1.5 rounded-lg hover:bg-[var(--wb-bg-hover)] text-[var(--wb-text-secondary)] hover:text-[var(--wb-text-primary)] transition-colors">
+              <button onClick={() => { playClickSound(); setView("notifications"); }} className="relative p-1.5 rounded-lg hover:bg-[var(--wb-bg-hover)] text-[var(--wb-text-secondary)] hover:text-[var(--wb-text-primary)] transition-colors">
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 bg-[#ff5c9e] text-white text-[8px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center border border-[var(--wb-ink)]">
@@ -711,7 +807,7 @@ export default function WeildBuildApp() {
               {/* v1.9.3: the top bar sign out button asks for confirmation
                   first, exactly like the Settings one. */}
               {!playingGame && (
-                <LogoutConfirmButton isGuest={!!user?.is_guest} onConfirm={logout} variant="icon" />
+                <LogoutConfirmButton isGuest={!!user?.is_guest} onConfirm={handleLogout} variant="icon" />
               )}
             </div>
           </div>
@@ -736,7 +832,7 @@ export default function WeildBuildApp() {
             />
           ) : view === "create" ? (
             <WeildCreateStudio user={user!} onCreateGame={createGame} onUpdateGame={(id, data) => updateGame(id, data)} editGameId={editGameId}
-              onPlayGame={async (game) => { const full = await fetchGame(game.id); if (full) setPlayingGame(full); }}
+              onPlayGame={async (game) => { setGameStarting(game); const full = await fetchGame(game.id); if (full) setPlayingGame(full); setGameStarting(null); }}
               onExit={() => {
                 // v13.9: leaving the studio ends any published-game edit session
                 setEditGameId(null);
@@ -776,7 +872,7 @@ export default function WeildBuildApp() {
           ) : (
             <AnimatePresence mode="wait">
               <motion.div key={view} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.2 }}>
-                {view === "lobby" && <LobbyView user={user!} games={games} onPlayGame={async (game) => { const full = await fetchGame(game.id); if (full) setPlayingGame(full); }} onCreateGame={createGame} onOpenCreate={() => enterCreate(null)} />}
+                {view === "lobby" && <LobbyView user={user!} games={games} onPlayGame={async (game) => { setGameStarting(game); const full = await fetchGame(game.id); if (full) setPlayingGame(full); setGameStarting(null); }} onCreateGame={createGame} onOpenCreate={() => enterCreate(null)} />}
                 {view === "profile" && <ProfileView user={user!} onNavigate={setView} onUpdate={updateUser} />}
                 {view === "avatar" && <AvatarView user={user!} items={items} onUpdate={async (u) => { await updateUser(u); toast({ title: "Avatar updated!" }); }} />}
                 {view === "notifications" && <NotificationsView user={user!} notifications={notifications} unreadCount={unreadCount} onMarkRead={() => markRead(user!.username)} />}
@@ -786,7 +882,7 @@ export default function WeildBuildApp() {
                   if (result.success) { toast({ title: "Item purchased!", description: "Check your inventory" }); await refreshUser(); }
                   else toast({ title: "Purchase failed", description: result.error, variant: "destructive" });
                 }} />}
-                {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={async (game) => { const full = await fetchGame(game.id); if (full) setPlayingGame(full); }}
+                {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={async (game) => { setGameStarting(game); const full = await fetchGame(game.id); if (full) setPlayingGame(full); setGameStarting(null); }}
                   onEditGame={(game) => enterCreate(game.id)}
                   onDeleteGame={async (game) => {
                     const result = await deleteGame(game.id);
@@ -798,7 +894,7 @@ export default function WeildBuildApp() {
                     return false;
                   }} />}
                 {view === "admin" && <AdminView user={user!} />}
-                {view === "settings" && <SettingsView user={user!} onUpdate={async (u) => { try { await updateUser(u); toast({ title: "Settings saved!" }); } catch (e: any) { toast({ title: e.message || "Failed to save", variant: "destructive" }); } }} onLogout={logout} />}
+                {view === "settings" && <SettingsView user={user!} onUpdate={async (u) => { try { await updateUser(u); toast({ title: "Settings saved!" }); } catch (e: any) { toast({ title: e.message || "Failed to save", variant: "destructive" }); } }} onLogout={handleLogout} />}
                 {view === "vote" && <VoteView user={user!} />}
               </motion.div>
             </AnimatePresence>
@@ -816,7 +912,7 @@ export default function WeildBuildApp() {
                 { key: "friends" as View, icon: Users, label: "Friends" },
                 { key: "profile" as View, icon: User, label: "Profile" },
               ].map(({ key, icon: Icon, label }) => (
-                <button key={key} onClick={() => key === "create" ? enterCreate(null) : setView(key)}
+                <button key={key} onClick={() => { playClickSound(); if (key === "create") enterCreate(null); else setView(key); }}
                   className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-colors ${
                     view === key ? "text-[#ffd75e]" : "text-white/70"}`}>
                   <Icon className="w-5 h-5" />

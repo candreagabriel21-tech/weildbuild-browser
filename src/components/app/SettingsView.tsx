@@ -12,12 +12,14 @@ import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing } from "lucide-rea
 import { useToast } from "@/hooks/use-toast";
 import { APP_VERSION_DISPLAY } from "@/lib/server-config";
 import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
-import { setMasterVolume } from "@/lib/sounds";
+import { setMasterVolume, playClickSound } from "@/lib/sounds";
 import { LogoutConfirmButton } from "./LogoutConfirmButton";
 import {
   webNotificationsSupported,
   webNotificationPermission,
   requestWebNotificationPermission,
+  desktopNotificationsUserPref,
+  toggleDesktopNotifications,
 } from "@/lib/notifications";
 
 // ==================== SETTINGS VIEW ====================
@@ -64,8 +66,23 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   const [saving, setSaving] = useState(false);
   // v13.12: desktop (system) notifications - one-tap permission from Settings.
   // In the desktop exe the permission is already granted, so this shows On.
+  // v1.1 BUGFIX (user report: "you can't disable the desktop notifications"):
+  // the toggle used to mirror Notification.permission directly. Once the
+  // browser was "granted", clicking the toggle was a no-op (you can't
+  // revoke OS permission from JS). Now the toggle mirrors a device-side
+  // boolean pref ("wb-desktop-notifications-enabled"), and the OS
+  // permission is consulted separately by maybeShowWebNotification. So
+  // toggling OFF here immediately stops the pop-ups even though the
+  // browser still says "granted".
   const [deskPerm, setDeskPerm] = useState<NotificationPermission | "unsupported">("default");
-  useEffect(() => { setDeskPerm(webNotificationPermission()); }, []);
+  const [deskUserPref, setDeskUserPref] = useState<boolean>(false);
+  useEffect(() => {
+    setDeskPerm(webNotificationPermission());
+    setDeskUserPref(desktopNotificationsUserPref());
+    const handler = (e: Event) => setDeskUserPref((e as CustomEvent<boolean>).detail);
+    window.addEventListener("wb:desktop-notif-pref-changed", handler);
+    return () => window.removeEventListener("wb:desktop-notif-pref-changed", handler);
+  }, []);
   // v13.5: the save bar is FIXED to the window - but it must not live inside
   // the app's component tree, where an ancestor with will-change/contain/
   // transform would hijack its containing block and misplace it (measured:
@@ -257,18 +274,24 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               <p className="text-xs text-slate-400">System pop-ups for new messages and friends, even when app is minimized</p>
               {deskPerm === "denied" && <p className="text-[11px] text-amber-400 mt-1">Blocked in your browser settings! Allow notifications for this site, then reload.</p>}
               {deskPerm === "unsupported" && <p className="text-[11px] text-slate-500 mt-1">Not available in this environment.</p>}
+              {deskPerm === "granted" && !deskUserPref && <p className="text-[11px] text-slate-400 mt-1">Permission granted, but pop-ups are turned off here. Toggle on to receive them.</p>}
             </div>
             <button
               onClick={async () => {
-                const result = await requestWebNotificationPermission();
-                setDeskPerm(result);
-                if (result === "granted") toast({ title: "Desktop notifications on", description: "You'll get system pop-ups for new messages." });
-                else if (result === "denied") toast({ title: "Notifications blocked", description: "Allow them in your browser's site settings." });
+                playClickSound();
+                const nextOn = !deskUserPref;
+                const effective = await toggleDesktopNotifications(nextOn);
+                // Refresh both pieces of state from the source.
+                setDeskPerm(webNotificationPermission());
+                setDeskUserPref(desktopNotificationsUserPref());
+                if (nextOn && effective) toast({ title: "Desktop notifications on", description: "You'll get system pop-ups for new messages." });
+                else if (nextOn && deskPerm === "denied") toast({ title: "Notifications blocked", description: "Allow them in your browser's site settings." });
+                else if (!nextOn) toast({ title: "Desktop notifications off", description: "Pop-ups disabled. You'll still see in-app toasts." });
               }}
               disabled={deskPerm === "unsupported"}
               data-testid="wb-desktop-notif-toggle"
-              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${deskPerm === "granted" ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
-              <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: deskPerm === "granted" ? "translateX(22px)" : "translateX(2px)" }} />
+              className={`w-11 h-6 rounded-full transition-all disabled:opacity-40 ${deskUserPref && deskPerm === "granted" ? "wb-toggle wb-toggle-on" : "wb-toggle wb-toggle-off"}`}>
+              <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: (deskUserPref && deskPerm === "granted") ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
         </CardContent>

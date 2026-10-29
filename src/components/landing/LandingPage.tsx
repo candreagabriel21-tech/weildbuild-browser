@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { AuthDialogs } from '@/components/landing/AuthDialogs';
 import { DiscordWidget } from '@/components/landing/DiscordWidget';
-import { Sparkles, ArrowRight, LogOut, Wrench, Star } from 'lucide-react';
+import { playClickSound } from '@/lib/sounds';
+import { ArrowRight, LogOut, Wrench, Star } from 'lucide-react';
 
 // ═══════════════════════════════════════════════════════════════════
 // LandingPage (v2.0 RETRO) - old-internet welcome mat.
@@ -97,7 +98,7 @@ export default function LandingPage() {
                     <span className="wb-tag wb-tag-yellow">💰 {user.webuy}</span>
                   </div>
                   <Link href="/studio">
-                    <Button className="wb-btn gap-2">
+                    <Button className="wb-btn gap-2" onClick={() => playClickSound()}>
                       <Wrench className="w-4 h-4" />
                       Open Studio
                     </Button>
@@ -106,7 +107,7 @@ export default function LandingPage() {
                     variant="ghost"
                     size="sm"
                     className="text-[#6e66ad] hover:text-[#241e63] hover:bg-[#e9e4ff]"
-                    onClick={logout}
+                    onClick={() => { playClickSound(); logout(); }}
                   >
                     <LogOut className="w-4 h-4" />
                   </Button>
@@ -150,20 +151,21 @@ export default function LandingPage() {
             Ready to <span className="gradient-text">Start Playing?</span>
           </h1>
 
-          {/* CTA button - big beveled candy */}
+          {/* CTA button - big beveled candy. v2.1.1 (user request): the
+              Sparkles icon was removed from the Join the Fun button - just
+              the text and the arrow now, cleaner and less busy. */}
           <div className="wb-rise flex flex-col items-center" style={{ animationDelay: '580ms' }}>
             {!isLoggedIn ? (
               <Button
                 className="wb-btn wb-btn-green text-base px-8 py-4 h-auto"
-                onClick={triggerAuth}
+                onClick={() => { playClickSound(); triggerAuth(); }}
               >
-                <Sparkles className="w-5 h-5 mr-1" />
                 Join the Fun
                 <ArrowRight className="w-5 h-5 ml-1" />
               </Button>
             ) : (
               <Link href="/studio">
-                <Button className="wb-btn text-base px-8 py-4 h-auto">
+                <Button className="wb-btn text-base px-8 py-4 h-auto" onClick={() => playClickSound()}>
                   <Wrench className="w-5 h-5 mr-1" />
                   Open Studio
                   <ArrowRight className="w-5 h-5 ml-1" />

@@ -83,7 +83,7 @@ export interface ClipboardEntry {
   objects: StudioObject[];  // Can include both StudioPart and StudioModel (groups)
   cutFromIds: string[] | null; // null = copy, non-null = cut (original ids for reference)
 }
-export type StudioTab = 'File' | 'Home' | 'Model' | 'Terrain' | 'Test' | 'View';
+export type StudioTab = 'File' | 'Home' | 'Model' | 'Terrain' | 'Settings';
 
 export interface Vector3 {
   x: number;
@@ -435,6 +435,11 @@ export interface StudioStore {
   showGrid: boolean;
   snapToGrid: boolean;
   gridSize: number;
+  // v1.1 (user request): while true, the snap setting is temporarily
+  // INVERTED (snap on becomes snap off, and vice versa). Set by holding G
+  // during a drag. Cleared on keyup. Lives in the store so the
+  // viewport drag handlers can read it without prop-drilling.
+  snapInvert: boolean;
 
   // Panel visibility (View tab toggles)
   showExplorer: boolean;
@@ -599,6 +604,11 @@ export interface StudioStore {
   setBrushPaintColor: (color: string) => void;
   setSnapToGrid: (snap: boolean) => void;
   setGridSize: (size: number) => void;
+  setSnapInvert: (invert: boolean) => void;
+  /** v1.1: the EFFECTIVE snap state right now (snapToGrid XOR snapInvert).
+   *  Drag handlers should consult THIS, not snapToGrid directly, so the
+   *  hold-G-to-invert keybind works mid-drag. */
+  isSnappingActive: () => boolean;
   getObjectById: (id: string) => StudioObject | undefined;
   getChildren: (parentId: string | null) => StudioObject[];
   getGroupLeafPartIds: (groupId: string) => string[];
@@ -1097,6 +1107,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   showGrid: true,
   snapToGrid: true,
   gridSize: 1,
+  snapInvert: false,
   showExplorer: true,
   showProperties: true,
   showOutput: true,
@@ -1928,6 +1939,15 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   setBrushPaintColor: (color) => set({ brushPaintColor: color }),
 
   setSnapToGrid: (snap) => set({ snapToGrid: snap }),
+
+  setSnapInvert: (invert) => set({ snapInvert: invert }),
+
+  isSnappingActive: () => {
+    const s = get();
+    // XOR: snapping is active when snapToGrid is on AND G is NOT held,
+    // OR when snapToGrid is off AND G IS held (temporary snap on).
+    return s.snapToGrid !== s.snapInvert;
+  },
 
   // ─── v13.6: transform gestures (editor drag lag fix) ───
   beginTransformGesture: () => {
@@ -2865,6 +2885,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       showGrid: true,
       snapToGrid: true,
       gridSize: 1,
+      snapInvert: false,
       universes: new Map<string, UniverseData>([
         ['place_default', { id: 'place_default', name: 'Start', objects: [], joints: [] }],
       ]),
