@@ -265,8 +265,12 @@ export function Avatar3D({ avatar, size = 300 }: { avatar: AvatarData; size?: nu
 const AVATAR_FOCUS_Y = 0.875 + 0.5;
 /** v6.4: the shared preview/card height for the Avatar tab - the item card
  * next to the preview uses the SAME clamp so the two cards always match
- * (the item list scrolls INSIDE its card instead of growing it). */
-export const AVATAR_PREVIEW_HEIGHT = "clamp(300px, 46vh, 440px)";
+ * (the item list scrolls INSIDE its card instead of growing it).
+ * v6.4.1 (user request): bumped ~20% taller (was 300..46vh..440). The
+ * taller card matches a single shop-style item card so the avatar
+ * preview and the item list line up cleanly without either dwarfing
+ * the other. */
+export const AVATAR_PREVIEW_HEIGHT = "clamp(360px, 55vh, 528px)";
 
 export function Avatar3DEditor({ avatar, previewAvatar }: { avatar: AvatarData; previewAvatar: AvatarData }) {
   const [autoRotate, setAutoRotate] = useState(true);
@@ -281,7 +285,9 @@ export function Avatar3DEditor({ avatar, previewAvatar }: { avatar: AvatarData; 
           device's screen instead of a fixed 400px), and the "Drag to
           rotate - Scroll to zoom" hint card was removed.
           v6.4: slightly taller (300..440 instead of 280..400) and centered
-          on the torso middle. */}
+          on the torso middle.
+          v6.4.1 (user request): bumped another ~20% (360..528) so the
+          avatar preview matches the height of one shop-style item card. */}
       <div
         className="relative rounded-2xl overflow-hidden border-2 border-[var(--wb-ink)] shadow-[0_3px_0_var(--wb-ink)]"
         style={{ height: AVATAR_PREVIEW_HEIGHT, background: "linear-gradient(to bottom, #6699e6 0%, #b3cce6 100%)" }}
