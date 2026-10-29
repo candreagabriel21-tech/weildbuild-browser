@@ -273,13 +273,7 @@ class CollisionCache {
       if (!obj.canCollide) return;
       if (obj.isSpawnPoint) return;
       if (obj.isCharacterPart) return;
-      // 1.0: the CharacterRoot is the editor's hitbox/spawn MARKER - it is
-      // invisible during play (PlayScene filters it out), so it must NEVER
-      // be a camera/when_touched collider. It used to sneak in whenever its
-      // CanCollide flag was on (old saves, or toggled in the properties
-      // panel) - an invisible player-sized box at the spawn point that the
-      // camera got violently pushed out of.
-      if (obj.isCharacterRoot) return;
+      // v1.3: the CharacterRoot marker is gone - nothing else to filter.
       if (obj.showInWorld === false) return;
 
       const shapeType = STUDIO_TYPE_TO_SHAPE[obj.type] || 'block';
@@ -656,10 +650,9 @@ function GamePlayerCharacter({
   // rising edge (the jump) and one falling edge (the landing) per hop,
   // so remote viewers never see the jump animation twice.
   const jumpLatchRef = useRef(createJumpLatch());
-  // The CharacterRoot part resolved once per physics world (spawn point +
-  // hitbox height feed the camera and the fallbacks even while the server
-  // owns the life state).
-  const charRootRef = useRef<import('@/lib/studio-store').StudioPart | null>(null);
+  // v1.3 (CharacterRoot removed): only the "root resolved" latch remains
+  // (the spawn point + hitbox height are resolved once per physics world -
+  // they now come from the spawnPosition prop + the default hitbox size).
   const rootResolvedRef = useRef(false);
 
   // ─── Round 7: hitbox debug view (/show char-hitbox) ───
@@ -1049,18 +1042,18 @@ function GamePlayerCharacter({
       else walkPhase.current *= 0.5; // fast decay so limbs settle quickly
     }
 
-    // ─── v13.6: CharacterRoot - the character's REAL physics body ───
-    // The character is now a REAL body in the cannon-es world (an invisible
+    // ─── v13.6: the character's REAL physics body ───
+    // The character is a REAL body in the cannon-es world (an invisible
     // pill hitbox - see physics.ts addCharacterBody). Gravity, walls,
     // ceilings, ramps, collisions with rotated/resized parts, being pushed by
     // objects - all handled by the same physics engine as every part.
     // There is NO special ground for the player anymore: no baseplate means
     // you fall into the void, and a rotated baseplate is a real hill.
     // (Re)create the hitbox when a fresh world is ready (after staging).
-    // v13.7: the hitbox comes from the CharacterRoot PART - its size IS the
-    // hitbox, its rotation rotates it, and its position (feet = bottom of the
-    // box) is where you spawn. Falls back to the spawnPosition prop when no
-    // root part exists.
+    // v1.3 (CharacterRoot removed): the hitbox is the STANDARD size
+    // (DEFAULT_CHARACTER_HITBOX_SIZE) and the spawn comes from the
+    // spawnPosition prop (computed by findStudioSpawn: Spawn part > world
+    // setting).
     const world = physicsWorldRef.current as PhysicsWorld | null;
 
     if (world && charBodyWorldRef.current !== world) {
@@ -1068,31 +1061,13 @@ function GamePlayerCharacter({
       charBodyRef.current = null;
       rootResolvedRef.current = false;
     }
-    // The CharacterRoot is resolved in EVERY mode (the camera height and
-    // the respawn point must always exist).
+    // The spawn is resolved in EVERY mode (the camera height and the respawn
+    // point must always exist).
     if (world && !rootResolvedRef.current && !useStudioStore.getState().loadProgress.physicsPending) {
-      let rootPart: import('@/lib/studio-store').StudioPart | null = null;
-      useStudioStore.getState().objects.forEach((obj) => {
-        if (!rootPart && typeof obj === 'object' && obj !== null && 'isCharacterRoot' in obj && (obj as any).isCharacterRoot) {
-          rootPart = obj as import('@/lib/studio-store').StudioPart;
-        }
-      });
-      const root = rootPart as import('@/lib/studio-store').StudioPart | null;
-      charRootRef.current = root;
-      const feet = root
-        ? { x: root.position.x, y: root.position.y - root.size.y / 2, z: root.position.z }
-        : { x: spawnPosition[0], y: spawnPosition[1], z: spawnPosition[2] };
-      spawnRef.current = [feet.x, feet.y, feet.z];
+      spawnRef.current = [spawnPosition[0], spawnPosition[1], spawnPosition[2]];
       // Mirror the pill height clamp physics.ts applies (camera height +
       // hitbox debug stay correct without a local body existing).
-      hitboxHRef.current = root
-        ? Math.max(0.4, Math.min(64, root.size.y))
-        : DEFAULT_CHARACTER_HITBOX_SIZE.y;
-      // 1.0: face the direction the CharacterRoot marker points in the
-      // editor (its Y rotation), so the rig starts in sync.
-      if (root && root.rotation.y !== 0) {
-        playerRot.current = root.rotation.y * Math.PI / 180;
-      }
+      hitboxHRef.current = DEFAULT_CHARACTER_HITBOX_SIZE.y;
       rootResolvedRef.current = true;
     }
     // v6.2.6: the local character body ALWAYS exists - in multiplayer this
@@ -1101,21 +1076,11 @@ function GamePlayerCharacter({
     // static part proxies + this one dynamic body (see Viewport3D).
     if (world && !charBodyRef.current && rootResolvedRef.current
         && !useStudioStore.getState().loadProgress.physicsPending) {
-      const root = charRootRef.current;
       const feet = { x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] };
       playerPos.current = [feet.x, feet.y, feet.z];
-      charBodyRef.current = world.addCharacterBody(feet, {
-        size: root ? root.size : undefined,
-        rotationDeg: root ? root.rotation : undefined,
-      });
+      // v1.3: standard hitbox (no CharacterRoot part driving size/rotation).
+      charBodyRef.current = world.addCharacterBody(feet);
       hitboxHRef.current = world.characterHeight;
-      // 1.0: face the direction the CharacterRoot marker points in the
-      // editor (its Y rotation), so the visible rig and the hitbox start
-      // in sync instead of the rig always snapping to the default yaw.
-      if (root && root.rotation.y !== 0) {
-        playerRot.current = root.rotation.y * Math.PI / 180;
-        syncHitboxYaw(charBodyRef.current, playerRot.current);
-      }
     }
     if (!world && charBodyRef.current) {
       charBodyRef.current = null;
@@ -2282,9 +2247,7 @@ function PlayScene({
       // Character parts are rendered by CharacterPartsRenderer, NOT here.
       // If we don't filter them, they appear as a "ghost character" at origin.
       if (obj.isCharacterPart) return;
-      // v13.7: the CharacterRoot part is the editor's hitbox/spawn MARKER -
-      // in play the real hitbox follows the player, so don't render the box.
-      if (obj.isCharacterRoot) return;
+      // v1.3: the CharacterRoot marker is gone.
       // Hidden parts (showInWorld=false) don't render in play mode
       if (obj.showInWorld === false) return;
       result.push({ id: obj.id });

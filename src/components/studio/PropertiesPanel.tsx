@@ -1444,14 +1444,13 @@ export function PropertiesPanel() {
           </div>
           <div className="flex items-center gap-2">
             <Checkbox
-              checked={selectedPart.isCharacterRoot ? false : selectedPart.canCollide}
+              checked={selectedPart.canCollide}
               onCheckedChange={(v) => handleUpdate({ canCollide: !!v })}
-              disabled={!!selectedPart.isCharacterRoot}
               className="border-white/20 data-[state=checked]:bg-indigo-500/20 data-[state=checked]:border-indigo-500/50"
             />
             <Label className="text-[10px] text-white/60">CanCollide</Label>
             <span className="text-[8px] text-white/20 ml-auto">
-              {selectedPart.isCharacterRoot ? 'Hitbox marker - never collides' : 'Physical collision'}
+              Physical collision
             </span>
           </div>
           <div className="flex items-center gap-2">

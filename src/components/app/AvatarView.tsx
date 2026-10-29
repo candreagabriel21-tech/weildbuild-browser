@@ -68,7 +68,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
       return <p className="text-[var(--wb-text-muted)] text-center py-8 text-sm font-semibold">Nothing here yet.</p>;
     }
     return (
-      <div className="mt-3 grid grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-0.5 wb-scroll">
+      <div className="mt-3 grid grid-cols-2 gap-2.5 overflow-y-auto pr-0.5 wb-scroll flex-1 min-h-0 max-h-[60vh] lg:max-h-none">
         {list.map((item, i) => {
           const isEquipped = equippedId === item.id;
           return (
@@ -106,7 +106,9 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="wb-title text-2xl flex items-center gap-2"><User className="w-6 h-6 text-[#5865f2]" /> Avatar Editor</h2>
+        {/* v1.3 (user request): the icon was removed and "Avatar Editor"
+            became "Your Avatar". */}
+        <h2 className="wb-title text-2xl">Your Avatar</h2>
         <Button className="wb-btn wb-btn-green" onClick={() => { playClickSound(); handleSave(); }} disabled={isGuest || !hasChanges || saving}
           title={isGuest ? "Create a free account to customize your avatar" : undefined}>
           {saving ? "Saving..." : "Save Changes"}
@@ -118,40 +120,45 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
           <p className="text-sm font-semibold text-[var(--wb-text-secondary)]">You are browsing as a guest. <span className="text-[var(--wb-text-muted)]">Create a free account to customize your avatar.</span></p>
         </div>
       )}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Avatar3DEditor avatar={user.avatar} previewAvatar={localAvatar} />
-        <div className="space-y-4">
-          <Card className={`wb-card ${isGuest ? "opacity-60 pointer-events-none" : ""}`}>
-            <CardContent className="p-3">
-              {isGuest && <p className="text-[11px] text-[var(--wb-text-muted)] mb-2 font-semibold">Preview only.</p>}
-              <Tabs value={avatarTab} onValueChange={setAvatarTab}>
-                <TabsList className="wb-tabs w-full h-9">
-                  <TabsTrigger value="skin" className="flex-1 text-xs font-bold">Skin</TabsTrigger>
-                  <TabsTrigger value="face" className="flex-1 text-xs font-bold">Faces</TabsTrigger>
-                  <TabsTrigger value="shirt" className="flex-1 text-xs font-bold">Shirts</TabsTrigger>
-                  <TabsTrigger value="pants" className="flex-1 text-xs font-bold">Pants</TabsTrigger>
-                </TabsList>
-              </Tabs>
-              {avatarTab === "skin" && (
-                <div className="mt-3 max-h-[420px] overflow-y-auto">
-                  <div className="grid grid-cols-5 gap-2">
-                    {SKIN_COLORS.map(({ name, color }) => (
-                      <button key={color} onClick={() => { playClickSound(); setLocalAvatar({ ...localAvatar, skin: color }); }}
-                        className={`flex flex-col items-center p-1.5 rounded-lg transition-all border-2 ${localAvatar.skin === color ? "border-[#241e63] bg-[#ffc93c] shadow-[0_2px_0_#241e63]" : "border-transparent hover:border-[#d9d2f5] hover:bg-[var(--wb-card-2)]"}`}>
-                        <div className="w-8 h-8 rounded-md border-2 border-[#241e63]" style={{ backgroundColor: color }} />
-                        <span className="text-[11px] font-bold text-[var(--wb-text-secondary)] mt-1 truncate w-full text-center leading-tight">{name}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {/* SIMPLE MODE: shop-style item cards (see component comment) */}
-              {avatarTab === "face" && itemGrid("face")}
-              {avatarTab === "shirt" && itemGrid("shirt")}
-              {avatarTab === "pants" && itemGrid("pants")}
-            </CardContent>
-          </Card>
+      {/* v1.3 (user request): the avatar preview is a little thinner now
+          (2 of 5 grid columns on desktop instead of a 50/50 split), and the
+          skin/item card matches the avatar preview's height (the grid rows
+          stretch, and the item list scrolls INSIDE the card instead of
+          making the card huge). */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        <div className="lg:col-span-2">
+          <Avatar3DEditor avatar={user.avatar} previewAvatar={localAvatar} />
         </div>
+        <Card className={`wb-card lg:col-span-3 flex flex-col overflow-hidden ${isGuest ? "opacity-60 pointer-events-none" : ""}`}>
+          <CardContent className="p-3 flex flex-col flex-1 min-h-0">
+            {isGuest && <p className="text-[11px] text-[var(--wb-text-muted)] mb-2 font-semibold">Preview only.</p>}
+            <Tabs value={avatarTab} onValueChange={setAvatarTab}>
+              <TabsList className="wb-tabs w-full h-9">
+                <TabsTrigger value="skin" className="flex-1 text-xs font-bold">Skin</TabsTrigger>
+                <TabsTrigger value="face" className="flex-1 text-xs font-bold">Faces</TabsTrigger>
+                <TabsTrigger value="shirt" className="flex-1 text-xs font-bold">Shirts</TabsTrigger>
+                <TabsTrigger value="pants" className="flex-1 text-xs font-bold">Pants</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {avatarTab === "skin" && (
+              <div className="mt-3 flex-1 min-h-0 overflow-y-auto max-h-[60vh] lg:max-h-none wb-scroll">
+                <div className="grid grid-cols-5 gap-2">
+                  {SKIN_COLORS.map(({ name, color }) => (
+                    <button key={color} onClick={() => { playClickSound(); setLocalAvatar({ ...localAvatar, skin: color }); }}
+                      className={`flex flex-col items-center p-1.5 rounded-lg transition-all border-2 ${localAvatar.skin === color ? "border-[#241e63] bg-[#ffc93c] shadow-[0_2px_0_#241e63]" : "border-transparent hover:border-[#d9d2f5] hover:bg-[var(--wb-card-2)]"}`}>
+                      <div className="w-8 h-8 rounded-md border-2 border-[#241e63]" style={{ backgroundColor: color }} />
+                      <span className="text-[11px] font-bold text-[var(--wb-text-secondary)] mt-1 truncate w-full text-center leading-tight">{name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {/* SIMPLE MODE: shop-style item cards (see component comment) */}
+            {avatarTab === "face" && itemGrid("face")}
+            {avatarTab === "shirt" && itemGrid("shirt")}
+            {avatarTab === "pants" && itemGrid("pants")}
+          </CardContent>
+        </Card>
       </div>
       {detailItem && (
         <ItemDetailPopup

@@ -82,10 +82,12 @@ import {
   HardDrive,
   Code,
   ChevronRight,
+  Gamepad2,
 } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
 import { CodeEditorDialog } from './CodeEditor';
 import { ColorPicker } from './ColorPicker';
+import { playClickSound } from '@/lib/sounds';
 import { useState, useCallback, useMemo, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -359,6 +361,116 @@ function GravityControl({ open, onToggle, onClose }: { open: boolean; onToggle: 
                 className="flex-1 text-[9px] px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 rounded text-blue-400/70 hover:text-blue-400 border border-blue-500/10"
               >
                 Zero Gravity
+              </button>
+            </div>
+          </div>
+        </PopupCard>
+      )}
+    </div>
+  );
+}
+
+// ─── v1.3 (user request): the Rope tool with its length popup ───
+//
+// Clicking Rope no longer creates the joints immediately - a tiny popup
+// first asks "How long should this rope be?" (a number input with a green
+// Save button and a red Cancel button). Saving creates the rope joints
+// between consecutive selected parts (a chain), each with the typed
+// length stored in the joint's new `length` field.
+function RopeControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
+  const { selectedIds, objects, addJoint, addConsoleMessage } = useStudioStore();
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const [lengthText, setLengthText] = useState('5');
+
+  const parsedLength = parseFloat(lengthText);
+  const validLength = Number.isFinite(parsedLength) && parsedLength >= 0.05 && parsedLength <= 500;
+
+  const handleSave = () => {
+    if (!validLength) return;
+    if (selectedIds.length < 2) {
+      addConsoleMessage('warn', 'Select at least 2 parts to create a rope');
+      onClose();
+      return;
+    }
+    // Create rope joints between consecutive selected parts (chain).
+    const state = useStudioStore.getState();
+    let created = 0;
+    for (let i = 0; i < selectedIds.length - 1; i++) {
+      const partA = state.objects.get(selectedIds[i]);
+      const partB = state.objects.get(selectedIds[i + 1]);
+      if (!partA || !partB) continue;
+      const posA = isPart(partA) ? partA.position : { x: 0, y: 0, z: 0 };
+      const posB = isPart(partB) ? partB.position : { x: 0, y: 0, z: 0 };
+      const joint: Joint = {
+        id: `joint_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        type: 'Rope',
+        partAId: selectedIds[i],
+        partBId: selectedIds[i + 1],
+        enabled: true,
+        C0: { x: 0, y: 0, z: 0 },
+        C1: {
+          x: posB.x - posA.x,
+          y: posB.y - posA.y,
+          z: posB.z - posA.z,
+        },
+        // v1.3: the length lives in its own field now (the legacy
+        // motorMaxTorque smuggling is kept only as a load fallback).
+        length: parsedLength,
+        motorMaxTorque: parsedLength,
+      };
+      state.addJoint(joint);
+      created++;
+    }
+    if (created > 0) {
+      addConsoleMessage('success', `Created ${created} rope joint${created !== 1 ? 's' : ''} (length: ${parsedLength} studs)`);
+    } else {
+      addConsoleMessage('warn', 'Select at least 2 parts to create a rope');
+    }
+    onClose();
+  };
+
+  return (
+    <div className="relative" ref={triggerRef}>
+      <ToolButton
+        icon={<Link className="w-4 h-4" />}
+        label="Rope"
+        active={open}
+        onClick={onToggle}
+        title="Create a rope between the selected parts (asks for the length first)"
+      />
+      {open && (
+        <PopupCard className="min-w-[240px]" onClose={onClose} triggerRef={triggerRef}>
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold text-[#ffd75e] text-center">How long should this rope be?</p>
+            <input
+              type="number"
+              min={0.05}
+              max={500}
+              step={0.5}
+              value={lengthText}
+              onChange={(e) => setLengthText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSave(); }}
+              autoFocus
+              className="w-full h-8 text-xs bg-[#0a0724] border-2 border-[#2a2363] focus:border-[#5865f2] text-white px-2.5 rounded-lg font-semibold outline-none"
+            />
+            <p className="text-[9px] text-white/35 text-center leading-tight">
+              Maximum distance between the parts (studs).<br />The rope goes slack when they come closer.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => { playClickSound(); handleSave(); }}
+                disabled={!validLength || selectedIds.length < 2}
+                className="flex-1 h-8 rounded-lg text-[11px] font-extrabold text-[#0c3a1e] border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-40"
+                style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)' }}
+              >
+                Save
+              </button>
+              <button
+                onClick={() => { playClickSound(); onClose(); }}
+                className="flex-1 h-8 rounded-lg text-[11px] font-extrabold text-white border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5"
+                style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ef4d40 100%)' }}
+              >
+                Cancel
               </button>
             </div>
           </div>
@@ -1825,7 +1937,7 @@ function UniversesList() {
 
 // ─── New Universe Dialog ───
 function NewUniverseDialog({ onClose }: { onClose: () => void }) {
-  const { addUniverse, addBaseplate, addSpawnPoint, addDefaultCharacterParts, ensureCharacterRoot, addConsoleMessage, universes } = useStudioStore();
+  const { addUniverse, addBaseplate, addSpawnPoint, addDefaultCharacterParts, addConsoleMessage, universes } = useStudioStore();
   const [name, setName] = useState('New Universe');
 
   const maxUniverses = 3;
@@ -1845,8 +1957,8 @@ function NewUniverseDialog({ onClose }: { onClose: () => void }) {
     // new universe, so the avatar rig is immediately available for the
     // user to edit (was missing - the rig was only added on the very
     // first studio mount, never when switching universes).
+    // v1.3: the CharacterRoot part is gone - only the body parts are added.
     addDefaultCharacterParts();
-    ensureCharacterRoot();
     addConsoleMessage('success', `New universe "${name}" created. Your previous scene has been saved.`);
     onClose();
   };
@@ -2033,40 +2145,56 @@ function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSa
   );
 }
 
-// ─── Load Published Game Dialog ───
+// ─── Published Games Dialog (v1.3: fully revamped, user request) ───
+//
+// The old dialog was a plain list with a "Load" button per row. It now has
+// the fun candy UI style and shows your games as CARDS (same look as the
+// home tab's game cards: thumbnail, name, plays) - but with EDIT and DELETE
+// buttons instead of Play:
+//   • Edit   = loads the full studio state AND opens an edit session
+//              (setEditingPublishedGame), so Save/Publish UPDATES the game
+//              instead of creating a copy.
+//   • Delete = DELETE /games?id=... (inline confirm), then the card
+//              disappears from the list.
 function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
-  const { addConsoleMessage, loadProject } = useStudioStore();
+  const { addConsoleMessage, loadProject, setEditingPublishedGame } = useStudioStore();
   const { user } = useAuth();
   const [games, setGames] = useState<any[]>([]);
   const [loadingGames, setLoadingGames] = useState(true);
   const [manualId, setManualId] = useState('');
   // Track which game ID is currently being loaded (string) or null.
-  // Using the game ID instead of a boolean lets us disable ONLY the row
-  // being loaded while keeping other rows clickable.
+  // Using the game ID instead of a boolean lets us disable ONLY the card
+  // being loaded while keeping other cards clickable.
   const [loadingGame, setLoadingGame] = useState<string | null>(null);
+  // Which card is showing its inline delete confirmation.
+  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
+  // Which game is currently being deleted (spinner state).
+  const [deletingGame, setDeletingGame] = useState<string | null>(null);
+
+  const fetchGames = useCallback(async () => {
+    try {
+      // v13.8 FIX: this used to be a RELATIVE fetch('/api/games') - in the
+      // desktop app there is no local server, so it always failed with
+      // "Failed to fetch" and published games could never be loaded.
+      // apiFetch targets the real Main Server (and sends the session token).
+      const data = await apiFetch('/games');
+      const allGames = Array.isArray(data) ? data : [];
+      // Filter to current user's games only
+      const myGames = user ? allGames.filter((g: any) => g.creator === user.username) : [];
+      setGames(myGames);
+    } catch (e: any) {
+      addConsoleMessage('error', `Failed to fetch games: ${e.message}`);
+    }
+    setLoadingGames(false);
+  }, [user, addConsoleMessage]);
 
   useEffect(() => {
-    async function fetchGames() {
-      try {
-        // v13.8 FIX: this used to be a RELATIVE fetch('/api/games') - in the
-        // desktop app there is no local server, so it always failed with
-        // "Failed to fetch" and published games could never be loaded.
-        // apiFetch targets the real Main Server (and sends the session token).
-        const data = await apiFetch('/games');
-        const allGames = Array.isArray(data) ? data : [];
-        // Filter to current user's games only
-        const myGames = user ? allGames.filter((g: any) => g.creator === user.username) : [];
-        setGames(myGames);
-      } catch (e: any) {
-        addConsoleMessage('error', `Failed to fetch games: ${e.message}`);
-      }
-      setLoadingGames(false);
-    }
     fetchGames();
-  }, [user]);
+  }, [fetchGames]);
 
-  const handleLoadGame = async (gameId: string) => {
+  const handleEditGame = async (gameId: string) => {
     if (loadingGame) return;  // already loading - prevent spam-clicks
+    setConfirmingDelete(null);
     setLoadingGame(gameId);
     try {
       const game = await apiFetch(`/games?id=${gameId}`);
@@ -2083,7 +2211,15 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
       if (studioState) {
         restoreStudioState(studioState);
         const objCount = studioState.objects.length;
-        addConsoleMessage('success', `Loaded published game: ${game.name || gameId} (${objCount} objects, full studio state)`);
+        // v1.3: open an EDIT SESSION so the floating Save button and
+        // Publish UPDATE this game instead of creating a new copy.
+        setEditingPublishedGame({
+          id: game.id || gameId,
+          name: game.name || 'Untitled Game',
+          description: game.description || '',
+          isPublic: game.public !== false,
+        });
+        addConsoleMessage('success', `Editing "${game.name || gameId}" (${objCount} objects). Save will UPDATE this game.`);
         setLoadingGame(null);
         onClose();
         return;
@@ -2126,7 +2262,13 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
           });
         }
         loadProject({ objects: studioObjects });
-        addConsoleMessage('warn', `Loaded legacy game (no studio state): ${game.name || gameId}. Player folder, baseplate grid, joints, terrain, and WeildCode rules are not available. Re-publish this game to capture the full state.`);
+        setEditingPublishedGame({
+          id: game.id || gameId,
+          name: game.name || 'Untitled Game',
+          description: game.description || '',
+          isPublic: game.public !== false,
+        });
+        addConsoleMessage('warn', `Editing legacy game "${game.name || gameId}" (basic parts only). Re-publish to capture the full state.`);
       } else {
         addConsoleMessage('warn', 'Game has no objects');
       }
@@ -2137,60 +2279,183 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
+  const handleDeleteGame = async (game: any) => {
+    if (deletingGame) return;
+    setDeletingGame(game.id);
+    try {
+      await apiFetch(`/games?id=${encodeURIComponent(game.id)}`, { method: 'DELETE' });
+      setGames((prev) => prev.filter((g) => g.id !== game.id));
+      addConsoleMessage('success', `Deleted published game "${game.name || game.id}"`);
+      setConfirmingDelete(null);
+    } catch (e: any) {
+      addConsoleMessage('error', `Failed to delete game: ${e.message}`);
+    }
+    setDeletingGame(null);
+  };
+
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-[#1e293b] border border-white/10 rounded-lg shadow-2xl p-4 w-[420px] max-h-[70vh] flex flex-col space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-white/90">Load Published Game</h3>
-          <button onClick={onClose} className="text-white/40 hover:text-white"><X className="w-4 h-4" /></button>
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 p-3">
+      <div
+        className="w-[min(740px,96vw)] max-h-[88vh] flex flex-col rounded-2xl overflow-hidden border-[3px] border-[#0a0724] shadow-[0_6px_0_#060417,0_16px_40px_rgba(0,0,0,.5)]"
+        style={{ background: 'linear-gradient(180deg, #1c1747 0%, #14102f 100%)' }}
+      >
+        {/* Sticker header */}
+        <div
+          className="flex items-center justify-between px-4 py-3 border-b-[2.5px] border-[#0a0724]"
+          style={{ background: 'linear-gradient(180deg, #2a2363 0%, #1c1747 100%)' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <Globe className="w-5 h-5 text-[#ffd75e]" />
+            <h3
+              className="text-lg font-extrabold text-[#ffd75e] tracking-wide"
+              style={{ fontFamily: 'var(--font-display)', textShadow: '0 2px 0 #060417' }}
+            >
+              Your Published Games
+            </h3>
+            <span className="wb-tag wb-tag-pink">{games.length} game{games.length !== 1 ? 's' : ''}</span>
+          </div>
+          <button
+            onClick={() => { playClickSound(); onClose(); }}
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-white/70 hover:text-white bg-white/10 hover:bg-white/20 border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5"
+            title="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* User's published games list */}
-        <div className="flex-1 overflow-y-auto space-y-2 min-h-0">
+        {/* Game cards grid (same card look as the home tab, Edit + Delete instead of Play) */}
+        <div className="flex-1 overflow-y-auto p-4 min-h-0 studio-panel">
           {loadingGames ? (
-            <div className="text-center py-6 text-white/40 text-xs">Loading your games...</div>
+            <div className="flex flex-col items-center justify-center py-12 gap-3">
+              <div className="w-9 h-9 rounded-full border-4 border-white/15 border-t-[#ffd75e] animate-spin" />
+              <p className="text-xs text-white/40 font-bold">Loading your games...</p>
+            </div>
           ) : games.length === 0 ? (
-            <div className="text-center py-6 text-white/40 text-xs">
-              <p>No published games found.</p>
-              <p className="mt-1 text-white/25">Publish a game from the File tab first!</p>
+            <div className="flex flex-col items-center justify-center py-12 gap-2 text-center">
+              <Globe className="w-10 h-10 text-white/15" />
+              <p className="text-sm text-white/50 font-bold">No published games yet.</p>
+              <p className="text-xs text-white/30 font-semibold">Publish a game from the File tab first!</p>
             </div>
           ) : (
-            games.map((game: any) => (
-              <div key={game.id} className={`bg-white/5 border border-white/10 rounded-lg p-3 ${loadingGame === game.id ? 'opacity-60' : 'hover:bg-white/10 cursor-pointer'} transition-colors`} onClick={() => loadingGame !== game.id && handleLoadGame(game.id)}>
-                <div className="flex items-center justify-between">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-white/90 truncate">{game.name || 'Untitled'}</p>
-                    <p className="text-[10px] text-white/40 truncate">{game.description || 'No description'}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {games.map((game: any, i: number) => {
+                const isLoading = loadingGame === game.id;
+                const isDeleting = deletingGame === game.id;
+                const isConfirming = confirmingDelete === game.id;
+                return (
+                  <div
+                    key={game.id}
+                    className={`rounded-xl overflow-hidden border-[2.5px] border-[#0a0724] bg-[#181233] shadow-[0_3px_0_#060417] flex flex-col transition-opacity ${isLoading || isDeleting ? 'opacity-60' : ''}`}
+                  >
+                    {/* Thumbnail header (same style as the home tab cards) */}
+                    <div className={`h-28 relative flex items-center justify-center overflow-hidden border-b-[2.5px] border-[#0a0724] wb-thumb-${(i % 6) + 1}`}>
+                      {game.thumbnail ? (
+                        <img
+                          src={game.thumbnail}
+                          alt={game.name}
+                          className="absolute inset-0 w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                        />
+                      ) : (
+                        <Gamepad2 className="w-9 h-9 text-white/70 drop-shadow-[0_2px_0_rgba(36,30,99,0.4)]" />
+                      )}
+                      {isLoading && (
+                        <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                          <div className="w-7 h-7 rounded-full border-4 border-white/20 border-t-[#ffd75e] animate-spin" />
+                        </div>
+                      )}
+                      {isDeleting && (
+                        <div className="absolute inset-0 bg-[#ef4d40]/40 flex items-center justify-center">
+                          <div className="w-7 h-7 rounded-full border-4 border-white/30 border-t-white animate-spin" />
+                        </div>
+                      )}
+                    </div>
+                    {/* Body: name, plays, actions */}
+                    <div className="p-2.5 flex-1 flex flex-col">
+                      <h4 className="font-extrabold text-sm text-white truncate" style={{ fontFamily: 'var(--font-display)' }}>
+                        {game.name || 'Untitled'}
+                      </h4>
+                      <p className="text-[10px] text-white/35 font-semibold mt-0.5 truncate">{game.description || 'No description'}</p>
+                      <p className="text-[10px] text-white/45 font-semibold mt-1.5 flex items-center gap-1">
+                        <Eye className="w-3 h-3" /> {game.plays || 0} plays
+                      </p>
+
+                      {isConfirming ? (
+                        /* Inline delete confirmation (replaces the buttons) */
+                        <div className="mt-2 rounded-lg border-2 border-[#ef4d40]/50 bg-[#ef4d40]/10 p-2">
+                          <p className="text-[10px] font-bold text-[#ff9a8a] text-center leading-tight">Delete this game forever?</p>
+                          <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+                            <button
+                              onClick={() => { playClickSound(); handleDeleteGame(game); }}
+                              disabled={!!deletingGame}
+                              className="h-7 rounded-lg text-[10px] font-extrabold text-white border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-50"
+                              style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ef4d40 100%)' }}
+                            >
+                              Yes, delete
+                            </button>
+                            <button
+                              onClick={() => { playClickSound(); setConfirmingDelete(null); }}
+                              disabled={!!deletingGame}
+                              className="h-7 rounded-lg text-[10px] font-extrabold text-white/80 bg-white/10 hover:bg-white/20 border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-50"
+                            >
+                              No, keep it
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-2 grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={() => { playClickSound(); handleEditGame(game.id); }}
+                            disabled={!!loadingGame || !!deletingGame}
+                            className="h-7 rounded-lg text-[10px] font-extrabold text-[#0c3a1e] border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 flex items-center justify-center gap-1 disabled:opacity-50"
+                            style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)' }}
+                            title="Open this game in the editor. Save will UPDATE it"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            onClick={() => { playClickSound(); setConfirmingDelete(game.id); }}
+                            disabled={!!loadingGame || !!deletingGame}
+                            className="h-7 rounded-lg text-[10px] font-extrabold text-white border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 flex items-center justify-center gap-1 disabled:opacity-50"
+                            style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ef4d40 100%)' }}
+                            title="Permanently delete this game"
+                          >
+                            <Trash2 className="w-3 h-3" /> Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 ml-2">
-                    <span className="text-[9px] text-white/30">{game.plays || 0} plays</span>
-                    <button
-                      disabled={!!loadingGame}
-                      className="text-[10px] px-2 py-1 bg-indigo-500/20 hover:bg-indigo-500/30 rounded text-indigo-400 font-semibold border border-indigo-500/20 disabled:opacity-50"
-                    >
-                      {loadingGame === game.id ? 'Loading...' : 'Load'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))
+                );
+              })}
+            </div>
           )}
         </div>
 
-        {/* Manual game ID fallback */}
-        <div className="border-t border-white/10 pt-2 space-y-2">
-          <span className="text-[9px] text-white/40">Or enter a Game ID manually:</span>
-          <div className="flex gap-2">
-            <input value={manualId} onChange={(e) => setManualId(e.target.value)} placeholder="Game ID..." className="flex-1 h-7 text-xs bg-white/5 border border-white/10 text-white px-2 rounded" />
-            <button onClick={() => handleLoadGame(manualId)} disabled={!!loadingGame || !manualId.trim()} className="text-[10px] px-3 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 rounded text-indigo-400 font-semibold border border-indigo-500/20 disabled:opacity-50">
-              {loadingGame ? 'Loading...' : 'Load'}
-            </button>
-          </div>
+        {/* Footer: manual Game ID fallback + close */}
+        <div className="px-4 py-3 border-t-[2.5px] border-[#0a0724] bg-[#100d33] flex items-center gap-2">
+          <span className="text-[10px] text-white/40 font-bold shrink-0">Game ID:</span>
+          <input
+            value={manualId}
+            onChange={(e) => setManualId(e.target.value)}
+            placeholder="Paste a Game ID to edit..."
+            className="flex-1 h-8 text-xs bg-[#0a0724] border-2 border-[#2a2363] focus:border-[#5865f2] text-white px-2.5 rounded-lg font-semibold outline-none min-w-0"
+          />
+          <button
+            onClick={() => { playClickSound(); handleEditGame(manualId.trim()); }}
+            disabled={!!loadingGame || !manualId.trim()}
+            className="h-8 px-3 rounded-lg text-[10px] font-extrabold text-[#0c3a1e] border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-50"
+            style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)' }}
+          >
+            {loadingGame ? 'Loading...' : 'Edit'}
+          </button>
+          <button
+            onClick={() => { playClickSound(); onClose(); }}
+            className="h-8 px-3 rounded-lg text-[10px] font-extrabold text-white bg-white/10 hover:bg-white/20 border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5"
+          >
+            Cancel
+          </button>
         </div>
-
-        <button onClick={onClose} className="text-[10px] px-2 py-1.5 bg-white/5 hover:bg-white/10 rounded text-white/40 border border-white/10 w-full">
-          Cancel
-        </button>
       </div>
     </div>
   );
@@ -2991,52 +3256,10 @@ export function RibbonToolbar() {
             <Separator />
             <RibbonGroup label="Solid Modeling">
               <ToolButton icon={<Merge className="w-4 h-4" />} label="Union" active={activeTool === 'Union'} onClick={handleUnionClick} />
-              <ToolButton icon={<GitBranch className="w-4 h-4" />} label="Negate" onClick={() => {
-                if (selectedIds.length !== 1) {
-                  addConsoleMessage('warn', 'Select exactly 1 part to negate');
-                  return;
-                }
-                const state = useStudioStore.getState();
-                const obj = state.objects.get(selectedIds[0]);
-                if (!obj || !('type' in obj)) return;
-                const part = obj as StudioPart;
-                // Negate: make the part transparent and disable collisions (acts as a cutout).
-                // Store the pre-negate color/transparency so De-negate can fully restore them.
-                state.updateObject(selectedIds[0], {
-                  transparency: 0.8,
-                  canCollide: false,
-                  color: '#ff0000',
-                  negated: true,
-                  preNegateColor: part.color,
-                  preNegateTransparency: part.transparency,
-                } as Partial<StudioPart>);
-                addConsoleMessage('info', `Negated "${part.name}". It now acts as a cutout (transparent, no collision). Use De-negate to revert.`);
-              }} />
-              <ToolButton icon={<RotateCcw className="w-4 h-4" />} label="De-negate" onClick={() => {
-                if (selectedIds.length !== 1) {
-                  addConsoleMessage('warn', 'Select exactly 1 part to de-negate');
-                  return;
-                }
-                const state = useStudioStore.getState();
-                const obj = state.objects.get(selectedIds[0]);
-                if (!obj || !('type' in obj)) return;
-                const part = obj as StudioPart;
-                if (!part.negated) {
-                  addConsoleMessage('warn', `"${part.name}" is not negated. Nothing to de-negate.`);
-                  return;
-                }
-                // Restore pre-negate state. If pre-negate values are missing (e.g. part was
-                // negated before this feature existed), fall back to sensible defaults.
-                state.updateObject(selectedIds[0], {
-                  transparency: part.preNegateTransparency ?? 0,
-                  canCollide: true,
-                  color: part.preNegateColor ?? part.color,
-                  negated: false,
-                  preNegateColor: undefined,
-                  preNegateTransparency: undefined,
-                } as Partial<StudioPart>);
-                addConsoleMessage('success', `De-negated "${part.name}". Restored original color, transparency, and collisions.`);
-              }} />
+              {/* v1.3 (user request): the Negate / De-negate buttons were
+                  removed from the ribbon. (The store fields stay so old
+                  projects with negated parts still load fine - the parts
+                  simply keep their stored transparency/collision state.) */}
               <ToolButton icon={<Split className="w-4 h-4" />} label="Separate" onClick={() => {
                 if (selectedIds.length !== 1) {
                   addConsoleMessage('warn', 'Select exactly 1 part to separate');
@@ -3153,37 +3376,10 @@ export function RibbonToolbar() {
                 }
                 addConsoleMessage('success', `Motor joint(s) created for ${selectedIds.length} parts (speed: 5, torque: 10)`);
               }} />
-              <ToolButton icon={<Link className="w-4 h-4" />} label="Rope" onClick={() => {
-                if (selectedIds.length < 2) {
-                  addConsoleMessage('warn', 'Select at least 2 parts to create a rope');
-                  return;
-                }
-                // Create rope joints between consecutive selected parts (chain)
-                const state = useStudioStore.getState();
-                for (let i = 0; i < selectedIds.length - 1; i++) {
-                  const partA = state.objects.get(selectedIds[i]);
-                  const partB = state.objects.get(selectedIds[i + 1]);
-                  if (!partA || !partB) continue;
-                  const posA = isPart(partA) ? partA.position : { x: 0, y: 0, z: 0 };
-                  const posB = isPart(partB) ? partB.position : { x: 0, y: 0, z: 0 };
-                  const joint: Joint = {
-                    id: `joint_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-                    type: 'Rope',
-                    partAId: selectedIds[i],
-                    partBId: selectedIds[i + 1],
-                    enabled: true,
-                    C0: { x: 0, y: 0, z: 0 },
-                    C1: {
-                      x: posB.x - posA.x,
-                      y: posB.y - posA.y,
-                      z: posB.z - posA.z,
-                    },
-                    motorMaxTorque: 5, // Rope length in meters
-                  };
-                  state.addJoint(joint);
-                }
-                addConsoleMessage('info', `Rope joint(s) created for ${selectedIds.length} parts (length: 5m)`);
-              }} />
+              {/* v1.3 (user request): Rope now opens a popup that asks
+                  "How long should this rope be?" before creating the
+                  joints (see RopeControl above). */}
+              <RopeControl open={activePopup === 'ropeLength'} onToggle={() => openPopup('ropeLength')} onClose={closePopup} />
               <ToolButton icon={<Unlink className="w-4 h-4" />} label="Untie" onClick={() => {
                 // Untie: remove ONLY rope joints attached to the selected parts.
                 // (Break removes all joint types - Weld, Motor, Rope, etc. - which is
@@ -3461,7 +3657,10 @@ export function RibbonToolbar() {
                 Play buttons were removed per user request; Test Play is
                 still reachable via the floating action bar on /studio and
                 /create. The Forces section was also removed - the explosion
-                and body-force popups were rarely used and cluttered the tab. */}
+                and body-force popups were rarely used and cluttered the tab.
+                v1.3 (user request): the Collisions toggle was removed too.
+                Collisions stay ON (the engine default) - the toggle lived in
+                physicsSettings and is simply no longer surfaced in the UI. */}
             <SettingsSection title="Physics" defaultOpen>
               {/* Inline gravity slider (no popup) - moved here from the removed Test tab. */}
               <div className="flex items-center gap-2 px-2 py-1 rounded bg-white/5 border border-white/10">
@@ -3485,15 +3684,6 @@ export function RibbonToolbar() {
                   Default
                 </button>
               </div>
-              <ToggleSetting
-                icon={<Zap className="w-3.5 h-3.5" />}
-                label="Collisions"
-                active={physicsSettings.collisionsEnabled}
-                onClick={() => {
-                  setPhysicsSettings({ collisionsEnabled: !physicsSettings.collisionsEnabled });
-                  addConsoleMessage('info', `Collisions ${!physicsSettings.collisionsEnabled ? 'enabled' : 'disabled'}`);
-                }}
-              />
               <ToolButton icon={<Wrench className="w-4 h-4" />} label="Stats" onClick={() => {
                 const partCount = Array.from(objects.values()).filter(o => 'type' in o).length;
                 const unanchored = Array.from(objects.values()).filter(o => 'anchored' in o && !o.anchored).length;

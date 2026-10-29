@@ -486,10 +486,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       useStudioStore.getState().setAvatar(user.avatar);
     }
 
-    // v13.7: make sure the CharacterRoot part exists (older games were
-    // published without it) - the play engine builds the character's hitbox
-    // and spawn point from it.
-    useStudioStore.getState().ensureCharacterRoot();
+    // v1.3 (user request): the CharacterRoot part was DELETED - nothing to
+    // ensure anymore. The character spawns at the Spawn part (or the world's
+    // Spawn Position setting, via findSpawnPosition) with the standard hitbox.
 
     // Find spawn position from the (now-loaded) studio state
     const currentState = snapshotStudioState();
@@ -636,7 +635,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     for (const part of acc.objects) {
       if (!part || typeof part.id !== "string") continue;
       keep.add(part.id);
-      if (part.isCharacterPart || part.isCharacterRoot) continue;
+      if (part.isCharacterPart) continue;
       try {
         const store = useStudioStore.getState();
         const existing = store.objects.get(part.id);
@@ -646,7 +645,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     }
     const removed: string[] = [];
     useStudioStore.getState().objects.forEach((obj: any, id: string) => {
-      if (obj && isPart(obj) && !obj.isCharacterPart && !obj.isCharacterRoot && !keep.has(id)) removed.push(id);
+      if (obj && isPart(obj) && !obj.isCharacterPart && !keep.has(id)) removed.push(id);
     });
     for (const id of removed) {
       try { useStudioStore.getState().removeObject(id); } catch { /* ignore */ }
@@ -1119,7 +1118,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           const { id, ...updates } = part;
           try {
             const existing = store.objects.get(id);
-            if (!existing && !part.isCharacterPart && !part.isCharacterRoot) {
+            if (!existing && !part.isCharacterPart) {
               store.addObject(part as any);
             } else {
               store.updateObject(id, updates as any);

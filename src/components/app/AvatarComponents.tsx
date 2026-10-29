@@ -16,7 +16,8 @@ import {
 } from "./shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { RotateCw } from "lucide-react";
+// v1.3: the RotateCw import was removed with the "Drag to rotate - Scroll
+// to zoom" hint card (user request).
 
 // ==================== FACE IMAGE HELPERS ====================
 
@@ -258,15 +259,23 @@ export function Avatar3DEditor({ avatar, previewAvatar }: { avatar: AvatarData; 
 
   return (
     <div className="w-full">
-      <div className="relative rounded-2xl overflow-hidden bg-gradient-to-b from-slate-800/50 to-slate-900/80 border border-slate-700/50" style={{ height: "400px" }}>
+      {/* v1.3 (user request): the avatar preview got a fresh look - the
+          editor's blue-sky gradient (#6699e6 top, #b3cce6 bottom - the
+          studio's default sky colors) instead of the old dark slate, a
+          soft ground disc to match, a RESPONSIVE height (scales with the
+          device's screen instead of a fixed 400px), and the "Drag to
+          rotate - Scroll to zoom" hint card was removed. */}
+      <div
+        className="relative rounded-2xl overflow-hidden border-2 border-[var(--wb-ink)] shadow-[0_3px_0_var(--wb-ink)]"
+        style={{ height: "clamp(280px, 42vh, 400px)", background: "linear-gradient(to bottom, #6699e6 0%, #b3cce6 100%)" }}
+      >
         <Canvas camera={{ position: [0, 1.5, 5], fov: 30 }} shadows gl={{ preserveDrawingBuffer: true, antialias: true }}
           onPointerDown={() => { setIsDragging(true); setAutoRotate(false); }}
           onPointerUp={() => { setIsDragging(false); setTimeout(() => setAutoRotate(true), 2000); }}
         >
-          <ambientLight intensity={0.5} />
+          <ambientLight intensity={0.6} />
           <directionalLight position={[5, 8, 5]} intensity={1.2} castShadow />
           <directionalLight position={[-3, 5, -3]} intensity={0.4} />
-          <pointLight position={[0, 6, 4]} intensity={0.3} color="#818cf8" />
           <Suspense fallback={null}>
             <WeildBuildCharacter avatar={previewAvatar} />
           </Suspense>
@@ -275,14 +284,9 @@ export function Avatar3DEditor({ avatar, previewAvatar }: { avatar: AvatarData; 
             maxPolarAngle={Math.PI * 0.98} minPolarAngle={Math.PI * 0.02} target={[0, 1, 0]} />
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
             <circleGeometry args={[3, 64]} />
-            <meshStandardMaterial color="#1a1a2e" transparent opacity={0.4} />
+            <meshStandardMaterial color="#7fa8d9" transparent opacity={0.45} />
           </mesh>
         </Canvas>
-        <div className="absolute top-3 left-3 bg-slate-900/70 backdrop-blur-sm rounded-lg px-3 py-1.5 pointer-events-none">
-          <p className="text-xs text-slate-400 flex items-center gap-1">
-            <RotateCw className="w-3 h-3" /> Drag to rotate &bull; Scroll to zoom
-          </p>
-        </div>
       </div>
     </div>
   );
@@ -581,6 +585,27 @@ function _processItemQueue() {
   if (next) next();
 }
 
+// ─── v1.3: the shared sky-gradient background texture ───
+// The editor's default sky: #6699e6 (top) -> #b3cce6 (bottom). Built once
+// from a 2x256 canvas and used as scene.background for the offscreen item
+// previews (and anywhere else that wants the studio sky without a SkyDome).
+let _skyGradientTexture: THREE.CanvasTexture | null = null;
+function getSkyGradientTexture(): THREE.CanvasTexture {
+  if (_skyGradientTexture) return _skyGradientTexture;
+  const canvas = document.createElement("canvas");
+  canvas.width = 2;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#6699e6");
+  grad.addColorStop(1, "#b3cce6");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 2, 256);
+  _skyGradientTexture = new THREE.CanvasTexture(canvas);
+  _skyGradientTexture.colorSpace = THREE.SRGBColorSpace;
+  return _skyGradientTexture;
+}
+
 function renderItemImage(item: ItemData, renderSize: number, callback: (dataUrl: string) => void, cancelled: () => boolean) {
   const doRender = () => {
     if (cancelled()) { _itemRendering = false; _processItemQueue(); return; }
@@ -593,7 +618,10 @@ function renderItemImage(item: ItemData, renderSize: number, callback: (dataUrl:
     renderer.setSize(renderSize, renderSize);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#1a0a2e");
+    // v1.3 (user request): item previews get the editor's blue-sky
+    // gradient background (same colors as the studio sky + the avatar
+    // preview) instead of the old dark navy.
+    scene.background = getSkyGradientTexture();
 
     const cameraConfig = getItemCameraConfig(item.item_type);
     const camera = new THREE.PerspectiveCamera(cameraConfig.fov, 1, 0.1, 100);
@@ -710,7 +738,7 @@ export function Item3DPreview({ item }: { item: ItemData }) {
   if (imgSrc) {
     return <img src={imgSrc} alt={item.display_name} className="w-full h-full object-contain" style={{ width: 112, height: 112 }} />;
   }
-  return <div style={{ width: 112, height: 112, backgroundColor: "#1a0a2e" }} className="rounded-lg flex items-center justify-center">
+  return <div style={{ width: 112, height: 112, background: "linear-gradient(to bottom, #6699e6 0%, #b3cce6 100%)" }} className="rounded-lg flex items-center justify-center">
     <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
   </div>;
 }
@@ -733,7 +761,7 @@ export function ItemPreview3DLarge({ item }: { item: ItemData }) {
   if (imgSrc) {
     return <img src={imgSrc} alt={item.display_name} className="rounded-xl mx-auto" style={{ width: 200, height: 200 }} />;
   }
-  return <div style={{ width: 200, height: 200, backgroundColor: "#1a0a2e" }} className="rounded-xl mx-auto flex items-center justify-center">
+  return <div style={{ width: 200, height: 200, background: "linear-gradient(to bottom, #6699e6 0%, #b3cce6 100%)" }} className="rounded-xl mx-auto flex items-center justify-center">
     <div className="w-8 h-8 border-3 border-indigo-400 border-t-transparent rounded-full animate-spin" />
   </div>;
 }

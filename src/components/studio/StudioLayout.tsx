@@ -139,10 +139,9 @@ export function StudioLayout() {
       );
       if (!hasCharParts) addDefaultCharacterParts();
     }
-    // v13.7: every project gets the CharacterRoot part (the editable hitbox
-    // + spawn marker). No-op when it already exists (projects saved by
-    // v13.7+, or created just above).
-    useStudioStore.getState().ensureCharacterRoot();
+    // v1.3 (user request): the CharacterRoot part (the old editable hitbox +
+    // spawn marker) was DELETED - nothing to ensure anymore. The character
+    // spawns at the Spawn part / world setting and uses the standard hitbox.
   }, []);
 
   const objectCount = objects.size;

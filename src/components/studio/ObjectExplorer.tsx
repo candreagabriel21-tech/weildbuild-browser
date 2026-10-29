@@ -211,7 +211,7 @@ export function ObjectExplorer() {
   // both the Model and its parts vanished from the tree entirely.
   const rootObjects = allObjects.filter((obj) => {
     if (obj.parentId !== null) return false;
-    if (isPart(obj)) return !obj.isCharacterPart && !obj.isCharacterRoot;
+    if (isPart(obj)) return !obj.isCharacterPart;
     return 'children' in obj; // StudioModel group
   });
   // Folder-level batch actions (visibility/delete) operate on PARTS only -
@@ -220,9 +220,7 @@ export function ObjectExplorer() {
   // for a group node itself.
   const primitiveObjects = rootObjects.filter((obj) => isPart(obj));
   const characterParts = allObjects.filter((obj) => isPart(obj) && obj.isCharacterPart) as StudioPart[];
-  // v13.7: the CharacterRoot is a REAL part now (selectable, movable,
-  // resizable, rotatable like every other part).
-  const characterRoot = allObjects.find((obj) => isPart(obj) && (obj as StudioPart).isCharacterRoot) as StudioPart | undefined;
+  // v1.3: the CharacterRoot part was deleted (see the Player folder below).
   const charPartOrder = ['head', 'face', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
   characterParts.sort((a, b) => charPartOrder.indexOf(a.characterPartType || '') - charPartOrder.indexOf(b.characterPartType || ''));
 
@@ -322,50 +320,24 @@ export function ObjectExplorer() {
         <CollapsibleFolder
           label="Player"
           icon={<User className="w-3.5 h-3.5" />}
-          count={characterParts.length + (characterRoot ? 1 : 0) + 1}
+          count={characterParts.length + 1}
           accentColor="text-pink-400/70"
           onDelete={() => deleteParts(characterParts)}
         >
           <CollapsibleFolder
             label="Character"
             icon={<User className="w-3.5 h-3.5" />}
-            count={characterParts.length + (characterRoot ? 1 : 0) + 1}
+            count={characterParts.length + 1}
             accentColor="text-pink-400/60"
             defaultOpen={true}
             onToggleVisibility={() => toggleVisibilityForParts(characterParts)}
             onDelete={() => deleteParts(characterParts)}
           >
-            {/* v13.7: CharacterRoot - a REAL part now. Its size IS the
-                character's physics hitbox, its position is the spawn point.
-                Click to select it, then move/rotate/resize with the same
-                tools as any part (resizing it resizes the whole character).
-                Locked: it can't be deleted (the play engine needs it). */}
-            {characterRoot ? (
-              <div
-                data-obj-id={characterRoot.id}
-                className={`flex items-center gap-1 py-1 px-2 cursor-pointer group transition-colors ${isCharacterPartSelected(characterRoot.id) ? 'bg-cyan-500/20 text-cyan-300 border-l-2 border-cyan-400' : 'text-white/60 hover:bg-white/5 hover:text-white/80 border-l-2 border-transparent'}`}
-                style={{ paddingLeft: '52px' }}
-                onClick={(e) => selectCharacterPart(characterRoot.id, e.shiftKey)}
-                title="The character's physics hitbox + spawn point. Select it and use Move / Rotate / Scale on it like any part. Resize it to resize the whole character."
-              >
-                <span className="text-cyan-400/70"><Box className="w-3 h-3" /></span>
-                <span className="text-xs truncate flex-1">CharacterRoot</span>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); useStudioStore.getState().updateObject(characterRoot.id, { showInWorld: characterRoot.showInWorld === false ? true : false } as any); }}
-                    className={`transition-colors ${characterRoot.showInWorld === false ? 'text-white/20 hover:text-white/40' : 'text-emerald-400/70 hover:text-emerald-300'} opacity-0 group-hover:opacity-100`}
-                    title={characterRoot.showInWorld === false ? 'Show in World' : 'Hide in World'}
-                  >
-                    {characterRoot.showInWorld === false ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  </button>
-                  <span className="text-[9px] text-white/20" title="Required by the game engine. It cannot be deleted"><Lock className="w-3 h-3" /></span>
-                </div>
-              </div>
-            ) : (
-              <div className="px-4 py-2 text-center">
-                <button onClick={() => useStudioStore.getState().ensureCharacterRoot()} className="text-[10px] text-cyan-400 hover:text-cyan-300">+ Add CharacterRoot</button>
-              </div>
-            )}
+            {/* v1.3 (user request): the CharacterRoot part was DELETED. It
+                used to be a special hitbox + spawn point part; the character
+                now spawns at the Spawn part (or the world's Spawn Position
+                setting) and uses the standard hitbox. Only the editable
+                character body parts remain here. */}
             {characterParts.length === 0 ? (
               <div className="px-4 py-3 text-center"><p className="text-[10px] text-white/20">No character parts</p><button onClick={() => useStudioStore.getState().addDefaultCharacterParts()} className="mt-1 text-[10px] text-indigo-400 hover:text-indigo-300">+ Add default parts</button></div>
             ) : (

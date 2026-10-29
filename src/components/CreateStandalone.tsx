@@ -58,9 +58,12 @@ export function CreateStandalone() {
       if (thumb) (gameData as any).thumbnail = thumb;
       let result: any = null;
       if (editing) {
-        result = await apiFetch(`/games/${editing.id}`, {
+        // v1.3 FIX: the server's update route is PUT /games with the id in
+        // the BODY (see server/src/main/routes/games.ts) - this used to call
+        // PUT /games/:id which does not exist (the update silently 404'd).
+        result = await apiFetch('/games', {
           method: 'PUT',
-          body: JSON.stringify(gameData),
+          body: JSON.stringify({ id: editing.id, ...gameData }),
         });
       } else {
         result = await apiFetch('/games', {

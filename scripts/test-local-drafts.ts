@@ -85,8 +85,8 @@ async function main() {
   const loaded = await loadLocalDraft(meta1.id);
   assert.equal(loaded.name, 'Sky Islands');
   const objects = useStudioStore.getState().objects;
-  // restoreStudioState auto-adds the CharacterRoot marker when missing -
-  // the world part plus that marker are both expected here.
+  // v1.3 (CharacterRoot removed): restoreStudioState no longer auto-adds a
+  // CharacterRoot marker - exactly the saved parts come back.
   assert.ok(objects.size >= 1, "draft restored the object");
   assert.ok(objects.has('p1'), "the saved part is present");
   const part = objects.get('p1') as any;

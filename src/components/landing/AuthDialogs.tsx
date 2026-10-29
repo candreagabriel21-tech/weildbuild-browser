@@ -144,7 +144,12 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md p-0 border-0 bg-transparent shadow-none [&>button]:hidden">
+        {/* v1.3 (user report: the login/signup card overflows the screen on
+            phones in LANDSCAPE mode): the dialog is only center-anchored with
+            no max height, so the tall register card (logo + guest button +
+            tabs + inputs + agreement + submit) clipped past the viewport.
+            Now it caps at 88% of the viewport height and scrolls inside. */}
+        <DialogContent className="sm:max-w-md p-0 border-0 bg-transparent shadow-none [&>button]:hidden max-h-[88vh] overflow-y-auto wb-scroll">
           {/* Accessible title for screen readers (visually hidden) */}
           <DialogTitle className="sr-only">WeildBuild Login or Register</DialogTitle>
           {/* Full AuthScreen-style card inside the dialog */}

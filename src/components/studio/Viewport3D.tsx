@@ -165,13 +165,8 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     if (mesh) {
       (meshRef as React.MutableRefObject<THREE.Mesh | null>).current = mesh;
       registerMeshRef(part.id, mesh);
-      // v13.7: the CharacterRoot ghost box encloses the character preview -
-      // if it were raycastable it would swallow every click meant for the
-      // body parts. Disable raycasting on it: select the CharacterRoot via
-      // the Explorer (its gizmos work exactly like any other part's).
-      if (part.isCharacterRoot) {
-        mesh.raycast = () => {};
-      }
+      // v1.3: the CharacterRoot part is gone (its old raycast-disable
+      // special case was deleted with it).
     }
   }, [part.id]);
 
@@ -1212,10 +1207,9 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
         // TransformControls manipulates). Character parts store rig-LOCAL
         // coordinates, so their deltas are rotated into/out of rig space via
         // charRigTransform (the rig itself never moves while one of its parts
-        // is dragged - refitCharacterRootToParts keeps the feet anchored).
-        // When the CHARACTER ROOT is the primary, body-part secondaries ride
-        // along with the rig and must NOT receive deltas of their own.
-        const primaryIsRoot = !!currentPart?.isCharacterRoot;
+        // is dragged).
+        // v1.3: the CharacterRoot part is gone - there is no root-primary
+        // special case anymore.
         // World-space position of the gizmo now / at drag start. The proxy
         // (and every regular mesh) lives at the scene root, so its position
         // IS world space. For a character part the START position is stored
@@ -1250,12 +1244,10 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
           const partStart = startMap.get(part.id);
           if (!partStart) return;
           if (part.isCharacterPart) {
-            // Body parts ride with the CharacterRoot - when the ROOT is the
-            // drag primary they must not receive deltas of their own.
-            if (primaryIsRoot) return;
-            // Local-to-local deltas for body-part secondaries always pass
-            // through the rig's inverse rotation (the world delta is rig-
-            // rotated before it lands in each part's local coordinates).
+            // v1.3: the CharacterRoot is gone - body-part secondaries always
+            // receive their local-to-local deltas through the rig's inverse
+            // rotation (the world delta is rig-rotated before it lands in
+            // each part's local coordinates).
             const dl = rigWorldToLocal(dxw, dyw, dzw);
             updateObj(part.id, {
               position: {
@@ -1266,7 +1258,6 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
             });
             return;
           }
-          if (part.isCharacterRoot && isCharPrimary) return; // root refits itself
           // Regular world-space secondary: world delta applies directly.
           updateObj(part.id, {
             position: {
@@ -1536,12 +1527,9 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
             if (currentPrimary && isPart(currentPrimary)) {
               // v13.8 space rules: the primary's STORE delta is rig-LOCAL when
               // the primary is a character part, world-space otherwise. Every
-              // secondary gets the delta converted into ITS OWN space, and
-              // character parts never receive deltas when the CharacterRoot
-              // is the primary (they ride along with the rig), nor does the
-              // root get one from a body-part drag (it auto-refits).
+              // secondary gets the delta converted into ITS OWN space.
+              // v1.3: the CharacterRoot is gone - no root special cases.
               const primaryIsChar = !!(currentPrimary as StudioPart).isCharacterPart;
-              const primaryIsRoot = !!(currentPrimary as StudioPart).isCharacterRoot;
               const posDelta = {
                 x: currentPrimary.position.x - primaryStart.position.x,
                 y: currentPrimary.position.y - primaryStart.position.y,
@@ -1566,8 +1554,6 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
                 const part = parts[i];
                 const partStart = startMap.get(part.id);
                 if (!partStart) continue;
-                if (part.isCharacterPart && primaryIsRoot) continue; // rides the rig
-                if (part.isCharacterRoot && primaryIsChar) continue; // auto-refits
                 const isCharSecondary = !!part.isCharacterPart;
                 const delta = isCharSecondary ? localDelta : worldDelta;
                 const currentMode = modeRef.current;
@@ -2050,10 +2036,8 @@ function FaceScaleHighlights() {
       const newCenter = drag.anchor.clone().addScaledVector(drag.growDir, newSize / 2);
 
       // v1.0.2: character body parts store rig-LOCAL positions - convert the
-      // world-space anchored center back into rig space before writing (the
-      // store auto-refits the CharacterRoot afterwards). Resizing the ROOT
-      // itself stays world-space and scales the whole character via the
-      // store's root sync.
+      // world-space anchored center back into rig space before writing.
+      // v1.3: the CharacterRoot is gone - body parts resize individually.
       if (drag.isRigLocal) {
         const lp = rigWorldToLocal(
           newCenter.x - charRigTransform.x,
@@ -2613,14 +2597,12 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     (window as any).__weildPhysicsWorld = world; // Expose for PlayCharacter
 
     // Collect the parts to add (spawn points included - they're real parts).
-    // 1.0: the CharacterRoot marker is NEVER a physics body - it's invisible
-    // during play, and with CanCollide on (old saves / properties toggle)
-    // it became a hidden player-sized wall at the spawn point that shoved
-    // the character and the camera. The play engine builds the real hitbox
-    // from the root's size/position instead (addCharacterBody).
+    // Character BODY parts are never physics bodies (the play engine builds
+    // the character hitbox separately via addCharacterBody). v1.3: the
+    // CharacterRoot marker is gone entirely.
     const queue: StudioPart[] = [];
     objects.forEach((obj) => {
-      if (isPart(obj) && !obj.isCharacterPart && !obj.isCharacterRoot && obj.showInWorld !== false) {
+      if (isPart(obj) && !obj.isCharacterPart && obj.showInWorld !== false) {
         queue.push(obj);
       }
     });
@@ -2782,7 +2764,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     if (fullPassAccumRef.current >= 0.15) {
       fullPassAccumRef.current = 0;
       currentObjects.forEach((obj) => {
-        if (!isPart(obj) || obj.isCharacterPart || obj.isCharacterRoot) return;
+        if (!isPart(obj) || obj.isCharacterPart) return;
         const body = world.bodies.get(obj.id);
         if (!body) {
           // Part created during play (WeildCode create_part / a server
@@ -2829,7 +2811,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       const gone: string[] = [];
       world.bodies.forEach((pb, id) => {
         const obj = currentObjects.get(id);
-        if (!obj || !isPart(obj) || obj.isCharacterPart || obj.isCharacterRoot) gone.push(id);
+        if (!obj || !isPart(obj) || obj.isCharacterPart) gone.push(id);
       });
       if (gone.length > 0) {
         world.removeBodiesBulk(gone);
@@ -4094,6 +4076,136 @@ function WaterPlane() {
 }
 
 // ─── Joint Visualizer ───
+//
+// v1.3 (user request): ROPE joints render as a real rope now - a brown
+// sagging tube instead of the old straight green 1px line:
+//   • The tube follows a quadratic bezier whose midpoint droops DOWN by
+//     an amount proportional to the rope's slack (length - distance), so
+//     the rope looks TIGHT when the parts are at max distance and bends
+//     more and more as the parts come closer together (like a real rope).
+//   • The endpoints read the LIVE registered part meshes each frame (see
+//     mesh-registry), so the rope follows parts smoothly at 60 fps both
+//     in the editor (drags) and during play mode (physics).
+//   • Small darker "knot" spheres tie the rope to each part.
+//   • A diagonal stripe texture gives it a twisted-strand look.
+// Weld/Motor joints keep their old indicator look (sphere + dots).
+
+let _ropeTexture: THREE.CanvasTexture | null = null;
+function getRopeTexture(): THREE.CanvasTexture {
+  if (_ropeTexture) return _ropeTexture;
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#9c6b35';
+  ctx.fillRect(0, 0, 32, 32);
+  // Diagonal stripes = the classic twisted-strand rope pattern.
+  ctx.strokeStyle = '#6d451f';
+  ctx.lineWidth = 5;
+  for (let i = -32; i < 64; i += 8) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 32, 32);
+    ctx.stroke();
+  }
+  _ropeTexture = new THREE.CanvasTexture(c);
+  _ropeTexture.wrapS = THREE.RepeatWrapping;
+  _ropeTexture.wrapT = THREE.RepeatWrapping;
+  _ropeTexture.colorSpace = THREE.SRGBColorSpace;
+  return _ropeTexture;
+}
+
+function RopeTube({ joint }: { joint: Joint }) {
+  const meshRef = useRef<THREE.Mesh>(null);
+  const knotARef = useRef<THREE.Mesh>(null);
+  const knotBRef = useRef<THREE.Mesh>(null);
+  const lastKeyRef = useRef('');
+  // Each rope gets its own texture clone so the stripe repeat can be
+  // tuned per rope length without affecting the others.
+  const texture = useMemo(() => {
+    const t = getRopeTexture().clone();
+    t.needsUpdate = true;
+    return t;
+  }, []);
+
+  useFrame(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const state = useStudioStore.getState();
+    const objA = state.objects.get(joint.partAId);
+    const objB = state.objects.get(joint.partBId);
+
+    // Live positions: prefer the registered THREE meshes (60 fps in play
+    // mode and during gizmo drags); fall back to the store positions.
+    const vA = new THREE.Vector3();
+    const vB = new THREE.Vector3();
+    const mA = getRegisteredMesh(joint.partAId);
+    const mB = getRegisteredMesh(joint.partBId);
+    if (mA) mA.getWorldPosition(vA);
+    else if (objA && isPart(objA)) vA.set(objA.position.x, objA.position.y, objA.position.z);
+    else return;
+    if (mB) mB.getWorldPosition(vB);
+    else if (objB && isPart(objB)) vB.set(objB.position.x, objB.position.y, objB.position.z);
+    else return;
+
+    const ropeLength = joint.length ?? joint.motorMaxTorque ?? 5;
+    const d = vA.distanceTo(vB);
+    if (d < 0.001) return;
+    const slack = Math.max(0, ropeLength - d);
+    // Sag grows with the slack (the rope hangs), and is zero when taut.
+    const sag = Math.min(slack * 0.6, ropeLength * 0.75);
+
+    // Only rebuild the geometry when something visibly changed.
+    const key = `${vA.x.toFixed(2)}|${vA.y.toFixed(2)}|${vA.z.toFixed(2)}|${vB.x.toFixed(2)}|${vB.y.toFixed(2)}|${vB.z.toFixed(2)}|${sag.toFixed(2)}`;
+    if (key === lastKeyRef.current) return;
+    lastKeyRef.current = key;
+
+    const mid = vA.clone().add(vB).multiplyScalar(0.5);
+    // Quadratic bezier: the curve's midpoint sits half-way to the control
+    // point, so a control drop of 2*sag gives a visible sag of ~sag.
+    const control = mid.clone().add(new THREE.Vector3(0, -2 * sag, 0));
+    const curve = new THREE.QuadraticBezierCurve3(vA.clone(), control, vB.clone());
+    const tubeLength = d + sag; // approximate arc length
+    const segments = Math.max(8, Math.min(40, Math.round(tubeLength * 4)));
+    const radius = Math.max(0.045, Math.min(0.08, ropeLength * 0.012));
+    const old = mesh.geometry;
+    mesh.geometry = new THREE.TubeGeometry(curve, segments, radius, 8, false);
+    old.dispose();
+    // Keep the stripe density constant along the rope.
+    texture.repeat.set(Math.max(1, Math.round(tubeLength / 0.5)), 1);
+
+    if (knotARef.current) knotARef.current.position.copy(vA);
+    if (knotBRef.current) knotBRef.current.position.copy(vB);
+  });
+
+  // Initial placeholder geometry (replaced on the first useFrame tick).
+  const placeholderCurve = useMemo(
+    () => new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -0.001, 0),
+      new THREE.Vector3(0.001, 0, 0),
+    ),
+    [],
+  );
+
+  return (
+    <group>
+      <mesh ref={meshRef}>
+        <tubeGeometry args={[placeholderCurve, 2, 0.05, 8, false]} />
+        <meshStandardMaterial map={texture} color="#c98d52" roughness={0.95} />
+      </mesh>
+      {/* The knots tying the rope to each part */}
+      <mesh ref={knotARef}>
+        <sphereGeometry args={[0.09, 8, 8]} />
+        <meshStandardMaterial color="#6d451f" roughness={0.95} />
+      </mesh>
+      <mesh ref={knotBRef}>
+        <sphereGeometry args={[0.09, 8, 8]} />
+        <meshStandardMaterial color="#6d451f" roughness={0.95} />
+      </mesh>
+    </group>
+  );
+}
 
 export function JointVisualizer() {
   const { joints, objects } = useStudioStore();
@@ -4108,11 +4220,16 @@ export function JointVisualizer() {
         const partB = objects.get(joint.partBId);
         if (!partA || !partB || !isPart(partA) || !isPart(partB)) return null;
 
+        // v1.3: ropes render as a brown sagging tube (see RopeTube above).
+        if (joint.type === 'Rope') {
+          return <RopeTube key={joint.id} joint={joint} />;
+        }
+
         const midX = (partA.position.x + partB.position.x) / 2;
         const midY = (partA.position.y + partB.position.y) / 2;
         const midZ = (partA.position.z + partB.position.z) / 2;
 
-        const color = joint.type === 'Weld' ? '#ffaa00' : joint.type === 'Motor' ? '#ff4444' : joint.type === 'Rope' ? '#88ff44' : '#4488ff';
+        const color = joint.type === 'Weld' ? '#ffaa00' : joint.type === 'Motor' ? '#ff4444' : '#4488ff';
 
         return (
           <group key={joint.id}>
@@ -4127,21 +4244,6 @@ export function JointVisualizer() {
                 opacity={0.6}
               />
             </mesh>
-            {/* Rope visual: line between the two parts */}
-            {joint.type === 'Rope' && (
-              <line>
-                <bufferGeometry>
-                  <bufferAttribute
-                    attach="attributes-position"
-                    args={[new Float32Array([
-                      partA.position.x, partA.position.y, partA.position.z,
-                      partB.position.x, partB.position.y, partB.position.z,
-                    ]), 3]}
-                  />
-                </bufferGeometry>
-                <lineBasicMaterial color={color} transparent opacity={0.7} linewidth={2} />
-              </line>
-            )}
             {/* Small connector dots at each part */}
             <mesh position={[partA.position.x, partA.position.y, partA.position.z]}>
               <sphereGeometry args={[0.08, 6, 6]} />
@@ -4267,27 +4369,22 @@ function CharacterPreview() {
   // Hide during play mode OR when the user toggled off the character preview
   if (playState.isPlaying || !showCharacterPreview) return null;
 
-  // v13.7: the preview stands exactly where the CharacterRoot part is (that's
-  // where you spawn). Falls back to the spawn part for old projects.
-  // v13.8: the root's Y rotation now rotates the whole preview rig too, so
-  // the body matches the (rotatable) hitbox ghost you see in the editor.
+  // v1.3 (CharacterRoot removed): the preview stands at the Spawn part
+  // (that's where you spawn), falling back to the world spawn setting.
   let spawnPos: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 };
-  let rootY: number | null = null;
   let rootRotY = 0;
   let foundSpawn = false;
   objects.forEach((obj) => {
     if (!isPart(obj)) return;
-    if (obj.isCharacterRoot && rootY === null) {
-      // Feet = bottom of the hitbox; the parts renderer's origin is the feet.
-      spawnPos = { x: obj.position.x, y: obj.position.y - obj.size.y / 2, z: obj.position.z };
-      rootY = spawnPos.y;
-      rootRotY = obj.rotation.y * Math.PI / 180;
-      foundSpawn = true;
-    } else if (obj.isSpawnPoint && !foundSpawn) {
+    if (obj.isSpawnPoint && !foundSpawn) {
       spawnPos = { x: obj.position.x, y: obj.position.y, z: obj.position.z };
       foundSpawn = true;
     }
   });
+  if (!foundSpawn) {
+    const ws = useStudioStore.getState().worldSettings;
+    spawnPos = { x: ws.spawnPointPosition.x, y: ws.spawnPointPosition.y, z: ws.spawnPointPosition.z };
+  }
 
   return (
     <CharacterPartsRenderer
