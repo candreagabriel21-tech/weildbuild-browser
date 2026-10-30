@@ -667,14 +667,6 @@ function GamePlayerCharacter({
   // applies 15% of the remaining offset to body.position + clears it
   // when the residual is < 0.02 studs. A snap or a new drift replaces it.
   const cspDriftRef = useRef<{ offset: [number, number, number] } | null>(null);
-  // v6.4.1: the server's authoritative velocity for the local player.
-  // Updated by pushSnapshot (via getSelfCorrection). Each frame the
-  // viewport lerps the local body's velocity 15% toward this - this is
-  // the key fix for "edge falling" + "sprint freaking out": when the
-  // server sees the player falling but the client doesn't (tick
-  // quantization + interpolation delay), the velocity sync closes the
-  // gap BEFORE the position diverges past the snap threshold.
-  const cspServerVelRef = useRef<{ vx: number; vy: number; vz: number } | null>(null);
   // v1.3 (CharacterRoot removed): only the "root resolved" latch remains
   // (the spawn point + hitbox height are resolved once per physics world -
   // they now come from the spawnPosition prop + the default hitbox size).
@@ -1309,25 +1301,7 @@ function GamePlayerCharacter({
       // or { kind: 'snap' } (hard snap). The prediction runs freely for
       // all normal movement (walking, jumping, turning) - the server's
       // snapshots are only used for life state (hp, death, teleports)
-      // and hard snaps on real mispredictions (>5 studs divergence).
-      //
-      // v6.4.1: VELOCITY SYNC. Every frame, gently lerp the local body's
-      // velocity 15% toward the server's authoritative velocity. This is
-      // the fix for "edge falling" + "sprint freaking out": when the
-      // server sees the player falling (vy < 0) but the client is still
-      // predicting grounded (vy = 0), the velocity sync closes the gap
-      // before the position diverges past the snap threshold. Without
-      // this, the client keeps predicting vy=0 while the server sees
-      // vy=-5, and 200ms later the position divergence exceeds 5 studs
-      // -> snap. With velocity sync, the client's body gets vy=-5 within
-      // a few frames, so both simulations fall together.
-      if (cspServerVelRef.current && body && !dying) {
-        const sv = cspServerVelRef.current;
-        const factor = 0.15; // 15% per frame -> converges in ~10 frames
-        body.velocity.x += (sv.vx - body.velocity.x) * factor;
-        body.velocity.y += (sv.vy - body.velocity.y) * factor;
-        body.velocity.z += (sv.vz - body.velocity.z) * factor;
-      }
+      // and hard snaps on real mispredictions (>3 studs divergence).
       playerPos.current = [
         body.interpolatedPosition.x,
         body.interpolatedPosition.y - hitboxHRef.current / 2,
@@ -1363,10 +1337,6 @@ function GamePlayerCharacter({
       s.has = true;
       s.dying = !!selfCorr.dying;
       s.receivedAt = selfCorr.receivedAt;
-      // v6.4.1: store the server's authoritative velocity for the per-frame
-      // velocity sync (see the cspServerVelRef block above). Updated every
-      // snapshot; the viewport lerps toward it 15% per frame.
-      cspServerVelRef.current = { vx: selfCorr.vx, vy: selfCorr.vy, vz: selfCorr.vz };
       // Health is server-owned in multiplayer.
       if (selfCorr.hp !== lastServerHpRef.current) {
         lastServerHpRef.current = selfCorr.hp;
@@ -1438,34 +1408,24 @@ function GamePlayerCharacter({
         // ── v6.4 CSP RECONCILIATION ──
         // Compare the server's authoritative position (at its last applied
         // ackSeq) against the LOCAL prediction at that same seq. With
-        // RECONCILE_IGNORE_STUDS == RECONCILE_SNAP_STUDS (5.0), there is no
+        // RECONCILE_IGNORE_STUDS == RECONCILE_SNAP_STUDS (3.0), there is no
         // drift zone: the prediction either matches closely enough to
         // ignore, or it's a real misprediction that needs a hard snap
         // (rule teleport, kill-brick respawn, being shoved by a part).
-        // Normal walking, jumping, sprinting and falling never trigger a
-        // snap - the prediction + velocity sync keeps them aligned.
+        // Normal walking, jumping and turning never trigger a snap - the
+        // prediction runs freely, which is what eliminates the choppiness.
         if (selfCorr.ackSeq > 0 && deathTimer.current <= 0) {
           const result = reconcileSelf(selfCorr.ackSeq, [selfCorr.x, selfCorr.y, selfCorr.z]);
           if (result && result.kind === 'snap' && body) {
-            // Hard snap: teleport the body the full delta. v6.4.1: set
-            // the velocity to the SERVER's velocity (not zero) - this
-            // fixes the "respawn away from spawn point" glitch where the
-            // snap zeroed velocity but the server had a non-zero velocity
-            // (e.g. the player was mid-fall), causing re-divergence.
-            // Using the server's velocity means the body continues from
-            // the snapped position with the same momentum the server
-            // sees, so both simulations stay in sync.
+            // Hard snap: teleport the body the full delta and zero the
+            // velocity (a teleport is not a velocity impulse).
             body.position.x += result.offset[0];
             body.position.y += result.offset[1];
             body.position.z += result.offset[2];
             body.interpolatedPosition.set(body.position.x, body.position.y, body.position.z);
-            body.velocity.set(selfCorr.vx, selfCorr.vy, selfCorr.vz);
+            body.velocity.set(0, 0, 0);
             body.previousPosition.copy(body.position);
             cspDriftRef.current = null;
-            // v6.4.1: reset the server velocity ref so the per-frame
-            // velocity sync doesn't fight the snap (the snap already
-            // set the right velocity; the next snapshot will refresh it).
-            cspServerVelRef.current = { vx: selfCorr.vx, vy: selfCorr.vy, vz: selfCorr.vz };
           }
         }
       }
