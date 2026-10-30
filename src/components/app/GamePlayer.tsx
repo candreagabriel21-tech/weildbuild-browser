@@ -1075,7 +1075,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           ? {
               socketId: self.socketId,
               seq: Number(snap.seq) || 0,
-              ackSeq: Number(self.ackSeq) || 0,
               x: Number(self.position?.[0]) || 0,
               y: Number(self.position?.[1]) || 0,
               z: Number(self.position?.[2]) || 0,
@@ -1177,20 +1176,20 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     gameSocket.on("game:state", handleState);
     gameSocket.on("game:worldState", handleWorldState);
 
-    // Route the local character's input stream to the authority (v6.4 CSP:
-    // the server integrates these against the dynamic cannon body; the
-    // client predicts the same movement locally and reconciles from the
-    // server's ackSeq-bearing snapshots).
+    // Route the local character's 0.25 s state reports to the authority
+    // (v6.2.6: the client owns its character's movement; the server
+    // relays this to everyone else after its light checks).
     setStateSender((report) => {
       if (instanceRef.current) {
-        gameSocket.emit("game:input", {
+        gameSocket.emit("game:pstate", {
           instanceId: instanceRef.current.instanceId,
           x: report.x,
+          y: report.y,
           z: report.z,
-          jump: report.jump,
-          sprint: report.sprint,
           yaw: report.yaw,
-          seq: report.seq,
+          walking: report.walking,
+          jumping: report.jumping,
+          sprint: report.sprint,
         });
       }
     });
