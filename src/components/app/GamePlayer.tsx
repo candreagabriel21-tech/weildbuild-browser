@@ -1067,9 +1067,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         }
         if (rosterChanged) setRemotePlayers(Array.from(map.values()));
       }
-      // Self + parts + fx go to the bridge (v6.2.6: the self entry only
-      // carries the LIFE state - hp, dying, and the one-shot tp forced
-      // positions; the movement itself is this client's own simulation).
+      // Self + parts + fx go to the bridge (v6.4: the self entry carries
+      // the AUTHORITATIVE position + velocity + ackSeq - the local
+      // prediction reconciles against it; the LIFE state - hp, dying, tp
+      // - is still owned by the server).
       pushSnapshot({
         self: self
           ? {
@@ -1079,6 +1080,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               x: Number(self.position?.[0]) || 0,
               y: Number(self.position?.[1]) || 0,
               z: Number(self.position?.[2]) || 0,
+              // v6.4.1: pass the authoritative velocity through. The
+              // viewport lerps the local body's velocity toward this
+              // every frame (15% per frame) - this is what fixes the
+              // "edge falling" + "sprint freaking out" snaps.
+              vel: Array.isArray(self.vel) ? self.vel : [0, 0, 0],
               yaw: Number(self.rotation?.[1]) || 0,
               hp: Number(self.hp ?? 100),
               dying: !!self.dying,
