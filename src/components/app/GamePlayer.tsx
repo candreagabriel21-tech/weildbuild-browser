@@ -1067,14 +1067,16 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         }
         if (rosterChanged) setRemotePlayers(Array.from(map.values()));
       }
-      // Self + parts + fx go to the bridge (v6.2.6: the self entry only
-      // carries the LIFE state - hp, dying, and the one-shot tp forced
-      // positions; the movement itself is this client's own simulation).
+      // Self + parts + fx go to the bridge (v6.4: the self entry carries
+      // the AUTHORITATIVE position + ackSeq - the local prediction
+      // reconciles against it; the LIFE state - hp, dying, tp - is still
+      // owned by the server).
       pushSnapshot({
         self: self
           ? {
               socketId: self.socketId,
               seq: Number(snap.seq) || 0,
+              ackSeq: typeof self.ackSeq === 'number' ? self.ackSeq : 0,
               x: Number(self.position?.[0]) || 0,
               y: Number(self.position?.[1]) || 0,
               z: Number(self.position?.[2]) || 0,
@@ -1176,20 +1178,23 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     gameSocket.on("game:state", handleState);
     gameSocket.on("game:worldState", handleWorldState);
 
-    // Route the local character's 0.25 s state reports to the authority
-    // (v6.2.6: the client owns its character's movement; the server
-    // relays this to everyone else after its light checks).
+    // v6.4 CSP: route the local character's INPUTS (with seq) to the
+    // authority. The owning client STILL simulates its own character
+    // locally (the prediction layer) and sends the inputs that drove
+    // it; the server runs the same math authoritatively and acks the
+    // latest seq in the next snapshot. The viewport reconciles the
+    // prediction against the server's authoritative position via
+    // reconcileSelf (see netcode-bridge).
     setStateSender((report) => {
       if (instanceRef.current) {
-        gameSocket.emit("game:pstate", {
+        gameSocket.emit("game:input", {
           instanceId: instanceRef.current.instanceId,
           x: report.x,
-          y: report.y,
           z: report.z,
-          yaw: report.yaw,
-          walking: report.walking,
-          jumping: report.jumping,
+          jump: report.jump,
           sprint: report.sprint,
+          yaw: report.yaw,
+          seq: report.seq,
         });
       }
     });

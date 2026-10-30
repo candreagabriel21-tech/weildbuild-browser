@@ -91,7 +91,7 @@ import {
   CHAR_WALK_SPEED, CHAR_SPRINT_MULT, CHAR_JUMP_SPEED, JUMP_COOLDOWN_SECONDS,
   JUMP_HORIZONTAL_KEEP, AIR_MOVE_FACTOR, AIR_RELEASE_DECAY, createJumpLatch,
 } from '@/lib/game-engine/character-constants';
-import { reportPlayerState, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
+import { reportPlayerInput, getSelfCorrection, reconcileSelf, getLastInputSeq, recordPrediction, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
 
 // ─── 1.0.1 (user request: "jumping and walking won't shoot the character
 // forward") ───
@@ -202,16 +202,19 @@ const DEBRIS_LIFE = 1.15;   // seconds a debris bit flies before fading out
 //   • This client IS the simulation of its own character - the FULL
 //     singleplayer path (local pill body, instant input, local walls,
 //     local jumps), both in singleplayer AND multiplayer.
-//   • A 0.25 s state report (reportPlayerState in netcode-bridge) tells
-//     the server where the character is; it relays that to everyone
-//     else, who render it with buffered interpolation (sampleInterp at
-//     ~300 ms). If someone lags, their character still moves smoothly
-//     on every screen.
-//   • The server keeps only the LIFE state: hp, the death animation
-//     timer, respawn positions, teleport rules, void deaths, and the
-//     light checks (a report moving > 500 studs in one period is
-//     rejected). Forced positions arrive as one-shot tp flags that
-//     teleport the local body (applyServerTeleport).
+//   • v6.4 CSP: this client sends INPUTS (with a seq) to the server
+//     via reportPlayerInput; the server runs the SAME movement math
+//     authoritatively and replies with the authoritative position +
+//     ackSeq. This viewport reconciles the local prediction against
+//     the server's authoritative state via reconcileSelf - if the
+//     prediction was wrong (rule teleport, physics divergence, a part
+//     pushed the player), the local body snaps to the server position
+//     (a rubberband). When the prediction is correct, nothing visible
+//     happens (input latency = 0 ms).
+//   • The server keeps the LIFE state: hp, the death animation timer,
+//     respawn positions, teleport rules, void deaths. Forced positions
+//     arrive as one-shot tp flags that teleport the local body
+//     (applyServerTeleport).
 //   • If the server goes silent > 5 s the character keeps playing
 //     locally - only the life-state ownership falls back to the classic
 //     singleplayer behavior.
@@ -639,11 +642,11 @@ function GamePlayerCharacter({
   //   • the dying flag (rules + void) -> startDeath on the rising edge,
   //   • one-shot `tp` forced positions (spawn slot, respawn, teleport
   //     rules) -> the local body teleports there,
-  // and it relays our 0.25 s state reports (reportPlayerState) to
-  // everyone else, who interpolate between them. If the authority goes
-  // silent > 5 s (relay-only legacy instances, a dead gamehost) the
-  // character keeps playing locally - only the life-state ownership
-  // falls back to the classic singleplayer behavior.
+  // and v6.4 CSP: it acks the latest input seq we sent, which we use to
+  // reconcile the prediction. If the authority goes silent > 5 s
+  // (relay-only legacy instances, a dead gamehost) the character keeps
+  // playing locally - only the life-state ownership falls back to the
+  // classic singleplayer behavior.
   const lastSelfSeqRef = useRef(0);
   const lastServerHpRef = useRef(-1);
   const selfNetRef = useRef<{
@@ -994,26 +997,32 @@ function GamePlayerCharacter({
     const len = Math.sqrt(inputX * inputX + inputZ * inputZ);
     const isWalking = len > 0.01;
 
-    // ─── v6.2.6: the 0.25 s STATE REPORT (the whole player channel) ───
-    // The local character IS the simulation; this just tells the server
-    // where it is (the bridge throttles to PLAYER_REPORT_HZ) so it can run
-    // its light checks and relay us to everyone else. The jump flag comes
-    // from the latch so remote viewers see exactly one hop edge.
+    // ─── v6.4 CSP: send INPUTS to the authority (replaces v6.2.6's pstate) ───
+    // The owning client STILL simulates its character locally (the
+    // prediction layer below). It now ALSO sends the raw input state
+    // (with a monotonically increasing seq) to the server, which runs the
+    // SAME movement math authoritatively and acks the latest seq in the
+    // next snapshot. The viewport reconciles the prediction against the
+    // server's authoritative position via reconcileSelf (see the selfCorr
+    // block below) - if the prediction was wrong, the local body snaps.
     // v6.2.9 VOID DOUBLE-DEATH FIX: while OUR death animation plays with
-    // the server linked, the body is frozen AT THE DEATH SPOT - reporting
-    // it is pure noise, and the in-flight reports landing after the
-    // server's respawn used to re-arm its void check (a SECOND explosion
-    // at the spawn point + another full death wait). The server drops
-    // below-void reports for a grace window too; this halves the window.
+    // the server linked, the body is frozen AT THE DEATH SPOT - sending
+    // inputs is pure noise (the server ignores them while dyingTimer > 0
+    // anyway). Skip the send in that window.
     if (serverModeActive && !(deathTimer.current > 0 && serverLinked)) {
-      reportPlayerState({
-        x: playerPos.current[0],
-        y: playerPos.current[1],
-        z: playerPos.current[2],
-        yaw: playerRot.current,
-        walking: isWalking && isGrounded.current,
-        jumping: jumpLatchRef.current.value(),
+      // The server expects x/z as a unit-direction (or zero). inputX/Z are
+      // the camera-relative sum of pressed direction vectors; clamp to
+      // unit length so the server's stepHorizontalVelocity produces the
+      // same target velocity the client predicted.
+      let sendX = inputX, sendZ = inputZ;
+      const sendLen = Math.hypot(sendX, sendZ);
+      if (sendLen > 1) { sendX /= sendLen; sendZ /= sendLen; }
+      reportPlayerInput({
+        x: sendX,
+        z: sendZ,
+        jump: jumpBufferTimer.current > 0,
         sprint: isSprinting,
+        yaw: playerRot.current,
       });
     }
     jumpLatchRef.current.tick(isGrounded.current, dt);
@@ -1263,6 +1272,18 @@ function GamePlayerCharacter({
       wasGroundedRef.current = grounded;
       isGrounded.current = grounded;
       isJumping.current = !grounded && body.velocity.y > 0;
+      // v6.4 CSP: record one prediction history entry every frame AFTER
+      // the prediction step (the body has moved). The seq is the LATEST
+      // sent input seq at this frame (the bridge increments it on every
+      // send). When the server's authoritative snapshot arrives with
+      // ackSeq=N, reconcileSelf finds this entry and compares positions.
+      if (serverModeActive) {
+        recordPrediction(
+          getLastInputSeq(),
+          [playerPos.current[0], playerPos.current[1], playerPos.current[2]],
+          [body.velocity.x, body.velocity.y, body.velocity.z],
+        );
+      }
     } else {
       // Physics world still loading (big map): stand at spawn, hold state.
       playerPos.current = [...spawnPosition];
@@ -1272,11 +1293,15 @@ function GamePlayerCharacter({
       isJumping.current = false;
     }
 
-    // ─── v6.2.6: apply the server's LIFE state for the local player ───
+    // ─── v6.2.6 + v6.4 CSP: apply the server's LIFE state for the local
+    //     player + reconcile the prediction against the authority. ───
     // The server owns hp, death and forced positions (spawn slot, respawn,
-    // teleport rules) - it never drives the movement itself. Events fire
-    // exactly once per change; there is no reconciliation because the
-    // local body IS the simulation.
+    // teleport rules). It ALSO owns the body's authoritative position
+    // (v6.4 CSP) - the local prediction runs the same math and is usually
+    // identical, but when it diverges (rule teleport, physics solver
+    // nondeterminism, a part pushed the player) the local body snaps to
+    // the server's position via reconcileSelf (a rubberband - the visible
+    // cost of a misprediction). Events fire exactly once per change.
     const selfCorr = getSelfCorrection();
     if (selfCorr && selfCorr.seq > lastSelfSeqRef.current) {
       lastSelfSeqRef.current = selfCorr.seq;
@@ -1298,6 +1323,32 @@ function GamePlayerCharacter({
         deathTimer.current = 0;
         walkPhase.current = 0;
         squashRef.current = 1;
+      }
+
+      // ── v6.4 CSP RECONCILE: compare prediction history at ackSeq with
+      //    the server's authoritative position. If they differ by more
+      //    than RECONCILE_SNAP_STUDS, snap the local body to the server
+      //    position. Skip while dying (the authority owns the transform
+      //    then) and skip the very first snapshot (no prediction history
+      //    yet, or the spawn-slot tp will be applied below anyway). ──
+      if (serverModeActive && selfCorr.ackSeq > 0 && deathTimer.current <= 0) {
+        const snap = reconcileSelf(selfCorr.ackSeq, [selfCorr.x, selfCorr.y, selfCorr.z]);
+        if (snap && body && world) {
+          // The prediction was wrong. Snap the local body to the
+          // server's authoritative position; the next prediction frame
+          // continues from there (the velocity will be re-derived by
+          // the prediction step + world.step()).
+          world.teleportCharacterBody({ x: snap.target[0], y: snap.target[1], z: snap.target[2] });
+          playerPos.current = [snap.target[0], snap.target[1], snap.target[2]];
+          // Clear jump buffer + coyote: a snap means the server
+          // disagrees with our state, so any pending jump press should
+          // be re-evaluated next frame from the new position.
+          jumpBufferTimer.current = 0;
+          coyoteTimer.current = 0;
+          // E2E testability hook (same family as __wbCharGrounded).
+          (window as any).__wbCspSnap = (((window as any).__wbCspSnap) || 0) + 1;
+          (window as any).__wbCspSnapDist = snap.dist;
+        }
       }
 
       // ── authority-driven EVENTS (fire exactly once per change) ──
