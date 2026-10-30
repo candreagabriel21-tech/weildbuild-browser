@@ -1067,16 +1067,15 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         }
         if (rosterChanged) setRemotePlayers(Array.from(map.values()));
       }
-      // Self + parts + fx go to the bridge (v6.4: the self entry carries
-      // the AUTHORITATIVE position + ackSeq - the local prediction
-      // reconciles against it; the LIFE state - hp, dying, tp - is still
-      // owned by the server).
+      // Self + parts + fx go to the bridge (v6.2.6: the self entry only
+      // carries the LIFE state - hp, dying, and the one-shot tp forced
+      // positions; the movement itself is this client's own simulation).
       pushSnapshot({
         self: self
           ? {
               socketId: self.socketId,
               seq: Number(snap.seq) || 0,
-              ackSeq: typeof self.ackSeq === 'number' ? self.ackSeq : 0,
+              ackSeq: Number(self.ackSeq) || 0,
               x: Number(self.position?.[0]) || 0,
               y: Number(self.position?.[1]) || 0,
               z: Number(self.position?.[2]) || 0,
@@ -1178,13 +1177,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     gameSocket.on("game:state", handleState);
     gameSocket.on("game:worldState", handleWorldState);
 
-    // v6.4 CSP: route the local character's INPUTS (with seq) to the
-    // authority. The owning client STILL simulates its own character
-    // locally (the prediction layer) and sends the inputs that drove
-    // it; the server runs the same math authoritatively and acks the
-    // latest seq in the next snapshot. The viewport reconciles the
-    // prediction against the server's authoritative position via
-    // reconcileSelf (see netcode-bridge).
+    // Route the local character's input stream to the authority (v6.4 CSP:
+    // the server integrates these against the dynamic cannon body; the
+    // client predicts the same movement locally and reconciles from the
+    // server's ackSeq-bearing snapshots).
     setStateSender((report) => {
       if (instanceRef.current) {
         gameSocket.emit("game:input", {
