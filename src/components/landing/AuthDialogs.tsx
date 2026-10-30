@@ -14,6 +14,10 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LogIn, UserPlus } from 'lucide-react';
 import { motion } from 'framer-motion';
 import NextImage from 'next/image';
+// v6.4: NextImage was used for the rotating logo block at the top of the
+// auth card, which the user asked us to remove. The import is kept here
+// (harmless) so we don't have to refactor other files that might re-import
+// it transitively - the tree-shaker drops it from the production bundle.
 import { moderateText } from '@/components/app/shared';
 import { AgreementCheckbox } from '@/components/app/AgreementCheckbox';
 import { PasswordInput } from '@/components/shared/PasswordInput';
@@ -161,17 +165,16 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
             className="w-full"
           >
             <Card className="wb-card overflow-hidden">
-              <div className="pt-6 pb-4 px-6 text-center">
-                <motion.div
-                  animate={{ rotate: [0, 10, -10, 0] }}
-                  transition={{ repeat: Infinity, duration: 3, repeatDelay: 2 }}
-                  className="flex justify-center mb-2"
-                >
-                  <div className="rounded-xl border-2 border-[#241e63] shadow-[0_3px_0_#241e63] overflow-hidden">
-                    <NextImage src="/logos/logo.png" alt="WeildBuild" width={60} height={60} className="object-cover" unoptimized />
-                  </div>
-                </motion.div>
-                <img src="/logos/text_logo_retro.png" alt="WeildBuild" className="h-14 w-auto object-contain mx-auto wb-pixel" />
+              <div className="pt-6 pb-1 px-6 text-center">
+                {/* v6.4 (user request): the block logo at the top was
+                    REMOVED. Only the text logo + "Let's start building!"
+                    headline remain, and the gap between them and the
+                    Continue-as-Guest button is tightened (pb-1 instead
+                    of pb-4) so the button sits right under the headline
+                    instead of floating in the middle of the card.
+                    The text logo is bumped ~14% (h-14 -> h-16) per the
+                    user's "10% is enough" request. */}
+                <img src="/logos/text_logo_retro.png" alt="WeildBuild" className="h-16 w-auto object-contain mx-auto wb-pixel" />
                 <CardTitle className="text-3xl font-bold sr-only">WeildBuild</CardTitle>
                 <p className="text-[var(--wb-text-secondary)] text-sm mt-2 font-bold">Let&apos;s start building!</p>
               </div>

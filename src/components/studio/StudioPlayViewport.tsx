@@ -1326,28 +1326,44 @@ function GamePlayerCharacter({
       }
 
       // ── v6.4 CSP RECONCILE: compare prediction history at ackSeq with
-      //    the server's authoritative position. If they differ by more
-      //    than RECONCILE_SNAP_STUDS, snap the local body to the server
-      //    position. Skip while dying (the authority owns the transform
-      //    then) and skip the very first snapshot (no prediction history
-      //    yet, or the spawn-slot tp will be applied below anyway). ──
+      //    the server's authoritative position. Three outcomes:
+      //      * null: prediction was correct, nothing happens (the usual case).
+      //      * { kind: 'nudge', target }: small divergence - move the
+      //        body to target WITHOUT zeroing velocity (smooth correction,
+      //        the "smoothening" the user asked for). No stop-and-go.
+      //      * { kind: 'snap', target }: large divergence - teleport the
+      //        body to target WITH zeroed velocity (real misprediction:
+      //        rule teleport, kill-brick respawn, getting shoved by a part).
+      //    Skip while dying (the authority owns the transform then). ──
       if (serverModeActive && selfCorr.ackSeq > 0 && deathTimer.current <= 0) {
         const snap = reconcileSelf(selfCorr.ackSeq, [selfCorr.x, selfCorr.y, selfCorr.z]);
         if (snap && body && world) {
-          // The prediction was wrong. Snap the local body to the
-          // server's authoritative position; the next prediction frame
-          // continues from there (the velocity will be re-derived by
-          // the prediction step + world.step()).
-          world.teleportCharacterBody({ x: snap.target[0], y: snap.target[1], z: snap.target[2] });
-          playerPos.current = [snap.target[0], snap.target[1], snap.target[2]];
-          // Clear jump buffer + coyote: a snap means the server
-          // disagrees with our state, so any pending jump press should
-          // be re-evaluated next frame from the new position.
-          jumpBufferTimer.current = 0;
-          coyoteTimer.current = 0;
-          // E2E testability hook (same family as __wbCharGrounded).
-          (window as any).__wbCspSnap = (((window as any).__wbCspSnap) || 0) + 1;
-          (window as any).__wbCspSnapDist = snap.dist;
+          if (snap.kind === 'snap') {
+            // Hard snap: real misprediction. Teleport the body, zero
+            // the velocity (a real misprediction means the velocity is
+            // wrong too), clear jump buffer + coyote (the state changed
+            // under us - any pending jump should be re-evaluated).
+            world.teleportCharacterBody({ x: snap.target[0], y: snap.target[1], z: snap.target[2] });
+            playerPos.current = [snap.target[0], snap.target[1], snap.target[2]];
+            jumpBufferTimer.current = 0;
+            coyoteTimer.current = 0;
+            // E2E testability hook.
+            (window as any).__wbCspSnap = (((window as any).__wbCspSnap) || 0) + 1;
+            (window as any).__wbCspSnapDist = snap.dist;
+          } else {
+            // Smooth nudge: small divergence (tick quantization or
+            // solver drift). Move the body to the server's position
+            // WITHOUT zeroing the velocity - the player keeps moving
+            // smoothly, only the position is gently corrected. This is
+            // the smoothening layer that prevents the choppy/teleporting
+            // feel of the previous hard-snap-only approach.
+            world.nudgeCharacterBody({ x: snap.target[0], y: snap.target[1], z: snap.target[2] });
+            playerPos.current = [snap.target[0], snap.target[1], snap.target[2]];
+            // E2E testability hook (counted separately so the snap
+            // counter only registers real rubberbands).
+            (window as any).__wbCspNudge = (((window as any).__wbCspNudge) || 0) + 1;
+            (window as any).__wbCspNudgeDist = snap.dist;
+          }
         }
       }
 
