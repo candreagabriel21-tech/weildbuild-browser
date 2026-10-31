@@ -275,7 +275,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // physics + WeildCode rules for everyone; this client predicts locally
   // and gets corrected by snapshots (see netcode-bridge). Test Play and
   // singleplayer stay 100% local, exactly as before.
-  const isMultiplayerSession = !isTestPlay;
+  // v7.1: EMBEDDED PRE-ADDED GAMES (game_mode set, e.g. Tower Sword Fight)
+  // are also 100% local - they have no DB row, so no instance can ever be
+  // placed for them; the join POST would 404 and the player would hang on
+  // the loading curtain. They run the full local engine path instead.
+  // Normal published games are completely unaffected.
+  const isEmbeddedGame = !!game.game_mode || (game.id || "").startsWith("preadded-");
+  const isMultiplayerSession = !isTestPlay && !isEmbeddedGame;
   useEffect(() => {
     if (!isMultiplayerSession) return;
     useStudioStore.getState().setNetcodeMode('server');
@@ -298,9 +304,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   //  2. We connect DIRECTLY to that game host with our session ticket -
   //     the host verifies the ticket locally (same AUTH_SECRET).
   //
-  // Test Play skips all of this and stays fully local.
+  // Test Play skips all of this and stays fully local. So do embedded
+  // pre-added games (v7.1): no DB row -> no instance to join.
   useEffect(() => {
-    if (isTestPlay) { setServerStatus("solo"); return; }
+    if (isTestPlay || isEmbeddedGame) { setServerStatus("solo"); return; }
 
     let cancelled = false;
     let s: Socket | null = null;
@@ -1256,8 +1263,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const handshakeDone =
     serverStatus === "connected" && rosterSeen && selfSeen &&
     (worldSyncPhase === "done" || worldSyncPhase === "fresh");
-  const serverReady = isTestPlay || handshakeDone || handshakeTimedOut;
-  const loadingStatusText = isTestPlay
+  // v7.1: embedded pre-added games are solo from the first frame - no
+  // server handshake to wait for, no give-up timer needed.
+  const serverReady = isTestPlay || isEmbeddedGame || handshakeDone || handshakeTimedOut;
+  const loadingStatusText = isTestPlay || isEmbeddedGame
     ? undefined
     : serverStatus === "connecting"
       ? "Waking the game server"

@@ -141,6 +141,27 @@ export default function WeildBuildApp() {
     setEditGameId(gameId);
     setView("create");
   }, []);
+
+  // v7.1: shared Play handler for every surface that launches a game
+  // (studio, lobby, inventory). PRE-ADDED games are embedded client-side
+  // (studioState + game_mode baked into the bundle, no DB row), so
+  // fetching them from the server by id 404s and the player gets dumped
+  // straight back on the lobby - the "clicking Play kicks me out" bug.
+  // They play the object as-is; normal games keep the exact existing
+  // fetchGame flow (unchanged behavior for user-built games).
+  const handlePlayGame = useCallback(async (game: GameData) => {
+    const isPreAdded = !!game.game_mode || (game.id || "").startsWith("preadded-");
+    setGameStarting(game);
+    if (isPreAdded) {
+      setPlayingGame(game);
+      setGameStarting(null);
+      return;
+    }
+    const full = await fetchGame(game.id);
+    if (full) setPlayingGame(full);
+    setGameStarting(null);
+  }, [fetchGame]);
+
   const { toast } = useToast();
   const socketInstanceRef = useRef<Socket | null>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -832,7 +853,7 @@ export default function WeildBuildApp() {
             />
           ) : view === "create" ? (
             <WeildCreateStudio user={user!} onCreateGame={createGame} onUpdateGame={(id, data) => updateGame(id, data)} editGameId={editGameId}
-              onPlayGame={async (game) => { setGameStarting(game); const full = await fetchGame(game.id); if (full) setPlayingGame(full); setGameStarting(null); }}
+              onPlayGame={handlePlayGame}
               onExit={() => {
                 // v13.9: leaving the studio ends any published-game edit session
                 setEditGameId(null);
@@ -872,7 +893,7 @@ export default function WeildBuildApp() {
           ) : (
             <AnimatePresence mode="wait">
               <motion.div key={view} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.2 }}>
-                {view === "lobby" && <LobbyView user={user!} games={games} onPlayGame={async (game) => { setGameStarting(game); const full = await fetchGame(game.id); if (full) setPlayingGame(full); setGameStarting(null); }} onCreateGame={createGame} onOpenCreate={() => enterCreate(null)} />}
+                {view === "lobby" && <LobbyView user={user!} games={games} onPlayGame={handlePlayGame} onCreateGame={createGame} onOpenCreate={() => enterCreate(null)} />}
                 {view === "profile" && <ProfileView user={user!} onNavigate={setView} onUpdate={updateUser} />}
                 {view === "avatar" && <AvatarView user={user!} items={items} onUpdate={async (u) => { await updateUser(u); toast({ title: "Avatar updated!" }); }} />}
                 {view === "notifications" && <NotificationsView user={user!} notifications={notifications} unreadCount={unreadCount} onMarkRead={() => markRead(user!.username)} />}
@@ -882,7 +903,7 @@ export default function WeildBuildApp() {
                   if (result.success) { toast({ title: "Item purchased!", description: "Check your inventory" }); await refreshUser(); }
                   else toast({ title: "Purchase failed", description: result.error, variant: "destructive" });
                 }} />}
-                {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={async (game) => { setGameStarting(game); const full = await fetchGame(game.id); if (full) setPlayingGame(full); setGameStarting(null); }}
+                {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={handlePlayGame}
                   onEditGame={(game) => enterCreate(game.id)}
                   onDeleteGame={async (game) => {
                     const result = await deleteGame(game.id);

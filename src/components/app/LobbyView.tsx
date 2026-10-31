@@ -108,9 +108,31 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   const [gameFilter, setGameFilter] = useState<string>("all");
   // v2.1: the game whose details are open in the info pop-up (the tiny
   // "i" button on a game card, who made it, when it was uploaded, the
-  // description, plays, and a big green Play button).
+  // description, plays, and a big green Play button). Pre-added games
+  // can open here too (v7.1): the same popup, fed the GameData object
+  // their Play button launches with.
   const [infoGame, setInfoGame] = useState<GameData | null>(null);
   const { toast } = useToast();
+
+  // v7.1: build the GameData a pre-added game card launches. Shared by
+  // the Play button AND the info button so both launch identical state.
+  // `created` is the platform release date (the games list never carries
+  // pre-added games, so this is the only "uploaded" date they can show).
+  const buildPreAddedGameData = (game: PreAddedGame): GameData => ({
+    id: game.id,
+    name: game.name,
+    description: game.description,
+    creator: 'WeildBuild',
+    plays: 0,
+    created: '2026-10-31',
+    last_update: '2026-10-31',
+    multiplayer: game.multiplayer,
+    max_players: game.maxPlayers,
+    public: true,
+    studioState: game.studioState,
+    spawn_point: game.spawnPoint,
+    game_mode: game.gameMode,
+  } as GameData);
 
   // ─── v6.4 FRESH HOME TAB (user report: "when you delete a game or edit
   // it, it doesn't update in the home tab unless you refresh") ───
@@ -341,6 +363,22 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                         <Lock className="w-3 h-3" /> Soon
                       </span>
                     )}
+                    {/* v7.1: the tiny "i" button, same as Featured Games cards.
+                        Opens the SAME info popup (creator, uploaded, description
+                        + a big Play button) fed the GameData the Play button
+                        launches with. Only shows once the game is playable -
+                        "Coming Soon" cards have nothing to say. */}
+                    {ready && (
+                      <button
+                        onClick={() => setInfoGame(buildPreAddedGameData(game))}
+                        className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#241e63]/85 border-2 border-[#0a0724] text-white flex items-center justify-center hover:bg-[#362f8a] transition-colors shadow-[0_2px_0_#0a0724]"
+                        title="Game info"
+                        aria-label={`Info about ${game.name}`}
+                        data-testid={`wb-game-info-${game.id}`}
+                      >
+                        <Info className="w-3.5 h-3.5 text-[#ffffff]" />
+                      </button>
+                    )}
                   </div>
                   <CardContent className="p-3 flex-1 flex flex-col">
                     <h4
@@ -366,27 +404,14 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                           });
                           return;
                         }
-                        // v7.1: when the real studioState is provided,
-                        // build a GameData object and launch it via the
-                        // same onPlayGame path the Featured Games use.
-                        // gameMode + spawn_point flow through to the play
-                        // viewport so a pre-added game can activate its
-                        // own embedded systems (e.g. tower-sword-fight
-                        // turns on combat / NPCs / inventory).
+                        // v7.1: launch via the same onPlayGame path the
+                        // Featured Games use. gameMode + spawn_point flow
+                        // through to the play viewport so a pre-added game
+                        // can activate its own embedded systems (e.g.
+                        // tower-sword-fight turns on combat / NPCs /
+                        // inventory).
                         playClickSound();
-                        onPlayGame({
-                          id: game.id,
-                          name: game.name,
-                          description: game.description,
-                          creator: 'WeildBuild',
-                          plays: 0,
-                          multiplayer: game.multiplayer,
-                          max_players: game.maxPlayers,
-                          public: true,
-                          studioState: game.studioState,
-                          spawn_point: game.spawnPoint,
-                          game_mode: game.gameMode,
-                        } as GameData);
+                        onPlayGame(buildPreAddedGameData(game));
                       }}
                       className="wb-btn wb-btn-green w-full mt-3 h-9 gap-1.5"
                       disabled={!ready}
@@ -526,7 +551,12 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               onClick={(e) => e.stopPropagation()} className="w-full max-w-sm">
               <Card className="wb-card overflow-hidden">
-                <div className={`h-28 wb-thumb-${(featuredGames.indexOf(infoGame) % 6) + 1} relative flex items-center justify-center`}>
+                {/* v7.1: pre-added games are not in featuredGames, so
+                    indexOf returns -1 and the old `wb-thumb-${(i % 6) + 1}`
+                    produced `wb-thumb-0` (no such class -> no background).
+                    Normalize with a proper modulo so every game gets one of
+                    the 6 thumb gradients. */}
+                <div className={`h-28 wb-thumb-${(((featuredGames.indexOf(infoGame) % 6) + 6) % 6) + 1} relative flex items-center justify-center`}>
                   {infoGame.thumbnail ? (
                     <img src={infoGame.thumbnail} alt={infoGame.name} className="absolute inset-0 w-full h-full object-cover" />
                   ) : (

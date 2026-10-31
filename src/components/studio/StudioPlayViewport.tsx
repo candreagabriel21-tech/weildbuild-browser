@@ -2559,22 +2559,29 @@ export function StudioPlayViewport({
     return () => { tsfManagerRef.current?.stop(); };
   }, []);
   const tsfManager = tsfManagerRef.current;
+  // Tool selection callback for the hotbar + number keys. Declared
+  // BEFORE the input-handler effect that uses it.
+  const tsfSelectTool = useCallback((tool: TSFToolId | null) => {
+    tsfManagerRef.current?.selectTool(tool);
+  }, []);
   // Wire the manager's player callbacks to the studio store: NPC damage
   // to the player writes through to characterHealth (the corner HP bar
-  // reads it), death plays the death cue, and respawn teleports the
-  // player body to the new team's spawn (the team is re-rolled inside
-  // the manager) + resets HP.
+  // reads it), death re-rolls the team + points the existing respawn flow
+  // at the new team's spawn, and the initial spawn teleports the player
+  // to their assigned team's tower (findSpawnPosition alone would always
+  // land them at the arena's first Spawn part).
   useEffect(() => {
     if (!tsfActive || !tsfManager) return;
     tsfManager.onPlayerHurt((hp, _max) => {
       useStudioStore.getState().setPlayState({ characterHealth: Math.max(0, hp) });
     });
     tsfManager.onPlayerDie(() => {
+      if (!tsfManager.active) return;
       // The existing GamePlayerCharacter flow watches characterHealth;
-      // it will play the death animation + respawn. We re-roll the team
-      // NOW (inside the manager) and set spawnPointOverride so the
-      // existing respawn lands the player at the NEW team's spawn
-      // instead of the original world spawn.
+      // it plays the death animation + respawns. Re-roll the team NOW
+      // (inside the manager) and set spawnPointOverride so the existing
+      // respawn lands the player at the NEW team's spawn instead of the
+      // original world spawn.
       tsfManager.respawnPlayerEarly();
       const team = tsfManager.currentPlayerTeam();
       const spawn = tsfManager.getTeamSpawn(team);
@@ -2583,13 +2590,14 @@ export function StudioPlayViewport({
         spawnPointOverride: { x: spawn.x, y: spawn.y, z: spawn.z },
       });
     });
-    // Initial spawn: the player joined a RANDOM team on manager.start(),
-    // but findSpawnPosition (in GamePlayer) likely landed them at Blue's
-    // tower. Teleport them to their assigned team's spawn once the body
-    // is ready. We retry for up to ~3s because the physics body + the
-    // teleportPosition reader may not be live on the very first frame.
+    // Initial spawn: wait for the LAZY start (the arena's Spawn parts
+    // must be in the store before the team spawns resolve - before that,
+    // getTeamSpawn would return the origin and teleport the player into
+    // the void). Then teleport once; the body may not exist on the very
+    // first tick, so retry for up to ~3s.
     let tries = 0;
     const iv = setInterval(() => {
+      if (!tsfManager.active) return; // lazy start hasn't happened yet
       tries++;
       const team = tsfManager.currentPlayerTeam();
       const spawn = tsfManager.getTeamSpawn(team);
@@ -2601,35 +2609,67 @@ export function StudioPlayViewport({
     }, 100);
     return () => clearInterval(iv);
   }, [tsfActive, tsfManager]);
-  // Use-tool input: E key + left mouse click in the world fire the sword.
+  // Use-tool input: E key + left mouse click in the world. The SAME
+  // button doubles as the rope-slide hold: when the player is near a
+  // rope end, pressing it starts the 5s slide charge (and releasing it
+  // cancels); anywhere else it fires the selected tool.
   useEffect(() => {
     if (!tsfActive || !tsfManager) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    const isTyping = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      return !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isTyping(e)) return;
+      if (e.key === 'e' || e.key === 'E') tsfManager.releaseAction();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.repeat) return;
       if (e.key === 'e' || e.key === 'E') {
-        // Don't double-fire on hold; only on the initial press.
-        if (!e.repeat) tsfManager.playerUseTool();
+        tsfManager.pressAction();
+        return;
+      }
+      // Number keys select tools (1-4).
+      const n = parseInt(e.key, 10);
+      if (n >= 1 && n <= 4) {
+        tsfSelectTool((['sword', 'bomb', 'bazooka', 'staff'] as const)[n - 1]);
       }
     };
     const onMouseDown = (e: MouseEvent) => {
-      // Left click in the play canvas fires the sword. Ignore clicks on
-      // HUD elements (buttons, inputs) - they have their own handlers and
-      // shouldn't swing.
+      // Left click in the play canvas. Ignore clicks on HUD elements
+      // (buttons, inputs) - they have their own handlers.
       if (e.button !== 0) return;
       const t = e.target as HTMLElement;
       if (t.closest('button') || t.closest('input') || t.closest('a')) return;
-      tsfManager.playerUseTool();
+      tsfManager.pressAction();
     };
-    window.addEventListener('keydown', onKey);
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      tsfManager.releaseAction();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
     };
+  }, [tsfActive, tsfManager, tsfSelectTool]);
+  // Rope slide: teleport the player body + snap the camera (the store's
+  // teleportPosition consumer in GamePlayerCharacter does the body move
+  // + the existing spring would swoop across the map, so we reuse it).
+  useEffect(() => {
+    if (!tsfActive || !tsfManager) return;
+    tsfManager.onRopeSlide((dest) => {
+      useStudioStore.getState().setPlayState({
+        teleportPosition: { x: dest.x, y: dest.y, z: dest.z },
+        characterPosition: { x: dest.x, y: dest.y, z: dest.z },
+      });
+    });
   }, [tsfActive, tsfManager]);
-  const tsfSelectTool = useCallback((tool: TSFToolId | null) => {
-    tsfManagerRef.current?.selectTool(tool);
-  }, []);
 
   // v13.4: loading overlay while a big map mounts progressively
   const loadProgress = useStudioStore((s) => s.loadProgress);

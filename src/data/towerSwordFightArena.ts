@@ -17,7 +17,10 @@ const RAW = "{\"objects\":[{\"id\":\"obj_1793456967594_w6lk3fz\",\"name\":\"Base
 export const TOWER_SWORD_FIGHT_ARENA: StudioProjectState = JSON.parse(RAW);
 
 // World metadata for the Pre-added Games card + spawn lookup.
-export const TOWER_SWORD_FIGHT_NAME = "Start";
+// NOTE: the .wbworld payload's internal name was "Start" (the
+// project was never renamed in the studio before export), so the
+// card name is overridden here to list the game as intended.
+export const TOWER_SWORD_FIGHT_NAME = "Tower Sword Fight";
 export const TOWER_SWORD_FIGHT_DESC = "Fight with your swords. Battle 20 NPCs across 4 teams in a tower arena.";
 export const TOWER_SWORD_FIGHT_SPAWN: [number, number, number] = [44, 37.5, -25];
-export const TOWER_SWORD_FIGHT_MAX_PLAYERS = 10;
+export const TOWER_SWORD_FIGHT_MAX_PLAYERS = 1;
