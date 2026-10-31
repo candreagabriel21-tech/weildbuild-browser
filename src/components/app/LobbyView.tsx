@@ -16,6 +16,12 @@ import {
   Search, Sparkles, Hammer, Hand, Info, Calendar, User as UserIcon, RefreshCw,
   Gift, Lock,
 } from "lucide-react";
+import {
+  TOWER_SWORD_FIGHT_ARENA,
+  TOWER_SWORD_FIGHT_NAME,
+  TOWER_SWORD_FIGHT_DESC,
+  TOWER_SWORD_FIGHT_SPAWN,
+} from "@/data/towerSwordFightArena";
 
 // ═══════════════════════════════════════════════════════════
 // v7.1: PRE-ADDED GAMES
@@ -40,16 +46,24 @@ type PreAddedGame = {
   maxPlayers: number;
   // null = not yet provided (card shows "Coming Soon").
   studioState: any | null;
+  // The in-game mode this pre-added game runs. 'tower-sword-fight'
+  // activates the embedded combat / NPC / inventory systems in
+  // StudioPlayViewport. Undefined = a plain world with no special mode.
+  gameMode?: 'tower-sword-fight';
+  // The world's spawn point (passed through to GamePlayer as spawn_point).
+  spawnPoint?: [number, number, number];
 };
 
 const PRE_ADDED_GAMES: PreAddedGame[] = [
   {
-    id: 'preadded-1',
-    name: 'Game 1',
-    description: 'Coming soon - an official WeildBuild game.',
+    id: 'preadded-tower-sword-fight',
+    name: TOWER_SWORD_FIGHT_NAME,
+    description: TOWER_SWORD_FIGHT_DESC,
     multiplayer: false,
     maxPlayers: 1,
-    studioState: null,
+    studioState: TOWER_SWORD_FIGHT_ARENA,
+    gameMode: 'tower-sword-fight',
+    spawnPoint: TOWER_SWORD_FIGHT_SPAWN,
   },
   {
     id: 'preadded-2',
@@ -355,6 +369,10 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                         // v7.1: when the real studioState is provided,
                         // build a GameData object and launch it via the
                         // same onPlayGame path the Featured Games use.
+                        // gameMode + spawn_point flow through to the play
+                        // viewport so a pre-added game can activate its
+                        // own embedded systems (e.g. tower-sword-fight
+                        // turns on combat / NPCs / inventory).
                         playClickSound();
                         onPlayGame({
                           id: game.id,
@@ -366,6 +384,8 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                           max_players: game.maxPlayers,
                           public: true,
                           studioState: game.studioState,
+                          spawn_point: game.spawnPoint,
+                          game_mode: game.gameMode,
                         } as GameData);
                       }}
                       className="wb-btn wb-btn-green w-full mt-3 h-9 gap-1.5"

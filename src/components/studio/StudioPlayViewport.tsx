@@ -63,6 +63,17 @@ import { SkySystem } from '@/components/studio/SkySystem';
 import { WeildBuildCharacter, DEFAULT_AVATAR, getItemColor } from '@/components/shared/WeildBuildCharacter';
 import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
 import {
+  TowerSwordFightScene,
+  TowerSwordFightHotbar,
+  TowerSwordFightTeamBadge,
+} from '@/components/tower-sword-fight/TowerSwordFightView';
+import { TowerSwordFightMusic } from '@/components/tower-sword-fight/TowerSwordFightMusic';
+import {
+  TowerSwordFightManager,
+  type TSFSnapshot,
+  type TSFToolId,
+} from '@/lib/tower-sword-fight';
+import {
   mobileInputRef,
   type RemotePlayerData,
   type PlayerAnimState,
@@ -526,6 +537,8 @@ function GamePlayerCharacter({
   spawnPosition,
   animationsEnabled = true,
   showCharacterHitboxes = false,
+  gameMode,
+  tsfManager,
 }: {
   onPositionUpdate?: (pos: [number, number, number], rot: number, anim?: PlayerAnimState) => void;
   cameraZoomOverride?: number;
@@ -534,6 +547,13 @@ function GamePlayerCharacter({
   animationsEnabled?: boolean;
   /** Round 7 "/show char-hitbox": draw the live physics collider (green). */
   showCharacterHitboxes?: boolean;
+  /** v7.1: in-game mode tag (Pre-added Games). Activates the embedded
+   * combat / NPC / inventory systems for 'tower-sword-fight'. */
+  gameMode?: 'tower-sword-fight';
+  /** v7.1: the shared Tower Sword Fight manager (owned by the parent).
+   * Unused inside the character controller for now; reserved so future
+   * tool animations (arm swing on use) can read/write it. */
+  tsfManager?: TowerSwordFightManager;
 }) {
   const { gl, camera, scene } = useThree();
   const avatar = useStudioStore((s) => s.avatar);
@@ -2322,6 +2342,8 @@ function PlayScene({
   animationsEnabled,
   showCharacterHitboxes,
   showRemoteHpBars,
+  gameMode,
+  tsfManager,
 }: {
   onPositionUpdate?: (pos: [number, number, number], rot: number, anim?: PlayerAnimState) => void;
   remotePlayers: RemotePlayerData[];
@@ -2335,6 +2357,12 @@ function PlayScene({
   showCharacterHitboxes?: boolean;
   /** v6.2.2: floating HP bars over remote players' heads. */
   showRemoteHpBars?: boolean;
+  /** v7.1: in-game mode tag (Pre-added Games). 'tower-sword-fight'
+   * activates the embedded combat / NPC / inventory systems. */
+  gameMode?: 'tower-sword-fight';
+  /** v7.1: the shared Tower Sword Fight manager instance (owned by the
+   * parent so the in-Canvas scene + out-of-Canvas HUD share it). */
+  tsfManager?: TowerSwordFightManager;
 }) {
   const objects = useStudioStore((s) => s.objects);
   // v13.4: progressive mount for big maps + distance culling during play
@@ -2389,9 +2417,18 @@ function PlayScene({
         spawnPosition={spawnPosition}
         animationsEnabled={animationsEnabled}
         showCharacterHitboxes={showCharacterHitboxes}
+        gameMode={gameMode}
+        tsfManager={tsfManager ?? undefined}
       />
 
       <RemotePlayers players={remotePlayers} chatBubbles={chatBubbles} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showCharacterHitboxes} showHpBar={showRemoteHpBars} />
+
+      {/* v7.1: Tower Sword Fight embedded game mode. Renders NPCs +
+          the player's held sword. Inert (null) when gameMode is off so
+          normal user-built games are completely unaffected. */}
+      {gameMode === 'tower-sword-fight' && tsfManager && (
+        <TowerSwordFightScene active manager={tsfManager} />
+      )}
 
       <JointVisualizer />
       <ExplosionVisuals />
@@ -2446,6 +2483,11 @@ export interface StudioPlayViewportProps {
    * The parent's exit path unmounts the player, which leaves the
    * instance and closes the socket, the player leaves completely. */
   onQuitLoading?: () => void;
+  /** v7.1: an in-game mode tag for Pre-added Games. When set, the play
+   * viewport activates the matching embedded game system. Currently only
+   * 'tower-sword-fight' is supported (combat + NPCs + inventory + teams).
+   * Undefined = plain world, no special behavior. */
+  gameMode?: 'tower-sword-fight';
 }
 
 export function StudioPlayViewport({
@@ -2466,6 +2508,7 @@ export function StudioPlayViewport({
   showCharacterHitboxes = false,
   showRemoteHpBars = true,
   onQuitLoading,
+  gameMode,
 }: StudioPlayViewportProps) {
   // ─── Wire the HP bar to the real play state ───
   // The HP bar in GamePlayer reads from onHPChange(hp, max). Previously this
@@ -2484,6 +2527,109 @@ export function StudioPlayViewport({
   useEffect(() => {
     if (onHPChange) onHPChange(characterHealth, characterMaxHealth);
   }, [onHPChange, characterHealth, characterMaxHealth]);
+
+  // v7.1: Tower Sword Fight. The manager is owned HERE (the export) so
+  // the in-Canvas <PlayScene> (NPCs + player sword) and the out-of-Canvas
+  // HUD (hotbar + team badge) + the use-tool input all share one instance.
+  // Only created when gameMode is 'tower-sword-fight'; otherwise the ref
+  // stays null and every TSF hook/component is inert.
+  const tsfActive = gameMode === 'tower-sword-fight';
+  const tsfManagerRef = useRef<TowerSwordFightManager | null>(null);
+  if (tsfActive && tsfManagerRef.current === null) {
+    tsfManagerRef.current = new TowerSwordFightManager();
+  }
+  // Snapshot for the HUD (mirrors the in-Canvas hook's rev-bumped state).
+  const [tsfSnap, setTsfSnap] = useState<TSFSnapshot | null>(null);
+  useEffect(() => {
+    if (!tsfActive) { setTsfSnap(null); return; }
+    const m = tsfManagerRef.current;
+    if (!m) return;
+    // Poll the manager's last snapshot (written by SnapshotSync inside the
+    // Canvas) at ~10 Hz for the HUD. Cheap: it's a ref read + a shallow
+    // compare on rev.
+    let lastRev = -1;
+    const iv = setInterval(() => {
+      const s = (m as any)._lastSnap as TSFSnapshot | undefined;
+      if (s && s.rev !== lastRev) { lastRev = s.rev; setTsfSnap(s); }
+    }, 100);
+    return () => clearInterval(iv);
+  }, [tsfActive]);
+  // Stop the manager on unmount (exit the game) so a fresh session starts clean.
+  useEffect(() => {
+    return () => { tsfManagerRef.current?.stop(); };
+  }, []);
+  const tsfManager = tsfManagerRef.current;
+  // Wire the manager's player callbacks to the studio store: NPC damage
+  // to the player writes through to characterHealth (the corner HP bar
+  // reads it), death plays the death cue, and respawn teleports the
+  // player body to the new team's spawn (the team is re-rolled inside
+  // the manager) + resets HP.
+  useEffect(() => {
+    if (!tsfActive || !tsfManager) return;
+    tsfManager.onPlayerHurt((hp, _max) => {
+      useStudioStore.getState().setPlayState({ characterHealth: Math.max(0, hp) });
+    });
+    tsfManager.onPlayerDie(() => {
+      // The existing GamePlayerCharacter flow watches characterHealth;
+      // it will play the death animation + respawn. We re-roll the team
+      // NOW (inside the manager) and set spawnPointOverride so the
+      // existing respawn lands the player at the NEW team's spawn
+      // instead of the original world spawn.
+      tsfManager.respawnPlayerEarly();
+      const team = tsfManager.currentPlayerTeam();
+      const spawn = tsfManager.getTeamSpawn(team);
+      useStudioStore.getState().setPlayState({
+        characterHealth: 0,
+        spawnPointOverride: { x: spawn.x, y: spawn.y, z: spawn.z },
+      });
+    });
+    // Initial spawn: the player joined a RANDOM team on manager.start(),
+    // but findSpawnPosition (in GamePlayer) likely landed them at Blue's
+    // tower. Teleport them to their assigned team's spawn once the body
+    // is ready. We retry for up to ~3s because the physics body + the
+    // teleportPosition reader may not be live on the very first frame.
+    let tries = 0;
+    const iv = setInterval(() => {
+      tries++;
+      const team = tsfManager.currentPlayerTeam();
+      const spawn = tsfManager.getTeamSpawn(team);
+      useStudioStore.getState().setPlayState({
+        teleportPosition: { x: spawn.x, y: spawn.y, z: spawn.z },
+        spawnPointOverride: { x: spawn.x, y: spawn.y, z: spawn.z },
+      });
+      if (tries > 30) clearInterval(iv); // ~3s at 100ms
+    }, 100);
+    return () => clearInterval(iv);
+  }, [tsfActive, tsfManager]);
+  // Use-tool input: E key + left mouse click in the world fire the sword.
+  useEffect(() => {
+    if (!tsfActive || !tsfManager) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'e' || e.key === 'E') {
+        // Don't double-fire on hold; only on the initial press.
+        if (!e.repeat) tsfManager.playerUseTool();
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      // Left click in the play canvas fires the sword. Ignore clicks on
+      // HUD elements (buttons, inputs) - they have their own handlers and
+      // shouldn't swing.
+      if (e.button !== 0) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('button') || t.closest('input') || t.closest('a')) return;
+      tsfManager.playerUseTool();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [tsfActive, tsfManager]);
+  const tsfSelectTool = useCallback((tool: TSFToolId | null) => {
+    tsfManagerRef.current?.selectTool(tool);
+  }, []);
 
   // v13.4: loading overlay while a big map mounts progressively
   const loadProgress = useStudioStore((s) => s.loadProgress);
@@ -2535,9 +2681,29 @@ export function StudioPlayViewport({
           animationsEnabled={animationsEnabled}
           showCharacterHitboxes={showCharacterHitboxes}
           showRemoteHpBars={showRemoteHpBars}
+          gameMode={gameMode}
+          tsfManager={tsfManager ?? undefined}
         />
       </Canvas>
       <ScreenMessageOverlay />
+
+      {/* v7.1: Tower Sword Fight HUD overlays (hotbar + team badge). Rendered
+          OUTSIDE the Canvas as DOM so they use normal events + the platform's
+          retro styles. Inert when gameMode is off (the components return null). */}
+      {tsfActive && (
+        <>
+          {/* Team badge top-center, above the existing HUD. */}
+          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+            <TowerSwordFightTeamBadge active={tsfActive} snap={tsfSnap} />
+          </div>
+          <TowerSwordFightHotbar
+            active={tsfActive}
+            snap={tsfSnap}
+            onSelectTool={tsfSelectTool}
+          />
+          <TowerSwordFightMusic active={tsfActive} />
+        </>
+      )}
 
       {/* 1.0.1: the classic game loading curtain - the ONLY loading screen
           now (the old translucent "Loading world…" overlay was removed: it

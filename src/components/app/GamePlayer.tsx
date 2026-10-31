@@ -1324,6 +1324,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
              exit the Leave button uses: unmount emits game:leave and
              closes the socket, so the player leaves completely. */
           onQuitLoading={onExit}
+          /* v7.1: in-game mode tag for Pre-added Games. Activates the
+             embedded combat / NPC / inventory systems for the tagged
+             game. Normal (user-built) games have no game_mode, so this
+             is undefined and the play viewport behaves exactly as before. */
+          gameMode={game.game_mode}
         />
 
       {/* HUD - Game info top-left */}
