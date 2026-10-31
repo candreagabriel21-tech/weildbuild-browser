@@ -21,11 +21,11 @@ import {
   type RemotePlayerData, type ScriptRule,
   moderateText,
 } from "./shared";
-import {
-  WeildBuildCharacter, darkenColor,
+import { WeildBuildCharacter, darkenColor,
 } from "./AvatarComponents";
 import { playSound, preloadSounds, setMasterVolume } from "@/lib/sounds";
 import { loadMobileControlStyle, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
+import { useStudioStore } from "@/lib/studio-store";
 
 
 // ==================== LERP ANGLE ====================
@@ -1550,6 +1550,29 @@ export function resolvePlayerPhysics(
 }
 
 // ==================== GAME WORLD ====================
+// ─── v7: rule-driven player state (shared with the studio play viewport
+// through playState) ───
+// set_player_speed rules (relayed by the gamehost via the snapshot's spd
+// field) scale this client's movement too. CHAR_WALK_SPEED (10.8) is the
+// base the studio sim uses; MOVE_SPEED here is the legacy per-frame unit.
+function ruleSpeedFactor(): number {
+  try {
+    const spd = useStudioStore.getState().playState.characterSpeed;
+    return spd > 0 ? spd / 10.8 : 1;
+  } catch {
+    return 1;
+  }
+}
+
+// A set_spawn_point rule's override for THIS player (null = none).
+function ruleSpawnPoint(): { x: number; y: number; z: number } | null {
+  try {
+    return useStudioStore.getState().playState.spawnPointOverride ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPositionUpdate, useArrowKeys, cameraZoomOverride, onCameraZoomChange, onHPChange, gameVolume }: { game: GameData; avatar: AvatarData; remotePlayers: RemotePlayerData[]; chatBubbles: Record<string, string>; onPositionUpdate: (pos: [number, number, number], rot: number) => void; useArrowKeys?: boolean; cameraZoomOverride?: number; onCameraZoomChange?: (zoom: number) => void; onHPChange?: (hp: number, maxHP: number) => void; gameVolume?: number }) {
   // Script execution state
   const gameVariables = useRef<Record<string, any>>({});
@@ -2212,8 +2235,8 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
     const len = Math.sqrt(moveX * moveX + moveZ * moveZ);
     const isWalking = len > 0.01;
     if (isWalking) {
-      moveX = (moveX / len) * MOVE_SPEED;
-      moveZ = (moveZ / len) * MOVE_SPEED;
+      moveX = (moveX / len) * MOVE_SPEED * ruleSpeedFactor();
+      moveZ = (moveZ / len) * MOVE_SPEED * ruleSpeedFactor();
       const targetRot = Math.atan2(moveX, moveZ);
       playerRot.current = lerpAngle(playerRot.current, targetRot, 0.15);
       walkPhase.current += delta * 10;
@@ -2383,10 +2406,15 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
     }
 
     // Fall off world - respawn at last checkpoint or spawn point
+    // v7: a set_spawn_point rule overrides BOTH (an explicit rule-spawn
+    // beats the world default + the checkpoint system).
     if (newPos[1] < -500) {
-      const respawnPoint = lastCheckpoint.current[1] > -500
-        ? [lastCheckpoint.current[0], lastCheckpoint.current[1], lastCheckpoint.current[2]] as [number, number, number]
-        : [game.spawn_point?.[0] || 0, game.spawn_point?.[1] || 0.15, game.spawn_point?.[2] || 0] as [number, number, number];
+      const ruleSpawn = ruleSpawnPoint();
+      const respawnPoint = ruleSpawn
+        ? [ruleSpawn.x, ruleSpawn.y, ruleSpawn.z] as [number, number, number]
+        : lastCheckpoint.current[1] > -500
+          ? [lastCheckpoint.current[0], lastCheckpoint.current[1], lastCheckpoint.current[2]] as [number, number, number]
+          : [game.spawn_point?.[0] || 0, game.spawn_point?.[1] || 0.15, game.spawn_point?.[2] || 0] as [number, number, number];
       newPos[0] = respawnPoint[0];
       newPos[1] = respawnPoint[1];
       newPos[2] = respawnPoint[2];

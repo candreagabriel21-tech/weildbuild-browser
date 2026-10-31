@@ -1,6 +1,6 @@
 [package]
 name = "weildbuild"
-version = "1.0.0"
+version = "1.1.0"
 description = "WeildBuild - Build Anything, Be Anything."
 authors = ["WeildBuild"]
 edition = "2021"

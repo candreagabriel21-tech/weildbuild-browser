@@ -1,17 +1,24 @@
 'use client';
 
 import { useState } from "react";
-import NextImage from "next/image";
 import { motion } from "framer-motion";
 import { moderateText } from "./shared";
 import { AgreementCheckbox } from "./AgreementCheckbox";
 import { useAuth } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PasswordInput } from "@/components/shared/PasswordInput";
+import { playClickSound } from "@/lib/sounds";
 
 // ==================== AUTH SCREEN ====================
+// v7 (user request: the "join the fun" signup/signin card was skipped when
+// the new card design landed): this screen now matches the landing-page
+// AuthDialogs card EXACTLY - the wb-card paper look, the blocky logo
+// REMOVED (text logo only, h-16), "Let's start building!", the quiet
+// Continue-as-Guest side door under it, wb-tabs + wb-input fields, the
+// password eye button and the same error banner.
 export function AuthScreen({ onLogin, onRegister }: { onLogin: (u: string, p: string) => Promise<{ success: boolean; error?: string }>; onRegister: (u: string, p: string) => Promise<{ success: boolean; error?: string }> }) {
   const [isLogin, setIsLogin] = useState(true);
   const [username, setUsername] = useState("");
@@ -47,60 +54,86 @@ export function AuthScreen({ onLogin, onRegister }: { onLogin: (u: string, p: st
   return (
     <div className="min-h-screen flex items-center justify-center p-4" style={{ background: `linear-gradient(to bottom right, var(--wb-bg-app), var(--wb-bg-app-via), var(--wb-bg-app-to))` }}>
       <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.5, type: "spring" }} className="w-full max-w-md">
-        <Card className="bg-slate-900/80 backdrop-blur-xl border-indigo-500/20 shadow-2xl shadow-indigo-500/10">
-          <CardHeader className="text-center pb-2">
-            <motion.div animate={{ rotate: [0, 10, -10, 0] }} transition={{ repeat: Infinity, duration: 3, repeatDelay: 2 }} className="flex justify-center mb-1">
-              <NextImage src="/logos/logo.png" alt="WeildBuild" width={64} height={64} className="rounded-xl object-contain" unoptimized />
-            </motion.div>
-            <img src="/logos/text_logo_simple.png" alt="WeildBuild" className="h-20 w-auto object-contain mx-auto" />
-            <CardTitle className="text-3xl font-bold bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent sr-only">WeildBuild</CardTitle>
-            <p className="text-slate-400 text-sm mt-2">Let&apos;s start building!</p>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-3">
-            {/* v1.9.3: "Continue as Guest" moved UP, right under "Let's
-                start building!" (fills the empty space there), and made
-                NARROWER: auto width, centered, same look. It used to be a
-                full width button above the main action, so it read like
-                THE thing to click. Now it is a quiet side door. */}
+        <Card className="wb-card overflow-hidden">
+          <div className="pt-6 pb-1 px-6 text-center">
+            {/* v7: matches the landing dialog - text logo only (the blocky
+                logo was removed per the user's request), h-16, tight pb-1. */}
+            <img src="/logos/text_logo_retro.png" alt="WeildBuild" className="h-16 w-auto object-contain mx-auto wb-pixel" />
+            <CardTitle className="text-3xl font-bold sr-only">WeildBuild</CardTitle>
+            <p className="text-[var(--wb-text-secondary)] text-sm mt-2 font-bold">Let&apos;s start building!</p>
+          </div>
+          <CardContent className="space-y-4 px-6 pb-6">
+            {/* v1.9.3 (same as the landing dialog): "Continue as Guest" sits
+                right under "Let's start building!" - a quiet side door. */}
             <div>
               <div className="flex justify-center">
                 <Button
-                  onClick={handleGuest}
+                  onClick={() => { playClickSound(); handleGuest(); }}
                   disabled={guestLoading || loading}
-                  className="bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-semibold h-11 border-0 px-10"
-                  title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
+                  className="wb-btn wb-btn-green font-bold h-11 px-8"
+                  title="Explore WeildBuild without an account. Build, play, join servers. Signing out deletes the session and everything in it."
                   data-testid="wb-continue-as-guest"
                 >
                   {guestLoading ? "Starting guest session..." : "Continue as Guest"}
                 </Button>
               </div>
-              <p className="text-[11px] text-slate-500 text-center mt-1.5">No account needed. Signing out deletes the session.</p>
+              <p className="text-[11px] text-[var(--wb-text-muted)] text-center mt-1.5 font-semibold">No account needed. Signing out deletes the session.</p>
             </div>
-            <Tabs value={isLogin ? "login" : "register"} onValueChange={(v) => { setIsLogin(v === "login"); setError(""); }}>
-              <TabsList className="w-full bg-slate-800">
-                <TabsTrigger value="login" className="flex-1 data-[state=active]:bg-indigo-600">Login</TabsTrigger>
-                <TabsTrigger value="register" className="flex-1 data-[state=active]:bg-indigo-600">Register</TabsTrigger>
+            <Tabs value={isLogin ? "login" : "register"} onValueChange={(v) => { playClickSound(); setIsLogin(v === "login"); setError(""); }}>
+              <TabsList className="wb-tabs w-full">
+                <TabsTrigger value="login" className="flex-1 text-sm font-bold">Login</TabsTrigger>
+                <TabsTrigger value="register" className="flex-1 text-sm font-bold">Register</TabsTrigger>
               </TabsList>
             </Tabs>
             <div className="space-y-3">
               <div>
-                <Input placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} maxLength={20} className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500" onKeyDown={(e) => e.key === "Enter" && handleSubmit()} />
+                <Input
+                  placeholder="Username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  maxLength={20}
+                  className="wb-input h-11"
+                  onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+                />
                 <div className="flex items-center justify-between mt-1">
-                  <p className="text-[11px] text-slate-500">3-20 characters, letters, numbers & underscores</p>
-                  <p className={`text-[11px] ${username.length > 20 ? 'text-red-400' : username.length > 0 && username.length < 3 ? 'text-amber-400' : 'text-slate-500'}`}>{username.length}/20</p>
+                  <p className="text-[11px] text-[var(--wb-text-muted)] font-semibold">3-20 characters, letters, numbers & underscores</p>
+                  <p className={`text-[11px] font-bold ${username.length > 20 ? 'text-[#ef4d40]' : username.length > 0 && username.length < 3 ? 'text-[#f5b52e]' : 'text-[var(--wb-text-muted)]'}`}>{username.length}/20</p>
                 </div>
               </div>
               <div>
-                <Input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={128} className="bg-slate-800 border-slate-700 text-white placeholder:text-slate-500" onKeyDown={(e) => e.key === "Enter" && handleSubmit()} />
+                {/* v6.4 (same as the landing dialog): the password field has
+                    a show/hide eye button. */}
+                <PasswordInput
+                  value={password}
+                  onChange={setPassword}
+                  placeholder="Password"
+                  maxLength={128}
+                  className="wb-input h-11"
+                  onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+                  autoComplete={isLogin ? "current-password" : "new-password"}
+                  testId="wb-auth-password-app"
+                />
                 <div className="flex items-center justify-between mt-1">
-                  <p className="text-[11px] text-slate-500">Minimum 6 characters</p>
-                  <p className={`text-[11px] ${password.length > 0 && password.length < 6 ? 'text-amber-400' : 'text-slate-500'}`}>{password.length}/128</p>
+                  <p className="text-[11px] text-[var(--wb-text-muted)] font-semibold">Minimum 6 characters</p>
+                  <p className={`text-[11px] font-bold ${password.length > 0 && password.length < 6 ? 'text-[#f5b52e]' : 'text-[var(--wb-text-muted)]'}`}>{password.length}/128</p>
                 </div>
               </div>
             </div>
-            {error && <motion.p initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-red-400 text-sm text-center bg-red-500/10 py-2 px-3 rounded-lg">{error}</motion.p>}
+            {error && (
+              <motion.p
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="text-[#ef4d40] text-sm text-center font-bold bg-[#ff6b5e]/10 border-2 border-[#ff6b5e]/40 py-2 px-3 rounded-lg"
+              >
+                {error}
+              </motion.p>
+            )}
             {!isLogin && <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-app" />}
-            <Button onClick={handleSubmit} disabled={loading || guestLoading || !username || !password || (!isLogin && !agreed)} className="w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold h-11">
+            <Button
+              onClick={() => { playClickSound(); handleSubmit(); }}
+              disabled={loading || guestLoading || !username || !password || (!isLogin && !agreed)}
+              className="wb-btn w-full font-extrabold h-11"
+            >
               {loading ? (isLogin ? "Logging in..." : "Creating account...") : (isLogin ? "Login" : "Create Account")}
             </Button>
           </CardContent>

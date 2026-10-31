@@ -73,6 +73,7 @@ import { maxCanvasDpr } from '@/lib/mobile';
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { useAuth } from '@/lib/store';
 import { generateTreeBlocks } from '@/lib/terrain-v2';
 import type { TreeBlock } from '@/lib/terrain-v2';
 import type { PhysicsWorld } from '@/lib/game-engine/physics';
@@ -630,6 +631,10 @@ function GamePlayerCharacter({
   const groupRef = useRef<THREE.Group>(null);
   const lastPositionBroadcast = useRef(0);
   const lastHPRef = useRef(100);  // tracks previous health for death detection
+  // v7: the last rule-set speed + pendingRespawn counter we saw from the
+  // authority (each is applied exactly once per change).
+  const lastServerSpdRef = useRef(-1);
+  const lastPendingRespawnRef = useRef(0);
 
   // ─── v1.1 + v6.2.6: multiplayer support ───
   // ROBLOX-STYLE NETWORK OWNERSHIP: this client IS the simulation of its
@@ -1021,8 +1026,14 @@ function GamePlayerCharacter({
     // Input is applied to the local body INSTANTLY below (the same code
     // as singleplayer - in multiplayer this client owns its character).
     if (isWalking) {
-      inputX = (inputX / len) * CHAR_WALK_SPEED * speedMult;
-      inputZ = (inputZ / len) * CHAR_WALK_SPEED * speedMult;
+      // v7: set_player_speed rules write playState.characterSpeed (the
+      // gamehost relays its value in the snapshot's spd field); 0 = the
+      // default CHAR_WALK_SPEED. A PARAMETER for our sim, never a
+      // correction - this client still owns its character.
+      const ruleSpeed = useStudioStore.getState().playState.characterSpeed;
+      const walkSpeed = ruleSpeed > 0 ? ruleSpeed : CHAR_WALK_SPEED;
+      inputX = (inputX / len) * walkSpeed * speedMult;
+      inputZ = (inputZ / len) * walkSpeed * speedMult;
     }
 
     // ─── Velocity-based movement with momentum + air control ───
@@ -1136,8 +1147,13 @@ function GamePlayerCharacter({
         // dying falling edge + tp in the self-correction block snaps the
         // body there (doing it locally too would race the teleport).
         if (!serverLinked) {
-          if (body) world!.teleportCharacterBody({ x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] });
-          playerPos.current = [...spawnRef.current];
+          // v7: a set_spawn_point rule may have moved OUR spawn.
+          const spawnOv = useStudioStore.getState().playState.spawnPointOverride;
+          const home: [number, number, number] = spawnOv
+            ? [spawnOv.x, spawnOv.y, spawnOv.z]
+            : [...spawnRef.current];
+          if (body) world!.teleportCharacterBody({ x: home[0], y: home[1], z: home[2] });
+          playerPos.current = [...home];
           playerVelY.current = 0;
           // v6.4: same respawn void immunity as the server path.
           voidImmunityUntilRef.current = performance.now() + 400;
@@ -1149,6 +1165,26 @@ function GamePlayerCharacter({
         }
         walkPhase.current = 0;
         squashRef.current = 1;
+      }
+    }
+
+    // ─── v7: respawn_player rules (no death - just send us home) ───
+    // The engine bumps playState.pendingRespawn (solo) or the authority
+    // respawns us (server, via respawn()). This is the SOLO path: teleport
+    // to our (possibly rule-moved) spawn at full health.
+    {
+      const pendingRespawn = useStudioStore.getState().playState.pendingRespawn;
+      if (pendingRespawn !== lastPendingRespawnRef.current) {
+        lastPendingRespawnRef.current = pendingRespawn;
+        if (deathTimer.current <= 0) {
+          const spawnOv = useStudioStore.getState().playState.spawnPointOverride;
+          const target = spawnOv
+            ? { x: spawnOv.x, y: spawnOv.y, z: spawnOv.z }
+            : { x: spawnRef.current[0], y: spawnRef.current[1], z: spawnRef.current[2] };
+          applyServerTeleport(target);
+          const maxHp = useStudioStore.getState().playState.characterMaxHealth;
+          useStudioStore.getState().setPlayState({ characterHealth: maxHp, teleportPosition: null });
+        }
       }
     }
 
@@ -1291,6 +1327,13 @@ function GamePlayerCharacter({
         useStudioStore.getState().setPlayState({
           characterHealth: Math.max(0, Math.min(maxHp, selfCorr.hp)),
         });
+      }
+      // v7: rule-driven walk speed (set_player_speed) - a PARAMETER from
+      // the authority, never a position correction. Applied once per
+      // change; our local sim keeps owning the movement itself.
+      if (typeof selfCorr.spd === 'number' && selfCorr.spd !== lastServerSpdRef.current) {
+        lastServerSpdRef.current = selfCorr.spd;
+        useStudioStore.getState().setPlayState({ characterSpeed: selfCorr.spd });
       }
       // The authority healed/respawned mid-death (hp back above 0, dying
       // cleared): cancel the rest of the local death animation.
@@ -1486,6 +1529,9 @@ function GamePlayerCharacter({
         useStudioStore.getState().setPlayState({ characterHealth: 0 });
         startDeath();
         shakeAmount.current = animationsEnabled ? 0.7 : 0;
+        // v7: a solo void death fires on_player_died (while the server is
+        // linked, ITS void check fires the event for everyone).
+        try { weildCodeEngine.handlePlayerDied(weildCodeEngine.getLocalUsername()); } catch { /* rules must never break play */ }
       }
     }
 
@@ -2424,6 +2470,12 @@ export function StudioPlayViewport({
   // characterMaxHealth from the studio store and report the real values.
   const characterHealth = useStudioStore((s) => s.playState.characterHealth);
   const characterMaxHealth = useStudioStore((s) => s.playState.characterMaxHealth);
+  // v7: our username powers the rules engine ($(username), "this player"
+  // targeting and the solo damage/died events).
+  const { user: authUser } = useAuth();
+  useEffect(() => {
+    try { weildCodeEngine.setLocalUsername(authUser?.username); } catch { /* ignore */ }
+  }, [authUser?.username]);
   useEffect(() => {
     if (onHPChange) onHPChange(characterHealth, characterMaxHealth);
   }, [onHPChange, characterHealth, characterMaxHealth]);

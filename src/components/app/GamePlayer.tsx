@@ -503,6 +503,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
 
     // v1.5: game rules fire locally in singleplayer (in multiplayer the
     // gamehost worker fires them authoritatively for every player).
+    // v7: our username feeds the rules engine either way - it powers
+    // $(username) text, "this player" target selectors and the
+    // on_player_damaged / on_player_died events in solo mode.
+    try { weildCodeEngine.setLocalUsername(user.username); } catch { /* rules must never break play */ }
     if (useStudioStore.getState().netcode.mode === 'local') {
       try { weildCodeEngine.handlePlayerJoined(user.username); } catch { /* rules must never break play */ }
     }
@@ -1081,6 +1085,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               yaw: Number(self.rotation?.[1]) || 0,
               hp: Number(self.hp ?? 100),
               dying: !!self.dying,
+              // v7: rule-set walk speed (set_player_speed) - a parameter
+              // for OUR local sim, never a position correction.
+              spd: typeof self.spd === 'number' ? self.spd : undefined,
               // v6.2.6: tp = a forced position (spawn slot / respawn /
               // teleport rule). The wire carries it as a FLAG - the entry's
               // position fields hold the TARGET, so map the flag onto them.
@@ -1168,12 +1175,31 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     };
 
+    // v7: TARGETED screen messages (print_message with a target selector)
+    // arrive on their own channel - the gamehost emits them to the named
+    // players' sockets only, so they never ride the broadcast snapshot.
+    const handleGameMessage = (payload: any) => {
+      if (!payload || typeof payload !== 'object') return;
+      try {
+        useStudioStore.getState().addScreenMessage({
+          message: String(payload.message ?? ''),
+          position: payload.position === 'top' ? 'top' : 'bottom',
+          textColor: String(payload.textColor || '#ffffff'),
+          fontStyle: (payload.fontStyle || 'normal') as any,
+          fontSize: Number(payload.fontSize) || 24,
+          backgroundColor: String(payload.backgroundColor || '#000000'),
+          duration: Number(payload.duration) || 3,
+        });
+      } catch { /* ignore malformed messages */ }
+    };
+
     gameSocket.on("game:players", handlePlayers);
     gameSocket.on("game:playerJoined", handlePlayerJoined);
     gameSocket.on("game:playerMoved", handlePlayerMoved);
     gameSocket.on("game:playerLeft", handlePlayerLeft);
     gameSocket.on("game:chat", handleChat);
     gameSocket.on("game:state", handleState);
+    gameSocket.on("game:message", handleGameMessage);
     gameSocket.on("game:worldState", handleWorldState);
 
     // Route the local character's 0.25 s state reports to the authority
@@ -1212,6 +1238,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       gameSocket.off("game:playerLeft", handlePlayerLeft);
       gameSocket.off("game:chat", handleChat);
       gameSocket.off("game:state", handleState);
+      gameSocket.off("game:message", handleGameMessage);
       gameSocket.off("game:worldState", handleWorldState);
     };
   }, [gameSocket, game.id, user.username, user.avatar, showChatBubble, applyWorldSync]);
