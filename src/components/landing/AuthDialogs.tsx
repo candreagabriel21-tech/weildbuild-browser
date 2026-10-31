@@ -83,7 +83,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
         // v2.1 (user request): new accounts start with the sidebar on the
         // LEFT... (a device-level setting, applied right away)
         try { saveVisualSettings({ sidebar_position: 'left' }); } catch {}
-        // ...and DESKTOP NOTIFICATIONS on — the browser asks for permission
+        // ...and DESKTOP NOTIFICATIONS on, the browser asks for permission
         // once, here (in the exe wrapper it is already granted, so this is a
         // no-op there). If the player denies, the toggle simply stays off
         // in Settings and can be granted any time later.
@@ -131,7 +131,7 @@ export function AuthDialogs({ openSignal = 0 }: { openSignal?: number }) {
             <LogIn className="w-4 h-4 mr-2" />
             Login
           </Button>
-          {/* 1.0.1: the Sign Up button is hidden on phones (< sm) — on narrow
+          {/* 1.0.1: the Sign Up button is hidden on phones (< sm), on narrow
               screens it overlapped the logo/nav row. The big "Join the Fun"
               hero button opens the same register dialog, so nothing is lost. */}
           <Button

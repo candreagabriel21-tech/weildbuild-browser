@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — version sync (v13.3)
+// WeildBuild, version sync (v13.3)
 // ═══════════════════════════════════════════════════════════
 // ONE source of truth: package.json "version".
 // This script stamps that version everywhere else it is needed:
@@ -34,7 +34,7 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) {
 
 let changes = 0;
 
-// 1. splashscreen.html — the tiny version label shown at launch.
+// 1. splashscreen.html, the tiny version label shown at launch.
 //    1.0 era: shows the friendly DISPLAY name ("1.0 PreRelease"), not the
 //    raw semver (package.json keeps 1.0.0 for tauri.conf / Cargo / the
 //    server's version gate). Also removes any em dash (v13.3 cleanup).
@@ -91,7 +91,7 @@ try {
     console.log(`[sync-version] Cargo.lock -> ${version}`);
   }
 } catch {
-  /* no lockfile yet — cargo will create it */
+  /* no lockfile yet, cargo will create it */
 }
 
 console.log(

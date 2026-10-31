@@ -14,12 +14,12 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { User, Check, MoreVertical } from "lucide-react";
 
 // ==================== AVATAR VIEW ====================
-// SIMPLE MODE: the item picker is now the SAME ITEM VIEW AS THE SHOP —
+// SIMPLE MODE: the item picker is now the SAME ITEM VIEW AS THE SHOP.
 // 3D snapshot cards with name + creator + "..." details. The old tiny
 // swatch buttons for faces/shirts/pants are gone; clicking a card
 // wears it. Every account starts owning the whole wardrobe (server
 // grants it at signup and backfills it at login), so there's no buy
-// flow in here — just Wear / Wearing.
+// flow in here, just Wear / Wearing.
 export function AvatarView({ user, items, onUpdate }: { user: UserData; items: ItemData[]; onUpdate: (updates: Partial<UserData>) => Promise<void> }) {
   const [avatarTab, setAvatarTab] = useState<string>("skin");
   const [localAvatar, setLocalAvatar] = useState<AvatarData>({ ...user.avatar });
@@ -57,7 +57,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
 
   // ─── Shop-style item card grid (shared by Faces / Shirts / Pants) ───
   // Same card as the Item Shop: dark preview header, name, creator,
-  // details "..." button — except the action equips instead of buying.
+  // details "..." button, except the action equips instead of buying.
   const itemGrid = (type: "face" | "shirt" | "pants") => {
     const list = ownedItems.filter((i) => i.item_type === type);
     const equippedId =

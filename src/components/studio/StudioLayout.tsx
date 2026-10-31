@@ -19,7 +19,7 @@ import { fpsTier } from '@/lib/fps-status';
 // Replaces the old "WeildCreate" logo + text in the top bar with something
 // actually useful while building: a live FPS counter. Round 10: the counter
 // reads "(fps) FPS - (status)" (e.g. "72 FPS - Perfect") and hovering it
-// shows just the status word — the old color-legend hover description is
+// shows just the status word, the old color-legend hover description is
 // gone. Still doubles as a quick answer to "why is it slow" - if FPS drops
 // when you look at a dense area, it's rendering; if it drops while physics
 // runs, it's simulation.

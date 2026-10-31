@@ -1,6 +1,6 @@
 # WeildBuild on the Web (Vercel)
 
-This folder IS the website/webapp version of WeildBuild — the exact same
+This folder IS the website/webapp version of WeildBuild, the exact same
 Next.js app as the desktop exe and the Android app, built for the browser
 so anyone can try WeildBuild without installing anything.
 
@@ -13,9 +13,9 @@ Everything talks to the official WeildBuild platform servers on Render:
 
 Those URLs are the **built-in defaults** (see `src/lib/server-config.ts`),
 so you do NOT need to set any environment variables for the web version.
-No database, no secrets — the site is a pure client.
+No database, no secrets, the site is a pure client.
 
-**Important:** the server side must be **v1.8.0 or newer** — that is the
+**Important:** the server side must be **v1.8.0 or newer**, that is the
 version that allows `https://*.vercel.app` origins (CORS + origin
 validation). With an older server the site will load but every login will
 be rejected. (See `SERVER-UPGRADE.md` in the server zip.)
@@ -44,7 +44,7 @@ npm run dev
 
 ## Deploy to Vercel (pick one)
 
-### Option A — Vercel CLI (fastest)
+### Option A, Vercel CLI (fastest)
 
 1. `npm i -g vercel` (once)
 2. Open a terminal **in this folder**
@@ -52,15 +52,15 @@ npm run dev
 4. Run `vercel --prod` to go live
 
 No environment variables needed. Your site lands on
-`https://<your-project>.vercel.app` — the server already accepts it.
+`https://<your-project>.vercel.app`, the server already accepts it.
 
-### Option B — GitHub + Vercel dashboard
+### Option B, GitHub + Vercel dashboard
 
 1. Push this folder to a GitHub repository
 2. vercel.com → **Add New → Project** → import that repo
 3. Framework preset: **Next.js** (auto-detected) → **Deploy**
 
-### Option C — Drag & drop (no Git)
+### Option C, Drag & drop (no Git)
 
 vercel.com → **Add New → Project** → drag this folder onto the page
 (Vercel treats it as a Next.js app).
@@ -83,7 +83,7 @@ ALLOWED_ORIGINS=tauri://localhost,http://tauri.localhost,https://play.weildbuild
 
 Everything in the app: accounts, studio, publishing games, multiplayer,
 chat, friends, shop, notifications (bell + tiny pop-ups), moderation
-pop-ups — plus full **desktop notifications** when the browser allows
+pop-ups, plus full **desktop notifications** when the browser allows
 them (Settings → Notifications → *Desktop Notifications*, one tap).
 
 Web-only extras the exe/apk don't have: share-link pages

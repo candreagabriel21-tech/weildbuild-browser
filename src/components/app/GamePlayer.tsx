@@ -102,19 +102,19 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // ─── Round 7: admin chat commands ───
-  // /ban <username> <reason>   — ban a player (server pushes the instant
+  // /ban <username> <reason>  , ban a player (server pushes the instant
   //                              ban pop-up + kicks their sessions)
-  // /warn <username> <reason>  — warn a player (instant warning pop-up)
-  // /show char-hitbox          — toggle the collider debug view
+  // /warn <username> <reason> , warn a player (instant warning pop-up)
+  // /show char-hitbox         , toggle the collider debug view
   // v1.0 (TOP ADMIN ONLY):
-  // /admin <username>          — make that player an admin
-  // /removeadmin <username>    — remove their admin role
+  // /admin <username>         , make that player an admin
+  // /removeadmin <username>   , remove their admin role
   //                              (both also work as "/remove admin <user>")
-  // /removeban <username>      — remove a ban (unban)
+  // /removeban <username>     , remove a ban (unban)
   //                              (also works as "/remove ban <user>")
   // Commands are parsed client-side and NEVER broadcast to the room (a
   // "/ban X reason" must not leak into chat). The REAL permission check
-  // happens server-side on /admin/moderate — the client-side check is UX
+  // happens server-side on /admin/moderate, the client-side check is UX
   // so non-admins get a clean message instead of a raw 403.
   const isAdminUser = user.admin_role === "admin" || user.admin_role === "top_admin";
   const isTopAdminUser = user.admin_role === "top_admin";
@@ -237,7 +237,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   }, [isAdminUser, isTopAdminUser, runModerationCommand, addSystemMessage]);
 
   // Round 8: confirm the players-panel quick-moderate box (ban/warn with a
-  // typed reason — same pipeline as the chat commands).
+  // typed reason, same pipeline as the chat commands).
   const confirmModerate = useCallback(() => {
     if (!moderating) return;
     const reason = modReason.trim();
@@ -334,7 +334,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         if (cancelled) { s.close(); return; }
         setGameSocket(s);
         // v13.11 HONEST STATUS: "offline" used to flash on the very FIRST
-        // connect_error — but during a free-tier cold start the first
+        // connect_error, but during a free-tier cold start the first
         // handshake attempts are EXPECTED to fail while the host boots.
         // Show "waking server…" (connecting) until the socket has either
         // connected once, failed several times in a row, or given up.
@@ -349,7 +349,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         s.on("connect_error", (err) => {
           console.warn("[gamehost] connection error:", err.message);
           if (everConnected || ++initialErrors >= 3) setServerStatus("offline");
-          // else: still the initial handshake (host may be cold-booting) —
+          // else: still the initial handshake (host may be cold-booting).
           // keep showing "waking server…" instead of scaring everyone.
         });
         s.io.on("reconnect_failed", () => setServerStatus("offline"));
@@ -386,7 +386,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           setTimeout(() => { if (!cancelled) void join(); }, 3000);
         } else {
           // v13.11: after the retries are exhausted, SHOW the server's own
-          // message — v1.4.2 join errors name the exact fix (e.g. "No game
+          // message, v1.4.2 join errors name the exact fix (e.g. "No game
           // hosts are registered... set MAIN_SERVER_URL..."), and that
           // belongs in front of the user, not just the console.
           toast({ title: "Could not reach the game server", description: e.message || "Please try again in a minute." });
@@ -679,7 +679,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // the new one loads - keeping every setState out of the effect body.
   const openDmChat = useCallback((p: string) => {
     if (isGuest) return; // v1.0 (r12): no DMs for guests
-    // v2.1: normal players also can't DM a GUEST account — the ephemeral
+    // v2.1: normal players also can't DM a GUEST account, the ephemeral
     // account can never answer (and is deleted on sign-out), so the
     // button simply isn't offered for Guest-NNNN targets.
     if (isGuestUsername(p)) return;
@@ -833,7 +833,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (isGuest) return; // v1.0 (r12): guests can't chat in-game
     if (!chatInput.trim()) return;
     const raw = chatInput.trim();
-    // Round 7: chat commands start with "/" — they are handled locally and
+    // Round 7: chat commands start with "/", they are handled locally and
     // NEVER broadcast to the room (a "/ban X reason" must not leak to chat).
     if (raw.startsWith("/")) {
       handleChatCommand(raw);
@@ -1319,7 +1319,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           serverReady={serverReady}
           showCharacterHitboxes={showHitboxes}
           showRemoteHpBars={showHpBars}
-          /* v2.1: the X on the loading curtain — quit BEFORE the world
+          /* v2.1: the X on the loading curtain, quit BEFORE the world
              finishes loading (stuck server / changed your mind). Same
              exit the Leave button uses: unmount emits game:leave and
              closes the socket, so the player leaves completely. */
@@ -1355,7 +1355,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); setDmChatWith(null); }} data-testid="wb-players-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
             <Users className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
-          {/* Round 8: red admin commands button (admins only) — pops out the
+          {/* Round 8: red admin commands button (admins only), pops out the
               collapsible list of chat commands with tiny explanations. */}
           {isAdminUser && (
             <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); setDmChatWith(null); }}
@@ -1507,7 +1507,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 {chatMessages.map((m) => {
                   const color = getUsernameColor(m.sender);
                   // Round 7: system lines (admin-command feedback) render as
-                  // amber notes with a shield icon — clearly not a player.
+                  // amber notes with a shield icon, clearly not a player.
                   if (m.system) {
                     return (
                       <div key={m.id} className="flex items-start gap-1.5 py-0.5">
@@ -1626,7 +1626,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                         <UserPlus className="w-3 h-3" />
                       </button>
                     )}
-                    {/* Round 8: quick warn / quick ban for admins — opens the
+                    {/* Round 8: quick warn / quick ban for admins, opens the
                         tiny reason box below the list, no command typing. */}
                     {!isMe && isAdminUser && (
                       <>
@@ -1740,7 +1740,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         )}
       </AnimatePresence>
 
-      {/* Round 8: admin commands panel — red button, tiny collapsible list
+      {/* Round 8: admin commands panel, red button, tiny collapsible list
           with a small explanation per command. Clicking a command drops it
           into the chat input, ready to type arguments + Enter. */}
       <AnimatePresence>

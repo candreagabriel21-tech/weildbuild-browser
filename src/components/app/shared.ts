@@ -8,7 +8,7 @@ import type { AvatarData } from "@/lib/store";
 // ==================== GUEST ACCOUNTS ====================
 // v2.1: the server's guest accounts are ALWAYS named "Guest-NNNN" and real
 // registrations can never contain a dash (validateUsername only allows
-// letters/digits/underscore — see server/src/db/users.ts), so this prefix
+// letters/digits/underscore, see server/src/db/users.ts), so this prefix
 // test is a reliable, zero-request way to spot a guest anywhere on the
 // client. Used to hide the social buttons (add friend / block / private
 // message) aimed AT a guest: those actions are meaningless on ephemeral

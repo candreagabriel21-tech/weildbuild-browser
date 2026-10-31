@@ -13,8 +13,69 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Gamepad2, Users, Star, Play, Eye,
-  Search, Sparkles, Hammer, Hand, Info, Calendar, User as UserIcon, RefreshCw
+  Search, Sparkles, Hammer, Hand, Info, Calendar, User as UserIcon, RefreshCw,
+  Gift, Lock,
 } from "lucide-react";
+
+// ═══════════════════════════════════════════════════════════
+// v7.1: PRE-ADDED GAMES
+// ═══════════════════════════════════════════════════════════
+// 4 official games hard-coded into the platform so people can
+// quickly play something even if they don't want to build. The
+// user will provide the actual game definitions (studio state,
+// thumbnail, name, description, max players) to replace the
+// placeholder slots below. When `studioState` is null the card
+// shows a "Coming Soon" badge and the Play button is disabled.
+//
+// TO ADD A REAL GAME: replace the matching entry's fields with
+// real data. `studioState` should be a StudioProjectState object
+// (the same shape the studio publishes). `thumbnail` is an image
+// URL or data URL. `multiplayer` toggles the Multi badge.
+type PreAddedGame = {
+  id: string;
+  name: string;
+  description: string;
+  thumbnail?: string;
+  multiplayer: boolean;
+  maxPlayers: number;
+  // null = not yet provided (card shows "Coming Soon").
+  studioState: any | null;
+};
+
+const PRE_ADDED_GAMES: PreAddedGame[] = [
+  {
+    id: 'preadded-1',
+    name: 'Game 1',
+    description: 'Coming soon - an official WeildBuild game.',
+    multiplayer: false,
+    maxPlayers: 1,
+    studioState: null,
+  },
+  {
+    id: 'preadded-2',
+    name: 'Game 2',
+    description: 'Coming soon - an official WeildBuild game.',
+    multiplayer: false,
+    maxPlayers: 1,
+    studioState: null,
+  },
+  {
+    id: 'preadded-3',
+    name: 'Game 3',
+    description: 'Coming soon - an official WeildBuild game.',
+    multiplayer: true,
+    maxPlayers: 8,
+    studioState: null,
+  },
+  {
+    id: 'preadded-4',
+    name: 'Game 4',
+    description: 'Coming soon - an official WeildBuild game.',
+    multiplayer: true,
+    maxPlayers: 8,
+    studioState: null,
+  },
+];
 
 // ==================== LOBBY VIEW ====================
 export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate }: { user: UserData; games: GameData[]; onPlayGame: (game: GameData) => void; onCreateGame: (game: Partial<GameData>) => Promise<GameData | null>; onOpenCreate: () => void }) {
@@ -32,7 +93,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   // games saved without the field count as singleplayer.
   const [gameFilter, setGameFilter] = useState<string>("all");
   // v2.1: the game whose details are open in the info pop-up (the tiny
-  // "i" button on a game card — who made it, when it was uploaded, the
+  // "i" button on a game card, who made it, when it was uploaded, the
   // description, plays, and a big green Play button).
   const [infoGame, setInfoGame] = useState<GameData | null>(null);
   const { toast } = useToast();
@@ -215,8 +276,113 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
         )}
       </AnimatePresence>
 
-      {/* The old webuy/items/games/friends stat cards are gone (declutter) —
-          the page jumps straight to Featured Games. */}
+      {/* v7.1: PRE-ADDED GAMES. 4 official games hard-coded into the
+          platform so people can quickly play something even if they
+          don't want to build. The placeholder slots show a "Coming
+          Soon" badge until the real game data is filled in. */}
+      <section>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="wb-title text-xl sm:text-2xl flex items-center gap-2">
+            <Gift className="w-5 h-5 text-[#5865f2]" />
+            Pre-added Games
+          </h3>
+          <span className="wb-tag wb-tag-cyan hidden sm:inline-flex">
+            Official picks
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {PRE_ADDED_GAMES.map((game, i) => {
+            const ready = game.studioState !== null;
+            return (
+              <motion.div
+                key={game.id}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.05 }}
+              >
+                <Card className="wb-card wb-card-lift group overflow-hidden flex flex-col">
+                  <div
+                    className={`h-32 wb-thumb-${(i % 6) + 1} flex items-center justify-center relative overflow-hidden border-b-[2.5px] border-[var(--wb-ink)]`}
+                  >
+                    {game.thumbnail ? (
+                      <img
+                        src={game.thumbnail}
+                        alt={game.name}
+                        className="absolute inset-0 w-full h-full object-cover"
+                        loading="lazy"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    ) : (
+                      <Gamepad2 className="w-10 h-10 text-white/70 drop-shadow-[0_2px_0_rgba(36,30,99,0.4)]" />
+                    )}
+                    {game.multiplayer && (
+                      <span className="wb-tag wb-tag-cyan absolute top-2 right-2">
+                        <Users className="w-3 h-3" /> Multi
+                      </span>
+                    )}
+                    {!ready && (
+                      <span className="wb-tag wb-tag-yellow absolute top-2 left-2">
+                        <Lock className="w-3 h-3" /> Soon
+                      </span>
+                    )}
+                  </div>
+                  <CardContent className="p-3 flex-1 flex flex-col">
+                    <h4
+                      className="font-extrabold truncate"
+                      style={{ fontFamily: "var(--font-display)" }}
+                    >
+                      {moderateText(game.name)}
+                    </h4>
+                    <p className="text-xs text-[var(--wb-text-secondary)] mt-1">
+                      by WeildBuild
+                    </p>
+                    <div className="flex items-center gap-3 mt-2 text-xs text-[var(--wb-text-muted)] font-semibold">
+                      <span className="flex items-center gap-1">
+                        <Users className="w-3.5 h-3.5" /> {game.maxPlayers} max
+                      </span>
+                    </div>
+                    <Button
+                      onClick={() => {
+                        if (!ready) {
+                          toast({
+                            title: "Coming soon!",
+                            description: "This official game isn't ready yet.",
+                          });
+                          return;
+                        }
+                        // v7.1: when the real studioState is provided,
+                        // build a GameData object and launch it via the
+                        // same onPlayGame path the Featured Games use.
+                        playClickSound();
+                        onPlayGame({
+                          id: game.id,
+                          name: game.name,
+                          description: game.description,
+                          creator: 'WeildBuild',
+                          plays: 0,
+                          multiplayer: game.multiplayer,
+                          max_players: game.maxPlayers,
+                          public: true,
+                          studioState: game.studioState,
+                        } as GameData);
+                      }}
+                      className="wb-btn wb-btn-green w-full mt-3 h-9 gap-1.5"
+                      disabled={!ready}
+                    >
+                      <Play className="w-4 h-4 fill-current" /> Play
+                    </Button>
+                  </CardContent>
+                </Card>
+              </motion.div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* The old webuy/items/games/friends stat cards are gone (declutter).
+          The page jumps straight to Featured Games. */}
 
       <section>
         <div className="flex items-center justify-between mb-4">
@@ -276,7 +442,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {featuredGames.map((game, i) => (
               <motion.div key={game.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
-                {/* v2.1: the CARD itself no longer auto-plays on click — the
+                {/* v2.1: the CARD itself no longer auto-plays on click, the
                     big green PLAY button does (new players always know what
                     to press), and the tiny "i" button opens the game's
                     details (creator, upload date, description, plays). */}
@@ -299,7 +465,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                     )}
                     {game.multiplayer && <span className="wb-tag wb-tag-cyan absolute top-2 right-2"><Users className="w-3 h-3" /> Multi</span>}
                     {i === 0 && <span className="wb-tag wb-tag-yellow absolute top-2 left-2"><Star className="w-3 h-3 fill-current" /> HOT</span>}
-                    {/* tiny info button — who made it, when, description.
+                    {/* tiny info button, who made it, when, description.
                         v2.0.1: the ICON gets an explicit arbitrary white
                         (NOT the .text-white class) - the Classic light-mode
                         remap re-inks .text-white elements, which left the
@@ -329,7 +495,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
         )}
       </section>
 
-      {/* v2.1: GAME INFO pop-up — the tiny "i" button's payload. Who made
+      {/* v2.1: GAME INFO pop-up, the tiny "i" button's payload. Who made
           it, when it was uploaded, the description and plays, plus the big
           green Play button so you can jump straight in from here. */}
       <AnimatePresence>

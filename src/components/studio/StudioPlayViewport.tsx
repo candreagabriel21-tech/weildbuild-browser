@@ -148,15 +148,15 @@ function syncHitboxYaw(body: { quaternion: any; previousQuaternion: any; interpo
 // ═══════════════════════════════════════════════════════════════════
 // Round 7: character hitbox debug view ("/show char-hitbox" command)
 // ═══════════════════════════════════════════════════════════════════
-// Draws the REAL physics collider around every character — the same PILL
+// Draws the REAL physics collider around every character, the same PILL
 // (capsule) body physics.ts addCharacterBody() builds: the feet sphere
 // extended all the way to the head at the same radius (internally a stack
 // of overlapping spheres; the debug view draws the exact capsule shape).
 // Green = the local player (live body size + yaw from the physics world),
-// cyan = remote players (default hitbox size — remotes don't broadcast a
+// cyan = remote players (default hitbox size, remotes don't broadcast a
 // custom CharacterRoot size, so the default is the best approximation).
-const HITBOX_DEBUG_LOCAL_COLOR = 0x22ff44;   // green — you
-const HITBOX_DEBUG_REMOTE_COLOR = '#22d3ee'; // cyan  — everyone else
+const HITBOX_DEBUG_LOCAL_COLOR = 0x22ff44;   // green, you
+const HITBOX_DEBUG_REMOTE_COLOR = '#22d3ee'; // cyan , everyone else
 
 /** Mirror of the pill math in physics.ts addCharacterBody() so the debug
  * wireframe matches the collider exactly for any hitbox size. The capsule
@@ -669,7 +669,7 @@ function GamePlayerCharacter({
   // ─── Round 7: hitbox debug view (/show char-hitbox) ───
   // Mirrored to a ref so the frame loop can create/remove the debug group
   // without re-subscribing; the group itself lives directly in the scene
-  // (NOT inside groupRef — the visible body squashes/stretches, the collider
+  // (NOT inside groupRef, the visible body squashes/stretches, the collider
   // doesn't, so it must not inherit that scale).
   const showHitboxRef = useRef(false);
   useEffect(() => { showHitboxRef.current = !!showCharacterHitboxes; }, [showCharacterHitboxes]);
@@ -716,7 +716,7 @@ function GamePlayerCharacter({
       }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
-      // NOTE: no typing guard on keyup (v13.3) — see Viewport3D.tsx for why.
+      // NOTE: no typing guard on keyup (v13.3), see Viewport3D.tsx for why.
       // Clearing a key on keyup is always safe; guarding it causes stuck keys.
       const key = e.key.toLowerCase();
       keysDown.current.delete(key);
@@ -747,7 +747,7 @@ function GamePlayerCharacter({
       // v2.1 SCROLL FIX: only zoom the camera when the wheel scrolls over
       // the GAME CANVAS itself. The listener lives on window, so without
       // this gate it swallowed (preventDefault) EVERY wheel event on the
-      // page — including the ones meant to scroll pop-ups (the player
+      // page, including the ones meant to scroll pop-ups (the player
       // profile modal, in-game settings, the DM card...), which made those
       // unscrollable while a game was running.
       if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target))) return;
@@ -759,7 +759,7 @@ function GamePlayerCharacter({
       else if (newDist >= 4) firstPersonRef.current = false;
       if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
     };
-    // v2.1: same gate for the context menu — right-click stays free inside
+    // v2.1: same gate for the context menu, right-click stays free inside
     // pop-ups (copy a username, open in new tab...) and is only suppressed
     // over the play canvas, where it used to fight the camera drag.
     const handleContextMenu = (e: MouseEvent) => {
@@ -1422,7 +1422,7 @@ function GamePlayerCharacter({
       const dbg = hitboxDebugRef.current;
       if (dbg && world && body) {
         // world.characterSize is the LIVE collider size (set when
-        // addCharacterBody ran — includes a custom CharacterRoot).
+        // addCharacterBody ran, includes a custom CharacterRoot).
         const m = hitboxPillMath(world.characterSize);
         const pill = dbg.getObjectByName('wb-hitbox-pill') as THREE.Mesh | null;
         if (pill) {
@@ -1486,7 +1486,12 @@ function GamePlayerCharacter({
         if (!touchedPartsRef.current.has(id)) newlyTouched.push(id);
       }
       for (const id of newlyTouched) {
-        weildCodeEngine.handleTouch(id, 'player');
+        // v7.1: pass the local username so the new playerNames filter
+        // can match against it in Test Play. (In server-authoritative
+        // multiplayer this whole block is skipped - the server fires
+        // when_touched('player') itself with the touching player's
+        // username as actor.)
+        weildCodeEngine.handleTouch(id, 'player', weildCodeEngine.getLocalUsername());
       }
       touchedPartsRef.current = stillTouched;
     }
@@ -2212,7 +2217,7 @@ function RemotePlayerCharacter({
         walkPhaseRef={walkPhaseRef}
         isJumpingRef={isJumpingRef}
       />
-      {/* Round 7 /show char-hitbox: the remote collider (cyan) — a child of
+      {/* Round 7 /show char-hitbox: the remote collider (cyan), a child of
           the feet-positioned group, so it inherits position + yaw. The pill
           spans the full default hitbox height, centered at its middle. */}
       {showHitbox && (
@@ -2430,16 +2435,16 @@ export interface StudioPlayViewportProps {
    * / Test Play / solo fallback never wait on a server). */
   serverReady?: boolean;
   /** Round 7 admin command "/show char-hitbox": draw the physics collider
-   * (box + sled sphere) around every character — green for the local
+   * (box + sled sphere) around every character, green for the local
    * player, cyan for remotes. */
   showCharacterHitboxes?: boolean;
   /** v6.2.2: show a small HP bar above every OTHER player's head in
    * multiplayer (user setting; your own HP stays in the corner HUD). */
   showRemoteHpBars?: boolean;
-  /** v2.1: the loading curtain's X button — quit the game BEFORE it
+  /** v2.1: the loading curtain's X button, quit the game BEFORE it
    * finishes loading (a stuck/slow server, or you changed your mind).
    * The parent's exit path unmounts the player, which leaves the
-   * instance and closes the socket — the player leaves completely. */
+   * instance and closes the socket, the player leaves completely. */
   onQuitLoading?: () => void;
 }
 

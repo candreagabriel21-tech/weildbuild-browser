@@ -1,14 +1,24 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild - Server connection pop-up
+// WeildBuild - Server connection pop-up (v7.1 restyle)
 // ═══════════════════════════════════════════════════════════
-// Appears when the app cannot talk to the Main Server, and
-// explains WHY in plain English (no internet, server asleep,
-// server busy, server error). It retries automatically every
-// 20 seconds and closes itself the moment the server answers.
+// Appears when the app cannot talk to the Main Server. Explains
+// WHY in plain English (no internet, server asleep, server busy,
+// server error), with a green Retry button and a red Continue
+// button.
+//
+// v7.1 FIX: "Continue" now enters SILENT RETRY mode. The old
+// popup re-appeared every 20 seconds on each failed auto-retry,
+// which was unusable when the connection was actually down - you
+// couldn't read anything in the lobby because the modal kept
+// stealing focus. Now after Continue, auto-retry keeps running
+// in the background; on success it silently clears and goes back
+// to normal; on failure it stays quiet (no pop-up). Any new
+// CONNECTION_FAILED_EVENT or `offline` event is also ignored
+// while silent mode is active.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   WifiOff,
@@ -18,6 +28,7 @@ import {
   Users,
   Zap,
   RefreshCw,
+  AlertTriangle,
 } from "lucide-react";
 import { API_URL } from "@/lib/server-config";
 import {
@@ -39,25 +50,45 @@ const ISSUE_ICONS: Record<ConnectionIssue["kind"], typeof WifiOff> = {
   unreachable: CloudOff,
 };
 
-const ISSUE_COLORS: Record<ConnectionIssue["kind"], string> = {
-  offline: "bg-red-500/15 text-red-400",
-  timeout: "bg-amber-500/15 text-amber-400",
-  busy: "bg-amber-500/15 text-amber-400",
-  "rate-limited": "bg-amber-500/15 text-amber-400",
-  "server-error": "bg-red-500/15 text-red-400",
-  unreachable: "bg-red-500/15 text-red-400",
+const ISSUE_TAG_CLASS: Record<ConnectionIssue["kind"], string> = {
+  offline: "wb-tag wb-tag-red",
+  timeout: "wb-tag wb-tag-yellow",
+  busy: "wb-tag wb-tag-yellow",
+  "rate-limited": "wb-tag wb-tag-yellow",
+  "server-error": "wb-tag wb-tag-red",
+  unreachable: "wb-tag wb-tag-red",
 };
 
 export function ServerConnectionPopup() {
   const [issue, setIssue] = useState<ConnectionIssue | null>(null);
   const [checking, setChecking] = useState(false);
+  // v7.1: when true, the popup stays closed and auto-retry runs
+  // silently. Cleared the moment a check succeeds.
+  const [silentMode, setSilentMode] = useState(false);
+  const silentModeRef = useRef(false);
+  useEffect(() => { silentModeRef.current = silentMode; }, [silentMode]);
 
   // Ping the server; close the pop-up if it answers.
   const runCheck = useCallback(async () => {
     setChecking(true);
     try {
       const result = await checkMainServer();
-      setIssue(result);
+      if (result === null) {
+        // Server answered - we're back online. Clear the issue and
+        // exit silent mode regardless of which mode we were in.
+        setIssue(null);
+        setSilentMode(false);
+      } else {
+        // Check failed. In silent mode, keep the popup closed and
+        // just remember the issue internally (so a future non-silent
+        // trigger can show it). Not in silent mode? Show the popup.
+        if (!silentModeRef.current) {
+          setIssue(result);
+        } else {
+          // Silent mode: remember the latest issue but don't show.
+          setIssue(null);
+        }
+      }
     } finally {
       setChecking(false);
     }
@@ -66,6 +97,8 @@ export function ServerConnectionPopup() {
   // Any request in the app that failed to reach the server
   useEffect(() => {
     const onFailed = (e: Event) => {
+      // v7.1: ignore failure events while in silent mode.
+      if (silentModeRef.current) return;
       const detail = (e as CustomEvent<ConnectionIssue>).detail;
       if (detail) setIssue(detail);
     };
@@ -75,7 +108,11 @@ export function ServerConnectionPopup() {
 
   // The browser itself going offline / coming back online
   useEffect(() => {
-    const onOffline = () => setIssue(OFFLINE_ISSUE);
+    const onOffline = () => {
+      // v7.1: ignore offline events while in silent mode.
+      if (silentModeRef.current) return;
+      setIssue(OFFLINE_ISSUE);
+    };
     const onOnline = () => runCheck();
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
@@ -85,34 +122,57 @@ export function ServerConnectionPopup() {
     };
   }, [runCheck]);
 
-  // Auto-retry every 20 seconds while the pop-up is open
+  // Auto-retry every 20 seconds. In silent mode this still runs
+  // (so we reconnect the moment the server comes back), but the
+  // popup stays closed on failure.
   useEffect(() => {
-    if (!issue) return;
-    const timer = setInterval(() => runCheck(), AUTO_RETRY_MS);
+    const timer = setInterval(() => {
+      // Always ping - the runCheck callback handles silent mode.
+      void runCheck();
+    }, AUTO_RETRY_MS);
     return () => clearInterval(timer);
-  }, [issue, runCheck]);
+  }, [runCheck]);
 
-  // v1.4.7: the moment the pop-up appears, the player is kicked out of
-  // any game and sent home - a game without a connection is unplayable
-  // anyway, and the pop-up must never sit on top of a running game.
-  // (page.tsx listens: real games go to the home page, Test Play drops
-  // back into the studio so the work-in-progress survives.)
+  // v1.4.7: the moment the pop-up appears, the player is kicked
+  // out of any game and sent home - a game without a connection is
+  // unplayable anyway, and the pop-up must never sit on top of a
+  // running game. (page.tsx listens: real games go to the home
+  // page, Test Play drops back into the studio so the work-in-
+  // progress survives.) Silent mode skips this: the user already
+  // chose to continue, so don't kick them out again.
   useEffect(() => {
-    if (issue) dispatchForceHome();
-  }, [issue]);
+    if (issue && !silentMode) dispatchForceHome();
+  }, [issue, silentMode]);
+
+  const handleRetry = useCallback(() => {
+    // Manual retry: leave silent mode and check immediately. If the
+    // check succeeds, the popup closes. If it fails, the popup
+    // stays open (user-initiated, not silent).
+    setSilentMode(false);
+    void runCheck();
+  }, [runCheck]);
+
+  const handleContinue = useCallback(() => {
+    // v7.1: enter silent mode. The popup closes immediately. Auto-
+    // retry keeps running in the background; on success it clears
+    // silent mode and we're back to normal. On failure, the popup
+    // stays closed (no more "pops up again after a few seconds").
+    setSilentMode(true);
+    setIssue(null);
+  }, []);
 
   const Icon = issue ? ISSUE_ICONS[issue.kind] : CloudOff;
-  const color = issue ? ISSUE_COLORS[issue.kind] : "";
+  const tagClass = issue ? ISSUE_TAG_CLASS[issue.kind] : "wb-tag";
 
   return (
     <AnimatePresence>
-      {issue && (
+      {issue && !silentMode && (
         <motion.div
           key="wb-connection-overlay"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#241e63]/60 backdrop-blur-sm p-4"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="wb-connection-title"
@@ -122,58 +182,63 @@ export function ServerConnectionPopup() {
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.95, opacity: 0 }}
             transition={{ type: "spring", stiffness: 300, damping: 26 }}
-            className="max-w-md w-full bg-slate-900/95 border border-slate-700 rounded-2xl p-8 text-center shadow-2xl"
+            className="wb-card w-full max-w-md p-6 text-center"
           >
-            <div
-              className={`w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center ${color}`}
-            >
-              <Icon className="w-8 h-8" />
+            {/* Icon badge */}
+            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[var(--wb-card-2)] border-[2.5px] border-[var(--wb-ink)] flex items-center justify-center shadow-[0_3px_0_var(--wb-ink)]">
+              <Icon className="w-8 h-8 text-[#ff5c5c]" />
             </div>
 
+            {/* Header (always "No Internet Connection!" per spec) */}
             <h1
               id="wb-connection-title"
-              className="text-xl font-bold text-white mb-1"
+              className="wb-title text-2xl mb-2 flex items-center justify-center gap-2"
             >
-              Cannot connect to WeildBuild
+              <AlertTriangle className="w-5 h-5 text-[#ff5c5c]" />
+              No Internet Connection!
             </h1>
-            <p className="text-indigo-300 text-sm font-semibold mb-2">
-              {issue.title}
-            </p>
-            <p className="text-slate-400 text-sm leading-relaxed mb-2">
-              {issue.message}
-            </p>
-            {issue.hint && (
-              <p className="text-slate-500 text-xs leading-relaxed mb-6">
-                {issue.hint}
-              </p>
-            )}
 
-            <div className="flex items-center justify-center gap-2 mb-5">
+            {/* Reason: issue kind tag + title + message + hint */}
+            <div className="mb-5 space-y-2">
+              <span className={`${tagClass} inline-flex`}>
+                {issue.title}
+              </span>
+              <p className="text-sm text-[var(--wb-text-secondary)] font-semibold leading-relaxed">
+                {issue.message}
+              </p>
+              {issue.hint && (
+                <p className="text-xs text-[var(--wb-text-muted)] leading-relaxed">
+                  {issue.hint}
+                </p>
+              )}
+            </div>
+
+            {/* Action buttons: green Retry + red Continue */}
+            <div className="flex items-center gap-3 mb-4">
               <button
-                onClick={runCheck}
+                onClick={handleRetry}
                 disabled={checking}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold rounded-xl transition-colors"
+                className="wb-btn wb-btn-green flex-1 h-11 gap-2 disabled:opacity-60"
               >
-                <RefreshCw
-                  className={`w-4 h-4 ${checking ? "animate-spin" : ""}`}
-                />
-                {checking ? "Checking..." : "Try again"}
+                <RefreshCw className={`w-4 h-4 ${checking ? "animate-spin" : ""}`} />
+                {checking ? "Checking..." : "Retry"}
               </button>
               <button
-                onClick={() => setIssue(null)}
-                className="px-4 py-2.5 text-slate-400 hover:text-slate-200 text-sm font-medium rounded-xl hover:bg-slate-800/70 transition-colors"
+                onClick={handleContinue}
+                className="wb-btn wb-btn-red flex-1 h-11"
               >
-                Continue anyway
+                Continue
               </button>
             </div>
 
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              Retrying automatically every 20 seconds. This pop-up closes by
-              itself once the server answers.
+            <p className="text-[11px] text-[var(--wb-text-muted)] leading-relaxed">
+              Retrying automatically every 20 seconds. Press{" "}
+              <span className="font-bold">Continue</span> to keep using
+              WeildBuild while we reconnect silently.
             </p>
-            <p className="text-[11px] text-slate-600 mt-1">
+            <p className="text-[11px] text-[var(--wb-text-muted)] mt-1">
               Server:{" "}
-              <span className="font-mono text-slate-500">{API_URL}</span>
+              <span className="font-mono">{API_URL}</span>
             </p>
           </motion.div>
         </motion.div>

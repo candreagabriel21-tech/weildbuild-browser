@@ -510,7 +510,7 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
   // every friend action button is replaced with a signup hint.
   const isGuestViewer = !!currentUser.is_guest;
   // v2.1: the TARGET is a guest account (Guest-NNNN). Viewing stays open,
-  // but the social buttons (add friend / block / message) are hidden —
+  // but the social buttons (add friend / block / message) are hidden.
   // those actions are meaningless on an ephemeral account that is
   // deleted on sign-out.
   const targetIsGuest = !!targetData?.is_guest || isGuestUsername(targetUsername);
@@ -588,7 +588,7 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
 
               <CardContent className="p-5 space-y-4">
                 {/* v2.1: the social buttons moved ABOVE the cards (easy to
-                    reach — they used to live under two tall info cards).
+                    reach, they used to live under two tall info cards).
                     Also hidden entirely when the TARGET is a guest
                     account: add friend / block are meaningless there. */}
                 <div className="flex flex-wrap gap-2">
@@ -629,7 +629,7 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
                   )}
                 </div>
 
-                {/* v2.1: the ITEMS stat is gone (user request) — Friends and
+                {/* v2.1: the ITEMS stat is gone (user request), Friends and
                     Role stay, two per row, with truncation-safe sizing (the
                     old 4-column grid clipped the numbers against the icon). */}
                 <div className="grid grid-cols-2 gap-3">

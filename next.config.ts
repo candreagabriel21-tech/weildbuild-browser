@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
   // the sandbox web-preview gateway (dev-only concern; ignored in prod).
   allowedDevOrigins: ["localhost", "127.0.0.1", "*.space-z.ai"],
   // WB_PREVIEW (sandbox web preview): proxy the REST API through the Next.js
-  // server itself so the browser only ever talks to ONE origin — no CORS,
+  // server itself so the browser only ever talks to ONE origin, no CORS,
   // no hardcoded host. The realtime/game sockets go through the sandbox
   // gateway's ?XTransformPort query instead (see mapSocketUrl in
   // src/lib/server-config.ts). Unset (Vercel prod / normal dev) → no

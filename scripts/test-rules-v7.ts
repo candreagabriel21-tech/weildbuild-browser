@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════
-// WeildBuild — v7 rules engine test (the full command audit)
+// WeildBuild, v7 rules engine test (the full command audit)
 // ═══════════════════════════════════════════════════════════════════
 // Covers everything the v7 code editor + engine added, and the four
 // "commands skip" bugs that were found in the old engine:

@@ -2765,7 +2765,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       fullPassAccumRef.current = 0;
       currentObjects.forEach((obj) => {
         if (!isPart(obj) || obj.isCharacterPart) return;
-        const body = world.bodies.get(obj.id);
+        let body = world.bodies.get(obj.id);
         if (!body) {
           // Part created during play (WeildCode create_part / a server
           // partUpdate / the world sync) - add it (proxy in server mode).
@@ -2787,6 +2787,24 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
             activeIds.add(obj.id);
             body.isAwake = true;
           }
+        }
+        // v7.1 FIX: canCollide flipped by a rule (modify_property) or the
+        // properties panel. syncFromPart only updates the JS body's flag -
+        // the CANNON body's collision filters and existence are stale until
+        // we push the change through refreshBodyCanCollide. Without this
+        // call, a part made non-collidable mid-game kept colliding, and a
+        // part made collidable mid-game (that started non-collidable) had
+        // no cannon body to collide with.
+        if (body.canCollide !== obj.canCollide) {
+          try { world.refreshBodyCanCollide(obj); } catch { /* never kill the pass */ }
+          // refreshBodyCanCollide may have re-created the body entry
+          // (false -> true with no cannon body). Re-fetch so the next
+          // checks read the LIVE body, not the stale one.
+          const refreshed = world.bodies.get(obj.id);
+          if (!refreshed) return; // forEach callback: skip to next part
+          // Preserve the dirty flag from the previous body.
+          refreshed._anchoredDirty = body._anchoredDirty;
+          body = refreshed;
         }
         // Anchored part moved by rules/editor during play -> push to cannon.
         // (Server mode: only for parts the stream does NOT own - the stream
@@ -3009,6 +3027,46 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     // is rendered).
     world.step(dt);
 
+    // v7.1: client-side when_touched('parts') firing. The server-side
+    // authority has its own version of this in world-runtime.ts; in Test
+    // Play (single-player) we need to fire it here so 'parts' touch rules
+    // work without a server. Fires on the LANDING FRAME (the step a part
+    // transitions from !grounded to grounded) - same semantics as the
+    // server. Skipped in server mode (the authority owns it).
+    if (!serverMode) {
+      const currentObjects2 = useStudioStore.getState().objects;
+      for (const id of activeIds) {
+        const body = world.bodies.get(id);
+        if (!body || body.anchored) continue;
+        const wasGrounded = (body as any)._wasGrounded === true;
+        if (body.isGrounded && !wasGrounded) {
+          // Fire on the moving part itself (legacy semantics: "I touched
+          // something"). No actorName - the thing it landed on is unknown
+          // here (could be terrain, the baseplate, or another part).
+          try { weildCodeEngine.handleTouch(id, 'parts'); } catch { /* never kill the loop */ }
+          // Also fire on the part it landed on (correct "something touched
+          // me" semantics), passing the touching part's name as actorName
+          // so the new partNames filter works.
+          const idHalfH = body.size.y / 2;
+          const idBottom = body.position.y - idHalfH;
+          const idObj = currentObjects2.get(id);
+          const touchingName = idObj && isPart(idObj) ? idObj.name : undefined;
+          world.bodies.forEach((other) => {
+            if (other.id === id) return;
+            if (!other.canCollide) return;
+            const dx = Math.abs(other.position.x - body.position.x);
+            const dz = Math.abs(other.position.z - body.position.z);
+            if (dx > (other.size.x + body.size.x) / 2 + 0.05) return;
+            if (dz > (other.size.z + body.size.z) / 2 + 0.05) return;
+            const otherTop = other.position.y + other.size.y / 2;
+            if (Math.abs(otherTop - idBottom) > 0.25) return;
+            try { weildCodeEngine.handleTouch(other.id, 'parts', undefined, touchingName); } catch { /* never kill the loop */ }
+          });
+        }
+        (body as any)._wasGrounded = body.isGrounded;
+      }
+    }
+
     // Update water state (only for active bodies - anchored parts don't float)
     const currentTerrainSettings = useStudioStore.getState().terrainSettings;
     const currentShowTerrain = useStudioStore.getState().showTerrain;
@@ -3180,7 +3238,9 @@ export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.Mu
         if (!touchedRef.current.has(body.id)) newlyTouched.push(body.id);
       }
       for (const id of newlyTouched) {
-        weildCodeEngine.handleTouch(id, 'player');
+        // v7.1: pass the local username so the new playerNames filter
+        // can match against it in Test Play.
+        weildCodeEngine.handleTouch(id, 'player', weildCodeEngine.getLocalUsername());
       }
       touchedRef.current = stillTouched;
     }
@@ -3342,8 +3402,17 @@ function SimulationOnly() {
     // here - skip the vast majority with cheap early-outs.
     currentObjects.forEach((obj) => {
       if (!isPart(obj)) return;
-      const body = world.bodies.get(obj.id);
+      let body = world.bodies.get(obj.id);
       if (!body) return;
+
+      // v7.1 FIX: canCollide flipped by a rule (modify_property) or the
+      // properties panel. Push the change into the CANNON body (filters +
+      // body creation/removal) so the part actually starts/stops colliding.
+      if (body.canCollide !== obj.canCollide) {
+        try { world.refreshBodyCanCollide(obj); } catch { /* never kill the pass */ }
+        body = world.bodies.get(obj.id);
+        if (!body) return;
+      }
 
       const storeMovers = obj.bodyMovers || [];
       if (storeMovers.length === 0 && body.bodyMovers.length === 0 && body.anchored === obj.anchored) {

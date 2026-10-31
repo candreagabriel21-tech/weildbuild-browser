@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════
-// WeildBuild — v7 Code editor smoke E2E (in-house editor, no Blockly)
+// WeildBuild, v7 Code editor smoke E2E (in-house editor, no Blockly)
 // ═══════════════════════════════════════════════════════════════════
 // Boots the studio against a dev server, opens the Code editor and
 // exercises the core flows that must never regress:
@@ -34,7 +34,7 @@ async function main() {
   const body = await page.textContent('body');
 
   // 1. Our editor chrome (not Blockly's toolbox injection).
-  if (!body.includes('Events — start a rule')) throw new Error('palette header missing - the new editor did not mount');
+  if (!body.includes('Events, start a rule')) throw new Error('palette header missing - the new editor did not mount');
   if ((await page.getByPlaceholder('Search blocks...').count()) !== 1) throw new Error('search box missing');
   if (!body.includes('Game rules')) throw new Error('mode toggle missing');
   console.log('✓ 1. the in-house editor mounted (palette + search + modes)');

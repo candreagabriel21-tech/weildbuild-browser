@@ -13,11 +13,11 @@ const CreateStudio = dynamic(
 );
 
 // ═══════════════════════════════════════════════════════════════════
-// /studio — the studio at www.<your-domain>.com/studio, for everyone.
+// /studio, the studio at www.<your-domain>.com/studio, for everyone.
 //
 // v2.1 (user request): visiting /studio while NOT logged into an
 // account now starts a GUEST session automatically (Guest-NNNN) and
-// opens the editor anyway — building is never behind a login wall.
+// opens the editor anyway, building is never behind a login wall.
 // Logged-in users go straight in; guests get a small "guest mode"
 // hint bar on top (their session is deleted on sign out, exactly
 // like the Continue as Guest flow on the landing page).
@@ -47,7 +47,7 @@ export default function StudioPage() {
   const { isLoggedIn, refreshUser, loginAsGuest, user } = useAuth();
   // "checking" = deciding which session this browser gets (restored user
   // vs guest), "ready" = the studio may mount, "offline" = the server
-  // could not be reached — the studio still opens fully local.
+  // could not be reached, the studio still opens fully local.
   const [phase, setPhase] = useState<'checking' | 'ready' | 'offline'>('checking');
 
   useEffect(() => {
@@ -80,7 +80,7 @@ export default function StudioPage() {
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden">
-      {/* Guest mode hint bar — only for the auto-created guest session. */}
+      {/* Guest mode hint bar, only for the auto-created guest session. */}
       {user?.is_guest && (
         <div
           className="shrink-0 flex items-center justify-center gap-2 px-4 py-1.5 text-xs font-bold"
@@ -96,7 +96,7 @@ export default function StudioPage() {
           className="shrink-0 flex items-center justify-center gap-2 px-4 py-1.5 text-xs font-bold"
           style={{ background: 'linear-gradient(180deg, #ff9a8a, #ff6b5e)', color: '#fff', borderBottom: '2.5px solid #0a0724' }}
         >
-          Could not reach the WeildBuild server — the studio is running offline on this device.
+          Could not reach the WeildBuild server, the studio is running offline on this device.
         </div>
       )}
       <div className="flex-1 min-h-0">

@@ -1,7 +1,7 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// WeildBuild — CODE EDITOR (v7 — built in-house, no Blockly)
+// WeildBuild, CODE EDITOR (v7, built in-house, no Blockly)
 // ═══════════════════════════════════════════════════════════════════
 // The old editor embedded Google's Blockly ("Google's style", buggy,
 // fought the platform's look). This one is OURS:
@@ -21,7 +21,7 @@
 //
 // • Roblox-style vertical stacks: a rule = one trigger hat + a column of
 //   action blocks. if/else, repeat and tell_object open nested columns.
-// • It edits the WeildCodeRule JSON DIRECTLY — the exact model the
+// • It edits the WeildCodeRule JSON DIRECTLY, the exact model the
 //   engine runs and projects save, so nothing is lost in a compile step
 //   and old rules open unchanged (advanced text rules are kept as-is).
 // • Drag & drop (HTML5) + ↑/↓/⧉/🗑 buttons on every block, so nothing
@@ -460,6 +460,30 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
     if (rules.length > 0) addConsoleMessage('success', `[Code] Applied ${rules.length} rule(s).`);
   }, [mode, addConsoleMessage]);
 
+  // v7.1 FIX: persist the draft BEFORE Test Play / Simulate starts. The
+  // old CodeEditor only wrote the draft back to the store on close or
+  // mode switch, so a user who edited a rule and immediately clicked
+  // "Test Play" (without closing the panel) got the OLD rules in the
+  // test, not the ones they just wrote. This effect watches the play /
+  // simulate flags and pushes the draft into the store the instant they
+  // flip to true, so the test always runs the latest edits.
+  useEffect(() => {
+    const unsub = useStudioStore.subscribe((s, prev) => {
+      const starting =
+        (!prev.playState.isPlaying && s.playState.isPlaying) ||
+        (!prev.simulationState.isSimulating && s.simulationState.isSimulating);
+      if (starting) {
+        try {
+          // Reset appliedRef so applyDraft actually runs (it no-ops if
+          // already applied since the last load).
+          appliedRef.current = false;
+          applyDraft();
+        } catch { /* never block the test play */ }
+      }
+    });
+    return () => unsub();
+  }, [applyDraft]);
+
   // ── Draft operations (each works on a fresh clone) ──
   const mutate = useCallback((fn: (rules: WeildCodeRule[]) => void) => {
     setDraft((prev) => {
@@ -815,7 +839,7 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
           {/* Palette */}
           <div className="w-44 sm:w-52 shrink-0 border-r border-white/10 bg-[#111827]/60 overflow-y-auto studio-panel">
             <div className="px-2 pt-2 pb-1">
-              <p className="text-[9px] uppercase tracking-wider text-amber-400/70 font-bold">Events — start a rule</p>
+              <p className="text-[9px] uppercase tracking-wider text-amber-400/70 font-bold">Events, start a rule</p>
             </div>
             {visibleTriggers.map((t) => {
               const cat = CATEGORIES.events;
@@ -952,7 +976,7 @@ function RuleCard({ rule, active, part, onActivate, onTriggerParam, onDelete, on
         <div className="flex items-center gap-2">
           <Code className="w-4 h-4 text-white/40" />
           <span className="text-[12px] text-white/70 font-semibold flex-1 truncate">{rule.name}</span>
-          <span className="text-[9px] uppercase tracking-wide text-white/35 bg-white/5 px-1.5 py-0.5 rounded">advanced rule — kept as-is</span>
+          <span className="text-[9px] uppercase tracking-wide text-white/35 bg-white/5 px-1.5 py-0.5 rounded">advanced rule, kept as-is</span>
           <button onClick={(e) => { e.stopPropagation(); onToggle(); }} title={rule.enabled === false ? 'Enable rule' : 'Disable rule'}
             className={`p-1 rounded ${rule.enabled === false ? 'text-white/25' : 'text-emerald-400'} hover:bg-white/10`}>
             <Power className="w-3.5 h-3.5" />
@@ -962,7 +986,7 @@ function RuleCard({ rule, active, part, onActivate, onTriggerParam, onDelete, on
           </button>
         </div>
         <p className="text-[10px] text-white/30 mt-1.5 leading-relaxed">
-          This rule was written in advanced text mode. It runs exactly as saved — switch it to blocks in the properties panel if you want to edit it here.
+          This rule was written in advanced text mode. It runs exactly as saved, switch it to blocks in the properties panel if you want to edit it here.
         </p>
       </div>
     );
@@ -1007,7 +1031,7 @@ function RuleCard({ rule, active, part, onActivate, onTriggerParam, onDelete, on
       <div className={`p-2 sm:p-3 ${rule.enabled === false ? 'opacity-45' : ''}`}>
         {rule.actions.length === 0 && (
           <p className="text-[11px] text-white/30 px-1 py-2">
-            Nothing happens yet — drag an action here (or click one on the left).
+            Nothing happens yet, drag an action here (or click one on the left).
           </p>
         )}
         <ActionList

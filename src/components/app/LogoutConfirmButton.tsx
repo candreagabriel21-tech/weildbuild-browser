@@ -9,7 +9,7 @@
 // one in Settings and the small one in the top bar) now open a
 // confirmation dialog first.
 //
-// v2.0 RETRO: the dialog is a chunky candy card now — white
+// v2.0 RETRO: the dialog is a chunky candy card now, white
 // panel, ink border, hard offset shadow, a "sticker" heading and
 // beveled buttons, matching the rest of the Fun & Games theme.
 

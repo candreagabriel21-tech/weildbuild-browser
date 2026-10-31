@@ -1,7 +1,7 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// WeildBuild v13.9 — Admin View (player moderation)
+// WeildBuild v13.9, Admin View (player moderation)
 // Visible in the sidebar ONLY when the signed-in user is an admin
 // (admin_role = "admin" or "top_admin"). Lets the admin:
 //   • search every player account
@@ -197,7 +197,7 @@ export function AdminView({ user }: { user: UserData }) {
   };
 
   const formatDate = (iso?: string) => {
-    if (!iso) return "—";
+    if (!iso) return "-";
     try {
       return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     } catch {
@@ -536,7 +536,7 @@ export function AdminView({ user }: { user: UserData }) {
                             </div>
                           )}
 
-                          {/* Delete (1.0.1) — permanent, two-step confirm */}
+                          {/* Delete (1.0.1), permanent, two-step confirm */}
                           <div className="space-y-1.5 pt-1">
                             <label className="text-[11px] font-medium text-red-500 flex items-center gap-1.5">
                               <Trash2 className="w-3.5 h-3.5" /> Delete this account (permanent)

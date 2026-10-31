@@ -4,7 +4,7 @@
 //
 //  1. Inventory ▸ Games tab shows EDIT + DELETE buttons on every card
 //  2. Edit opens the studio WITH the published game loaded; Publish
-//     UPDATES it (same game id, new name + new objects) — no duplicate
+//     UPDATES it (same game id, new name + new objects), no duplicate
 //  3. Delete permanently removes the game (inline confirm + 404 after)
 //  4. Admin tab (admins only): search players, WARN (badge count),
 //     BAN (badge + login blocked with reason + sessions killed), UNBAN
@@ -23,7 +23,7 @@ const ADMIN = { user: 'WeildBuild', pass: 'WeildBuild2026!' };
 
 const results = [];
 function pass(name) { results.push(['PASS', name]); console.log('  ✅ ' + name); }
-function fail(name, why) { results.push(['FAIL', name + ' — ' + why]); console.log('  ❌ ' + name + ' — ' + why); }
+function fail(name, why) { results.push(['FAIL', name + ', ' + why]); console.log('  ❌ ' + name + ', ' + why); }
 
 async function api(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json', Origin: ORIGIN, ...(opts.headers || {}) };
@@ -203,7 +203,7 @@ async function api(path, opts = {}) {
   const gone404 = (await api('/games?id=' + gameId)).status === 404;
   gone404 ? pass('GET by id now 404s') : fail('404 after delete', 'still fetchable');
 
-  // ─── Admin moderation (fresh browser context — the session COOKIE
+  // ─── Admin moderation (fresh browser context, the session COOKIE
   // keeps the player logged in even after clearing localStorage) ───
   console.log('\n═══ 5. Admin tab: warn / ban / unban ═══');
   await page.close();

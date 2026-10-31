@@ -17,7 +17,7 @@ const { chromium } = require('playwright');
 const BASE = 'http://localhost:3210';
 const results = [];
 function pass(name) { results.push(['PASS', name]); console.log('  ✅ ' + name); }
-function fail(name, why) { results.push(['FAIL', name + ' — ' + why]); console.log('  ❌ ' + name + ' — ' + why); }
+function fail(name, why) { results.push(['FAIL', name + ', ' + why]); console.log('  ❌ ' + name + ', ' + why); }
 
 (async () => {
   const browser = await chromium.launch({ args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });

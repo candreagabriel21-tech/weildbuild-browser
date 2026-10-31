@@ -1,4 +1,4 @@
-# What's new in WeildBuild v13.4 — the BIG performance update
+# What's new in WeildBuild v13.4, the BIG performance update
 
 This update fixes the six things you reported after loading the city map, in
 plain words: slow loading, slow Test Play, the janky Resize tool, scripts that

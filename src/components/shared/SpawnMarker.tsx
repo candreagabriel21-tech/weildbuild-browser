@@ -46,7 +46,7 @@ export function SpawnMarker({ position = [0, 0, 0], team = 'Neutral', color, tra
   position?: [number, number, number];
   team?: TeamColor;
   color?: string; // Custom color override - used when user colors the spawn point
-  transparency?: number; // 0–1, makes the spawn point partially transparent
+  transparency?: number; // 0-1, makes the spawn point partially transparent
 }) {
   const glowRef = useRef<THREE.Mesh>(null);
   const innerRingRef = useRef<THREE.Mesh>(null);

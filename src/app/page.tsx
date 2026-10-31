@@ -117,7 +117,7 @@ export default function WeildBuildApp() {
   // Publish/Save flows UPDATE it instead of creating a new game.
   const [editGameId, setEditGameId] = useState<string | null>(null);
 
-  // Enter the studio — optionally to EDIT a published game (v13.9).
+  // Enter the studio, optionally to EDIT a published game (v13.9).
   // Passing null starts a normal session and clears any previous editing
   // label so Publish creates a NEW game again.
   const enterCreate = useCallback((gameId: string | null) => {
@@ -127,13 +127,13 @@ export default function WeildBuildApp() {
       // fresh default map. Before, whatever was left in the global studio
       // store from a PREVIOUS session (a published game opened with Edit, a
       // scene where you deleted the baseplate while testing, ...) survived
-      // the exit — and because the store wasn't empty, the studio's boot
+      // the exit, and because the store wasn't empty, the studio's boot
       // effect skipped addBaseplate() forever: "the baseplate doesn't spawn
       // anymore". Clearing here matches what the exit dialog already
       // promises ("your changes will be lost"), and the studio's boot effect
       // rebuilds baseplate + spawn + character on the fresh mount.
       useStudioStore.getState().clearProject();
-      // Also drop any stale Test-Play snapshot — otherwise WeildCreateStudio
+      // Also drop any stale Test-Play snapshot, otherwise WeildCreateStudio
       // would restore it right after the clear and undo the fresh start.
       setTestPlayEditorState(null);
       setIsTestPlay(false);
@@ -192,7 +192,7 @@ export default function WeildBuildApp() {
 
   // Apply dark/light theme and animation settings to HTML element
   // v13.3: visual settings are DEVICE settings now (localStorage), not
-  // server profile fields — zero server calls when toggling them. On the
+  // server profile fields, zero server calls when toggling them. On the
   // very first load they are seeded from the user's server profile so an
   // existing user's theme carries over; after that they live locally.
   useEffect(() => {
@@ -201,7 +201,7 @@ export default function WeildBuildApp() {
       const s = loadVisualSettings(user?.visual_settings as any);
       applyVisualSettings(s);
       // v1.9.3: sidebar position from the DEVICE settings, updated live.
-      // v2.1: "top" is a retired option — fall back to left.
+      // v2.1: "top" is a retired option, fall back to left.
       const pos = s.sidebar_position;
       setSidebarPosition(pos === "right" || pos === "left" || pos === "bottom" ? pos : "left");
     };
@@ -525,7 +525,7 @@ export default function WeildBuildApp() {
     { key: "avatar", icon: Palette, label: "Avatar" },
     { key: "create", icon: Hammer, label: "Create" },
     // SIMPLE MODE: the shop, inventory and vote pages are shelved for
-    // now — the sidebar entries simply don't render. Flip SIMPLE_MODE
+    // now, the sidebar entries simply don't render. Flip SIMPLE_MODE
     // back to false (src/lib/simple-mode.ts) to restore them.
     ...(SIMPLE_MODE ? [] : [
       { key: "shop", icon: ShoppingBag, label: "Shop" },
@@ -538,7 +538,7 @@ export default function WeildBuildApp() {
     ...(SIMPLE_MODE ? [] : [
       { key: "vote", icon: Vote, label: "Vote" },
     ] as { key: View; icon: any; label: string; badge?: number }[]),
-    // v13.9: admin moderation panel — only for admins
+    // v13.9: admin moderation panel, only for admins
     ...(user && (user.admin_role === "admin" || user.admin_role === "top_admin")
       ? [{ key: "admin" as View, icon: Shield, label: "Admin" }]
       : []),

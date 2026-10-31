@@ -71,7 +71,7 @@ export default function LandingPage() {
           <div className="flex items-center justify-between h-16">
             <div className="flex items-center gap-3">
               {/* v2.1: the square logo sits EDGE-TO-EDGE inside its ink border
-                  (no white padding ring around it — the logo art is a
+                  (no white padding ring around it, the logo art is a
                   full-bleed square, so any padding looked like stray
                   whitespace between the logo and its border). */}
               <div className="rounded-lg border-2 border-[#241e63] shadow-[0_2px_0_#241e63] overflow-hidden">

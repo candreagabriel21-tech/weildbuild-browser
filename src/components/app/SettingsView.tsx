@@ -26,7 +26,7 @@ import {
 // ==================== SETTINGS VIEW ====================
 // v13.3 server-call diet:
 //   • Visual settings (dark mode, animations, reduce motion,
-//     sidebar, volume) are DEVICE settings — saved locally,
+//     sidebar, volume) are DEVICE settings, saved locally,
 //     applied instantly, ZERO server calls.
 //   • Profile + notification preferences DO need the server,
 //     but they no longer save on every click: changes are
@@ -335,7 +335,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           <div className="p-3 wb-card-2">
             <div className="mb-2"><p className="text-sm text-white">Sidebar Position</p><p className="text-xs text-slate-400">Choose where the navigation sidebar appears</p></div>
             <div className="flex gap-2">
-              {/* v2.1: the "top" position was removed — the fixed top bar
+              {/* v2.1: the "top" position was removed, the fixed top bar
                   + page cards overlapped it and blocked it (user report).
                   Anyone whose saved setting was "top" falls back to the
                   default (left) below. */}

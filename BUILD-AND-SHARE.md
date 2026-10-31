@@ -13,7 +13,7 @@ them, and the honest truth about the Windows warning.
 | the game folder itself | the WEBSITE/webapp - deploy to Vercel (VERCEL-DEPLOY.md) | - |
 
 Both contain the exact same WeildBuild 1.0.0 web build the Tauri app
-ships (`npm run build:desktop` output — r4 features: studio-angle
+ships (`npm run build:desktop` output, r4 features: studio-angle
 thumbnails, instant moderation pop-ups, no-internet kick, 10s toasts),
 wrapped for easy sharing:
 

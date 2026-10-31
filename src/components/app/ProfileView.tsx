@@ -78,7 +78,7 @@ export function ProfileView({ user, onUpdate }: { user: UserData; onNavigate: (v
         </div>
       </motion.div>
 
-      {/* Stats — SIMPLE MODE drops the WeBuy card (currency hidden) */}
+      {/* Stats, SIMPLE MODE drops the WeBuy card (currency hidden) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: "Games", value: (user as any).games_created?.length || 0, icon: Gamepad2, chip: "from-[#8b94ff] to-[#5865f2]" },
@@ -99,7 +99,7 @@ export function ProfileView({ user, onUpdate }: { user: UserData; onNavigate: (v
         ))}
       </div>
 
-      {/* Info Cards — SIMPLE MODE hides the Badges card (declutter) */}
+      {/* Info Cards, SIMPLE MODE hides the Badges card (declutter) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card className="wb-card overflow-hidden">
           <div className="wb-panel-head px-4 py-2.5 text-sm flex items-center gap-2"><User className="w-4 h-4" /> Account Info</div>

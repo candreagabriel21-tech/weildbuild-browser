@@ -80,7 +80,7 @@ export function GameLoadingScreen({
    *  layout settling in the app shell. */
   fixed?: boolean;
   /** v2.1: when provided, an X button appears (top-right) to quit the
-   *  game BEFORE it finishes loading — for a stuck server or a change
+   *  game BEFORE it finishes loading, for a stuck server or a change
    *  of heart. The parent's exit unmounts the player, which emits
    *  game:leave + closes the socket, so the player leaves completely. */
   onCancel?: () => void;
@@ -163,7 +163,7 @@ export function GameLoadingScreen({
 
   if (gone) return null;
 
-  // v2.1: the quit handler — one-shot (a double click can't double-exit).
+  // v2.1: the quit handler, one-shot (a double click can't double-exit).
   const quit = () => {
     if (quitRef.current) return;
     quitRef.current = true;
@@ -269,7 +269,7 @@ export function GameLoadingScreen({
           />
         ))}
 
-        {/* v2.1: the X — quit before the load finishes (stuck server /
+        {/* v2.1: the X, quit before the load finishes (stuck server /
             changed your mind). Retro candy button, top-right, above the
             fade so it is clickable for the curtain's whole life. */}
         {onCancel && (

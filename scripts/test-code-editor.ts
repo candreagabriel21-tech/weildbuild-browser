@@ -1,17 +1,17 @@
 // ═══════════════════════════════════════════════════════════════════
-// WeildBuild — Code editor (v7, in-house) catalog + factories test
+// WeildBuild, Code editor (v7, in-house) catalog + factories test
 // ═══════════════════════════════════════════════════════════════════
 // The old suite tested the Blockly decompile→compile round trip. The new
 // editor edits WeildCodeRule JSON directly, so the guarantees changed:
 //
-//   1. CATALOG COVERAGE — every trigger and every action in the language
+//   1. CATALOG COVERAGE, every trigger and every action in the language
 //      has a palette home. Nothing can be "skipped" by the editor again
 //      (the user's "some commands skip" report).
-//   2. FACTORIES — makeRule/makeAction produce complete, engine-ready
+//   2. FACTORIES, makeRule/makeAction produce complete, engine-ready
 //      params (defaults for every definition param, children/else columns
 //      where the definition has them).
-//   3. TEMPLATES — cloneRuleWithNewIds deep-clones with fresh ids.
-//   4. OPERANDS — the customizable IF operand helpers.
+//   3. TEMPLATES, cloneRuleWithNewIds deep-clones with fresh ids.
+//   4. OPERANDS, the customizable IF operand helpers.
 //
 // Usage: npx tsx scripts/test-code-editor.ts
 
