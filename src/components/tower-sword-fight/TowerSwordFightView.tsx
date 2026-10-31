@@ -1,22 +1,31 @@
 'use client';
 
 // ════════════════════════════════════════════════════════════════════
-// WeildBuild - Tower Sword Fight: React rendering layer (v7.1)
+// WeildBuild - Tower Sword Fight: React rendering layer (v7.1 pass 3)
 // ════════════════════════════════════════════════════════════════════
-// Sits inside StudioPlayViewport's R3F <Canvas>. Ticks the manager every
-// frame, pushes the player's live transform in, and renders:
-//   - NPC avatars (a <WeildBuildCharacter> per living NPC, randomized)
-//   - Health bars above NPC heads (via drei <Html>)
-//   - The player's held tool (sword / bomb in hand / bazooka / staff)
-//   - Bombs (fuse-blushing sphere), rockets (smoke trail), explosions
-//     (expanding shockwave sphere)
+// Renders, inside StudioPlayViewport's R3F <Canvas>:
+//   - The PLAYER's held tool: the owner's REAL model (sword.wbworld etc),
+//     glued to the raised right fist Roblox-style. The right arm holds
+//     90° up while a tool is out; the sword CHOPS on use. The tool group
+//     follows the player's live position + camera pitch, so it always
+//     points where you're looking.
+//   - NPC avatars: WeildBuildCharacter per NPC, facing their MOVEMENT
+//     direction (+Z-at-0, same as the player), distance-driven walk
+//     cycle, each holding the real sword model while attacking, with a
+//     visible arm chop whose contact frame deals the damage.
+//   - Planted bombs: the real bomb model with the spec's color-tick
+//     fuse (black -> red, 0.25s flips in the last 2s).
+//   - Rockets: the real projectile model, oriented along its velocity.
+//   - Explosions: expanding shockwave spheres.
 //
-// The hotbar HUD is a SEPARATE DOM component (<TowerSwordFightHotbar>)
-// the parent renders OUTSIDE the Canvas, so it can use normal DOM
-// events + the platform's retro button styles.
+// DOM (rendered OUTSIDE the Canvas by the parent):
+//   - TowerSwordFightHotbar: Roblox-style slots with LIVE 3D previews of
+//     the actual tool models + per-tool cooldown sweeps.
+//   - TowerSwordFightCrosshair: shown while the bazooka is held (spec).
+//   - TowerSwordFightTeamBadge: team chip + shield + rope-slide bar.
 //
-// Everything here is gated behind gameMode === 'tower-sword-fight'.
-// When the flag is off, every component returns null.
+// Everything is gated behind gameMode === 'tower-sword-fight'; every
+// component returns null when the flag is off.
 // ════════════════════════════════════════════════════════════════════
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -25,28 +34,161 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   TowerSwordFightManager,
+  TSF_PLAYER_BRIDGE,
+  TSF_ARM_OVERRIDE,
+  TSF_SWING_TIME,
   TSF_TOOLS,
   TSF_TEAMS,
-  TSF_NPC_HITBOX,
+  TSF_ROCKET_PART,
   type TSFSnapshot,
   type TSFNpc,
-  type TSFRope,
   type TSFToolId,
   type TSFTeam,
+  type TSFRope,
 } from '@/lib/tower-sword-fight';
+import {
+  TSF_ITEM_MODELS,
+  type TSFItemPart,
+  type TSFItemModel,
+} from '@/data/towerSwordFightItems';
 import { WeildBuildCharacter, type AvatarData } from '@/components/shared/WeildBuildCharacter';
 import { useStudioStore, isPart } from '@/lib/studio-store';
 import { playSound } from '@/lib/sounds';
 
-// Body-mesh scale constants mirroring WeildBuildCharacter so held tools
-// sit in the fist at the character's scale.
-const CHAR_SCALE = 2.0 / 2.55;
-const LEG_H = 0.875 * CHAR_SCALE;
-const TORSO_H = 1.0 * CHAR_SCALE;
-const TORSO_W = 0.875 * CHAR_SCALE;
-const ARM_W = 0.4375 * CHAR_SCALE;
-const ARM_GAP = 0.02 * CHAR_SCALE;
-const SHOULDER_X = TORSO_W / 2 + ARM_W / 2 + ARM_GAP;
+// ─── Character rig constants (mirror WeildBuildCharacter exactly, so the
+// fist position computed here matches the rendered arm) ───
+const S = 2.0 / 2.55;
+const LEG_HEIGHT = 0.875 * S;
+const TORSO_HEIGHT = 1.0 * S;
+const TORSO_WIDTH = 0.875 * S;
+const ARM_WIDTH = 0.4375 * S;
+const ARM_HEIGHT = 0.975 * S;
+const ARM_GAP = 0.02 * S;
+const SHOULDER_X = TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP;
+const SHOULDER_Y = LEG_HEIGHT + TORSO_HEIGHT; // arm pivot (top of arm)
+// Hand length along the arm (not at the very fingertip).
+const HAND_LEN = ARM_HEIGHT - 0.08;
+
+/**
+ * ARM-SPACE MATH (matches the platform's animation convention: NEGATIVE
+ * rotation about X swings the arm FORWARD - see the jump pose, which
+ * sets rotation.x = -0.8).
+ *
+ * `theta` is the right-arm override angle:
+ *   theta = 0        arm hangs down (rest / walk pose)
+ *   theta = -PI/2    arm horizontal FORWARD (the Roblox tool hold)
+ *   theta = -2.2..-0.6  a sword chop: windup up-forward, contact
+ *                     down-forward
+ *
+ * Returns the FIST position in character-local space for a given theta
+ * (the shoulder pivot rotated by theta):
+ *   fist = (SHOULDER_X, SHOULDER_Y - H*cos(theta), -H*sin(theta))
+ * so at the tool hold the fist sits at shoulder height, an arm's length
+ * forward - exactly where the raised hand is.
+ */
+function tsfFistLocal(theta: number): [number, number, number] {
+  return [SHOULDER_X, SHOULDER_Y - HAND_LEN * Math.cos(theta), -HAND_LEN * Math.sin(theta)];
+}
+
+/** The tool's orientation for a given arm theta: the blade stays
+ *  perpendicular to the forearm (rotation.x = theta + PI/2), so at the
+ *  tool hold the tool points straight up, and during a chop it sweeps
+ *  with the arm. */
+function tsfToolAngleFor(theta: number): number {
+  return theta + Math.PI / 2;
+}
+
+// The two canonical arm override values used by both the player and NPCs.
+const ARM_HOLD = -Math.PI / 2;          // Roblox-style: arm forward, 90° up
+const CHOP_FROM = -2.2;                 // windup: arm up-forward
+const CHOP_TO = -0.6;                   // follow-through: down-forward
+
+// ─── Real-model tool renderer ───
+
+/**
+ * Renders one of the owner's tool models (from items/*.wbworld) at the
+ * given group's origin. Conventions match the studio: sizes are FULL
+ * extents, rotation is Euler XYZ degrees, colors are hex.
+ */
+export function TSFToolModel({
+  tool,
+  tint,
+  opacity = 1,
+}: {
+  tool: TSFToolId;
+  /** Optional color override (e.g. the bomb's ticking red). */
+  tint?: string;
+  opacity?: number;
+}) {
+  const model: TSFItemModel = TSF_ITEM_MODELS[tool];
+  return (
+    <group>
+      {model.parts.map((part: TSFItemPart) => (
+        <TSFItemPartMesh key={part.name} part={part} tint={tint} opacity={opacity} />
+      ))}
+    </group>
+  );
+}
+
+function TSFItemPartMesh({ part, tint, opacity }: { part: TSFItemPart; tint?: string; opacity: number }) {
+  const geometry = useMemo(() => partGeometry(part), [part]);
+  useEffect(() => {
+    return () => { geometry.dispose(); };
+  }, [geometry]);
+
+  const color = tint ?? part.color;
+  return (
+    <mesh
+      position={part.pos}
+      rotation={[part.rot[0] * Math.PI / 180, part.rot[1] * Math.PI / 180, part.rot[2] * Math.PI / 180]}
+      castShadow
+    >
+      <primitive object={geometry} attach="geometry" />
+      <meshStandardMaterial
+        color={color}
+        roughness={0.55}
+        metalness={0.15}
+        transparent={opacity < 1}
+        opacity={opacity}
+      />
+    </mesh>
+  );
+}
+
+/** Geometry for one item part (same conventions as the studio's part
+ *  renderer: sizes are FULL extents, wedge is full height at z+). */
+function partGeometry(part: TSFItemPart): THREE.BufferGeometry {
+  const x = part.size[0], y = part.size[1], z = part.size[2];
+  switch (part.type) {
+    case 'Sphere': return new THREE.SphereGeometry(Math.max(x, y, z) / 2, 18, 14);
+    case 'Cylinder': return new THREE.CylinderGeometry(x / 2, z / 2, y, 14);
+    case 'Wedge': return wedgeGeometry(x / 2, y / 2, z / 2);
+    default: return new THREE.BoxGeometry(x, y, z);
+  }
+}
+
+/** The studio's wedge (full height at z+, zero at z-), sharp-edged -
+ *  the same construction as Viewport3D's createWedgeGeometry. */
+function wedgeGeometry(hw: number, hh: number, hd: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const p0 = [-hw, -hh, hd], p1 = [hw, -hh, hd], p2 = [hw, hh, hd], p3 = [-hw, hh, hd];
+  const p4 = [-hw, -hh, -hd], p5 = [hw, -hh, -hd];
+  const v: number[] = [];
+  const tri = (a: number[], b: number[], c: number[]) => { v.push(...a, ...b, ...c); };
+  // front (z+)
+  tri(p0, p1, p2); tri(p0, p2, p3);
+  // slope (from the bottom-back edge up to the top-front edge)
+  tri(p4, p5, p2); tri(p4, p2, p3);
+  // left side
+  tri(p4, p0, p3);
+  // right side
+  tri(p5, p2, p1);
+  // bottom
+  tri(p4, p5, p1); tri(p4, p1, p0);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 // ─── Hook: tick an externally-owned manager ───
 
@@ -72,16 +214,13 @@ export function useTowerSwordFight(active: boolean, manager: TowerSwordFightMana
       lastRevRef.current = -1;
       return;
     }
-    // Wire the sound callback so the manager can play tool sounds.
     manager.setPlaySound((name, vol) => { void playSound(name, vol); });
     // Rocket flight collision: a coarse point-vs-AABB test over the
     // store's collidable parts (character parts excluded - those are the
     // avatars). Rotation is ignored (v1 approximation; the arena is
-    // essentially axis-aligned) and the scan runs once per rocket step,
-    // which is a few times per frame at most.
+    // essentially axis-aligned).
     manager.setWorldHitTest((p) => {
       let hit = false;
-      // objects is a Map<string, StudioObject> - forEach yields values.
       useStudioStore.getState().objects.forEach((o) => {
         if (hit) return;
         if (!isPart(o) || o.isCharacterPart) return;
@@ -113,10 +252,8 @@ export function useTowerSwordFight(active: boolean, manager: TowerSwordFightMana
       for (const t of TSF_TEAMS) {
         let spawnX = 0, spawnY = 0, spawnZ = 0;
         let have = false;
-        // objects is a Map<string, StudioObject> - forEach yields values.
         store.objects.forEach((obj) => {
           if (have || !isPart(obj) || obj.name !== t.spawnName) return;
-          // FEET-space, matching findSpawnPosition's convention.
           spawnX = obj.position.x;
           spawnY = obj.position.y + obj.size.y / 2 + 1.5;
           spawnZ = obj.position.z;
@@ -127,8 +264,7 @@ export function useTowerSwordFight(active: boolean, manager: TowerSwordFightMana
       }
       if (all) {
         // Rope slide links: the arena's Rope joints, each end platform's
-        // top-center (position + half height). Anchored platforms only -
-        // the slide is a teleport, not a physics ride.
+        // top-center (position + half height).
         const ropeLinks: TSFRope[] = [];
         store.joints.forEach((j) => {
           if (j.type !== 'Rope' || j.enabled === false) return;
@@ -149,12 +285,9 @@ export function useTowerSwordFight(active: boolean, manager: TowerSwordFightMana
       }
     }
 
-    // Push the player's live transform (feet + yaw) for AI + combat.
-    const ps = useStudioStore.getState().playState;
-    const cp = ps.characterPosition;
-    if (cp) {
-      manager.updatePlayerTransform(new THREE.Vector3(cp.x, cp.y, cp.z), ps.characterRotation ?? 0);
-    }
+    // The player's live transform comes from the bridge (written every
+    // frame by GamePlayerCharacter) - never the throttled store.
+    manager.updatePlayerTransform();
 
     // Hand the engine world to the manager as soon as it exists.
     const world = (window as any).__weildPhysicsWorld;
@@ -176,8 +309,9 @@ export function useTowerSwordFight(active: boolean, manager: TowerSwordFightMana
 // ─── 3D scene ───
 
 /**
- * Renders inside the Canvas: every living NPC (avatar + health bar) and
- * the player's held tool. Null when the mode is off or not started yet.
+ * Renders inside the Canvas: the player's held tool (real model), every
+ * living NPC (avatar + held sword + health bar), and the tool entities.
+ * Null when the mode is off or not started yet.
  */
 export function TowerSwordFightScene({ active, manager }: { active: boolean; manager: TowerSwordFightManager }) {
   const snap = useTowerSwordFight(active, manager);
@@ -191,29 +325,20 @@ export function TowerSwordFightScene({ active, manager }: { active: boolean; man
         <PlayerHeldTool key={snap.player.selectedTool} tool={snap.player.selectedTool} manager={manager} />
       )}
       <ToolEntities manager={manager} />
-      {/* Stash the latest snapshot on the manager so the out-of-Canvas
-          HUD (which can't use useFrame) can read it on a React tick. */}
       <SnapshotSync manager={manager} snap={snap} />
     </>
   );
 }
 
-// Keeps the manager's last snapshot accessible to the HUD. The HUD polls
-// it at ~10 Hz (see StudioPlayViewport) and re-renders on rev change.
+// Keeps the manager's last snapshot accessible to the HUD (which can't
+// use useFrame). The HUD polls it at ~10 Hz and re-renders on rev change.
 function SnapshotSync({ manager, snap }: { manager: TowerSwordFightManager; snap: TSFSnapshot }) {
   (manager as any)._lastSnap = snap;
   return null;
 }
 
-// ─── A single NPC avatar + health bar ───
+// ─── A single NPC: avatar + held sword + health bar ───
 
-/**
- * Reads the LIVE NPC state from the manager every frame (position, yaw,
- * hp, alive, invincibility, walk phase) so the avatar moves smoothly
- * even though React only re-renders on the manager's `rev` change. The
- * `appearance` prop (skin/shirt/pants/face + team) is fixed for an NPC's
- * lifetime, so it comes from the snapshot.
- */
 function NpcAvatar({
   npcId,
   appearance,
@@ -238,14 +363,21 @@ function NpcAvatar({
   const walkPhaseRef = useRef(0);
   const isJumpingRef = useRef(false);
   const groupRef = useRef<THREE.Group>(null);
+  const heldGroupRef = useRef<THREE.Group>(null);
+  // Per-NPC arm override: 90° up while holding the sword; chops on swing.
+  // A stable mutable BOX (not a DOM ref) so `.current` stays assignable.
+  const [armBox] = useState<{ current: number | null }>({ current: null });
   const hpFillRef = useRef<HTMLDivElement | null>(null);
 
   useFrame(() => {
     const npc = manager.getNpc(npcId);
     const g = groupRef.current;
+    const hg = heldGroupRef.current;
     if (!g) return;
     if (!npc || !npc.alive) { g.visible = false; return; }
     g.visible = true;
+    // FEET-origin, yaw faces the movement direction (+Z at 0 - same
+    // convention as the platform's player).
     g.position.set(npc.position.x, npc.position.y, npc.position.z);
     g.rotation.y = npc.yaw;
     // Invincibility blink.
@@ -254,6 +386,23 @@ function NpcAvatar({
     }
     walkPhaseRef.current = npc.walkPhase;
     isJumpingRef.current = false;
+
+    // Held sword: shown while chasing/attacking (not while fleeing).
+    const holding = npc.heldTool === 'sword';
+    if (hg) hg.visible = holding;
+    // Arm override + fist position: ARM_HOLD (forward, 90° up) while
+    // holding; during a swing, chop CHOP_FROM -> CHOP_TO through contact.
+    // The held sword follows the fist (see tsfFistLocal).
+    let theta = ARM_HOLD;
+    if (holding && npc.swingTimer > 0) {
+      const t = 1 - npc.swingTimer / TSF_SWING_TIME; // 0..1
+      theta = CHOP_FROM + (CHOP_TO - CHOP_FROM) * t;
+    }
+    armBox.current = holding ? theta : null;
+    if (hg) hg.position.set(...tsfFistLocal(holding ? theta : ARM_HOLD));
+    // The sword stays perpendicular to the forearm.
+    if (hg) hg.rotation.x = tsfToolAngleFor(holding ? theta : ARM_HOLD);
+
     // Health bar fill (imperative so it tracks damage in real time).
     const pct = Math.max(0, Math.min(1, npc.hp / npc.maxHp));
     if (hpFillRef.current) {
@@ -264,12 +413,22 @@ function NpcAvatar({
 
   return (
     <group ref={groupRef}>
-      <WeildBuildCharacter avatar={avatar} walkPhaseRef={walkPhaseRef} isJumpingRef={isJumpingRef} />
+      <WeildBuildCharacter
+        avatar={avatar}
+        walkPhaseRef={walkPhaseRef}
+        isJumpingRef={isJumpingRef}
+        rightArmRotationRef={armBox}
+      />
       {/* Team ring on the ground so teams read at a glance. */}
       <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.55, 0.7, 20]} />
         <meshBasicMaterial color={teamColor} transparent opacity={0.7} side={THREE.DoubleSide} />
       </mesh>
+      {/* The NPC's sword at the raised fist (position + orientation are
+          driven per frame from the arm angle - see useFrame). */}
+      <group ref={heldGroupRef}>
+        <TSFToolModel tool="sword" />
+      </group>
       {/* Health bar above the head. The fill width is updated
           imperatively each frame (see useFrame). */}
       <Html position={[0, 2.6, 0]} center distanceFactor={12} zIndexRange={[20, 0]} pointerEvents="none" style={{ pointerEvents: 'none' }}>
@@ -287,85 +446,58 @@ function NpcAvatar({
 // ─── The player's held tool ───
 
 /**
- * A simple mesh in the player's right hand for the selected tool.
- * Follows the player's feet position + yaw each frame from the studio
- * store. The sword/bazooka pivot at the shoulder to chop/recoil.
+ * The player's held tool: the owner's REAL model, glued to the raised
+ * right fist, Roblox-style. The right arm override (TSF_ARM_OVERRIDE,
+ * applied to the player's rig by CharacterPartsRenderer) holds the arm
+ * forward-up; the sword CHOPS on use. The fist (and the tool with it)
+ * follows the arm angle, and the whole group follows the bridge's live
+ * position + camera PITCH, so the tool always points where you're
+ * looking.
  */
 function PlayerHeldTool({ tool, manager }: { tool: TSFToolId; manager: TowerSwordFightManager }) {
   const groupRef = useRef<THREE.Group>(null);
-  const pivotRef = useRef<THREE.Group>(null);
+  const fistRef = useRef<THREE.Group>(null);
 
   useFrame(() => {
     const g = groupRef.current;
-    if (!g) return;
-    const ps = useStudioStore.getState().playState;
-    const cp = ps.characterPosition;
-    if (!cp) return;
-    g.position.set(cp.x, cp.y, cp.z);
-    g.rotation.y = ps.characterRotation ?? 0;
-    // Live swing/recoil tilt from the manager (the snapshot would lag).
-    const player = manager.getPlayerState();
-    const swing = player.swingTimer > 0 ? Math.sin((1 - player.swingTimer / 0.25) * Math.PI) * -1.2 : 0;
-    if (pivotRef.current) pivotRef.current.rotation.x = swing;
+    const fg = fistRef.current;
+    if (!g || !fg) return;
+    // Follow the live bridge (per-frame, zero lag).
+    g.position.set(TSF_PLAYER_BRIDGE.x, TSF_PLAYER_BRIDGE.y, TSF_PLAYER_BRIDGE.z);
+    g.rotation.y = TSF_PLAYER_BRIDGE.bodyYaw;
+
+    // Arm override (applied to the player's rig by CharacterPartsRenderer):
+    // the Roblox tool hold; during a sword swing, chop CHOP_FROM ->
+    // CHOP_TO through the contact frame.
+    let theta = ARM_HOLD;
+    if (tool === 'sword' && manager.getPlayerState().swingTimer > 0) {
+      const t = 1 - manager.getPlayerState().swingTimer / TSF_SWING_TIME;
+      theta = CHOP_FROM + (CHOP_TO - CHOP_FROM) * t;
+    }
+    TSF_ARM_OVERRIDE.current = theta;
+
+    // The fist follows the arm angle; the tool is perpendicular to the
+    // forearm. The camera pitch layers on top so the tool aims where
+    // you're looking (bazooka + the crosshair).
+    fg.position.set(...tsfFistLocal(theta));
+    const cam = TSF_PLAYER_BRIDGE;
+    const yaw = TSF_PLAYER_BRIDGE.bodyYaw;
+    const cos = Math.cos(-yaw), sin = Math.sin(-yaw);
+    const lx = cam.camX * cos - cam.camZ * sin;
+    const lz = cam.camX * sin + cam.camZ * cos;
+    const horiz = Math.hypot(lx, lz) || 1e-6;
+    const pitch = Math.atan2(cam.camY, horiz); // + looking up
+    fg.rotation.x = tsfToolAngleFor(theta) - pitch;
   });
+
+  useEffect(() => {
+    return () => { TSF_ARM_OVERRIDE.current = null; };
+  }, [tool]);
 
   return (
     <group ref={groupRef}>
-      {/* Hand pivot at the shoulder; the sword/bazooka chop from here. */}
-      <group ref={pivotRef} position={[SHOULDER_X, LEG_H + TORSO_H, 0]}>
-        {/* Everything hangs from the fist at the arm's lower end. */}
-        <group position={[0, -(LEG_H + TORSO_H) + ARM_W * 1.6, 0.12]}>
-          {tool === 'sword' && (
-            <>
-              <mesh position={[0, 0, 0]} castShadow>
-                <boxGeometry args={[0.06, 0.06, 0.22]} />
-                <meshStandardMaterial color="#5a3a1a" roughness={0.8} />
-              </mesh>
-              <mesh position={[0, 0, 0.13]} castShadow>
-                <boxGeometry args={[0.18, 0.04, 0.04]} />
-                <meshStandardMaterial color="#b8860b" metalness={0.6} roughness={0.4} />
-              </mesh>
-              <mesh position={[0, 0, 0.55]} castShadow>
-                <boxGeometry args={[0.07, 0.02, 0.85]} />
-                <meshStandardMaterial color="#d8d8e0" metalness={0.85} roughness={0.25} />
-              </mesh>
-              <mesh position={[0, 0, 1.05]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-                <coneGeometry args={[0.045, 0.18, 4]} />
-                <meshStandardMaterial color="#d8d8e0" metalness={0.85} roughness={0.25} />
-              </mesh>
-            </>
-          )}
-          {tool === 'bomb' && (
-            <mesh position={[0, -0.15, 0]} castShadow>
-              <sphereGeometry args={[0.22, 16, 16]} />
-              <meshStandardMaterial color="#2b2b2b" roughness={0.6} />
-            </mesh>
-          )}
-          {tool === 'bazooka' && (
-            <>
-              <mesh position={[0, 0, 0.45]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-                <cylinderGeometry args={[0.13, 0.13, 1.1, 12]} />
-                <meshStandardMaterial color="#3a5a3a" metalness={0.5} roughness={0.5} />
-              </mesh>
-              <mesh position={[0, 0, 1.02]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-                <cylinderGeometry args={[0.16, 0.13, 0.14, 12]} />
-                <meshStandardMaterial color="#b8860b" metalness={0.7} roughness={0.4} />
-              </mesh>
-            </>
-          )}
-          {tool === 'staff' && (
-            <>
-              <mesh position={[0, -0.5, 0]} castShadow>
-                <cylinderGeometry args={[0.035, 0.035, 1.3, 8]} />
-                <meshStandardMaterial color="#7a5a2f" roughness={0.8} />
-              </mesh>
-              <mesh position={[0, 0.18, 0]} castShadow>
-                <icosahedronGeometry args={[0.11, 1]} />
-                <meshStandardMaterial color="#7ef2c4" emissive="#7ef2c4" emissiveIntensity={0.9} />
-              </mesh>
-            </>
-          )}
-        </group>
+      <group ref={fistRef}>
+        <TSFToolModel tool={tool} />
       </group>
     </group>
   );
@@ -374,95 +506,100 @@ function PlayerHeldTool({ tool, manager }: { tool: TSFToolId; manager: TowerSwor
 // ─── Bombs / rockets / explosions ───
 
 /**
- * Renders the tool entities live from the manager. Pulled imperatively
- * each frame (a fixed per-entity component would work too, but the
- * counts are tiny - 20 bombs max on screen is unrealistic - and this
- * avoids a key/rev dance for one-shot entities).
+ * Renders the tool entities live from the manager, imperatively:
+ *   - bombs: the REAL bomb model, tinted by the manager's tick state
+ *     (black -> red), sitting on the ground where planted;
+ *   - rockets: the REAL projectile model, oriented along its velocity;
+ *   - explosions: expanding, fading shockwave spheres.
  */
 function ToolEntities({ manager }: { manager: TowerSwordFightManager }) {
   const rootRef = useRef<THREE.Group>(null);
-  // Live meshes by entity id (created/disposed as entities appear/age).
-  const nodesRef = useRef<Map<string, { mesh: THREE.Mesh | THREE.Group; kind: string }>>(new Map());
+  const nodesRef = useRef<Map<string, { holder: THREE.Group; mats: THREE.MeshStandardMaterial[]; bombBody?: THREE.Group }>>(new Map());
 
   useFrame(() => {
     const root = rootRef.current;
     if (!root) return;
 
     const want = new Set<string>();
-    // Bombs: blush red as the fuse runs out.
     for (const b of manager.getBombs()) {
       want.add(b.id);
       let node = nodesRef.current.get(b.id);
       if (!node) {
-        const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.3, 14, 14),
-          new THREE.MeshStandardMaterial({ color: '#2b2b2b', roughness: 0.6 }),
-        );
-        mesh.castShadow = true;
-        root.add(mesh);
-        node = { mesh, kind: 'bomb' };
+        const holder = new THREE.Group();
+        const mats: THREE.MeshStandardMaterial[] = [];
+        // Build the real bomb model imperatively (clone per part).
+        TSF_ITEM_MODELS.bomb.parts.forEach((part) => {
+          const geo = partGeometry(part);
+          const mat = new THREE.MeshStandardMaterial({ color: part.color, roughness: 0.55, metalness: 0.15 });
+          mats.push(mat);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(part.pos[0], part.pos[1], part.pos[2]);
+          mesh.rotation.set(part.rot[0] * Math.PI / 180, part.rot[1] * Math.PI / 180, part.rot[2] * Math.PI / 180);
+          mesh.castShadow = true;
+          holder.add(mesh);
+        });
+        root.add(holder);
+        node = { holder, mats };
         nodesRef.current.set(b.id, node);
       }
-      node.mesh.position.copy(b.position);
-      node.mesh.position.y += 0.3;
-      // Last 1.5s: pulse red.
-      const mat = (node.mesh as THREE.Mesh).material as THREE.MeshStandardMaterial;
-      const urgency = b.timer < 1.5 ? Math.floor(b.timer * 10) % 2 === 0 : false;
-      mat.color.set(urgency ? '#ff3b30' : '#2b2b2b');
+      node.holder.position.copy(b.position);
+      // The bomb body sphere has radius 0.5 (size 1): lift by 0.5 so it
+      // rests on the ground (the model origin is the body's center).
+      node.holder.position.y += 0.5;
+      // Tint by the tick state: red or black.
+      for (const m of node.mats) m.color.set(b.red ? '#ff3b30' : '#2b2b2b');
     }
-    // Rockets: a small dark cylinder + a fading smoke trail.
     for (const r of manager.getRockets()) {
       want.add(r.id);
       let node = nodesRef.current.get(r.id);
       if (!node) {
-        const group = new THREE.Group();
-        const body = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.09, 0.09, 0.5, 8),
-          new THREE.MeshStandardMaterial({ color: '#444', metalness: 0.6, roughness: 0.4 }),
-        );
-        body.rotation.x = Math.PI / 2;
-        const tip = new THREE.Mesh(
-          new THREE.ConeGeometry(0.09, 0.18, 8),
-          new THREE.MeshStandardMaterial({ color: '#b8860b', metalness: 0.7 }),
-        );
-        tip.rotation.x = Math.PI / 2;
-        tip.position.z = 0.34;
-        group.add(body, tip);
-        root.add(group);
-        node = { mesh: group as unknown as THREE.Group, kind: 'rocket' };
+        const holder = new THREE.Group();
+        const mats: THREE.MeshStandardMaterial[] = [];
+        const geo = partGeometry({ type: TSF_ROCKET_PART.type, size: TSF_ROCKET_PART.size, rot: TSF_ROCKET_PART.rot, color: TSF_ROCKET_PART.color, name: 'rocket', pos: [0, 0, 0] } as TSFItemPart);
+        const mat = new THREE.MeshStandardMaterial({ color: TSF_ROCKET_PART.color, roughness: 0.5, metalness: 0.2 });
+        mats.push(mat);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        holder.add(mesh);
+        root.add(holder);
+        node = { holder, mats };
         nodesRef.current.set(r.id, node);
       }
-      node.mesh.position.copy(r.position);
-      node.mesh.lookAt(r.position.clone().add(r.velocity));
+      node.holder.position.copy(r.position);
+      // Orient along the velocity: the model's long axis is +Z after its
+      // 90° X rotation (a 0.5-long block lying forward).
+      node.holder.lookAt(r.position.clone().add(r.velocity));
     }
-    // Explosions: an expanding, fading shockwave sphere.
     for (const e of manager.getExplosions()) {
       want.add(e.id);
       let node = nodesRef.current.get(e.id);
       if (!node) {
+        const holder = new THREE.Group();
         const mesh = new THREE.Mesh(
           new THREE.SphereGeometry(1, 18, 18),
           new THREE.MeshStandardMaterial({ color: '#ffb347', transparent: true, opacity: 0.75 }),
         );
-        root.add(mesh);
-        node = { mesh, kind: 'boom' };
+        holder.add(mesh);
+        root.add(holder);
+        node = { holder, mats: [mesh.material as THREE.MeshStandardMaterial] };
         nodesRef.current.set(e.id, node);
       }
       const t = Math.min(1, e.age / 0.5);
       const scale = e.radius * (0.35 + 0.65 * t);
-      node.mesh.scale.setScalar(scale);
-      ((node.mesh as THREE.Mesh).material as THREE.MeshStandardMaterial).opacity = 0.75 * (1 - t);
-      node.mesh.position.copy(e.position);
+      (node.holder.children[0] as THREE.Mesh).scale.setScalar(scale);
+      node.mats[0].opacity = 0.75 * (1 - t);
+      node.holder.position.copy(e.position);
     }
 
     // Dispose nodes for entities that are gone.
     for (const [id, node] of nodesRef.current) {
       if (want.has(id)) continue;
-      root.remove(node.mesh);
-      (node.mesh as any).traverse?.((o: any) => {
-        if (o.geometry) o.geometry.dispose?.();
-        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: any) => m.dispose?.());
+      root.remove(node.holder);
+      node.holder.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
       });
+      node.mats.forEach((m) => m.dispose());
       nodesRef.current.delete(id);
     }
   });
@@ -473,9 +610,10 @@ function ToolEntities({ manager }: { manager: TowerSwordFightManager }) {
 // ─── Hotbar HUD (DOM, rendered OUTSIDE the Canvas) ───
 
 /**
- * The tool hotbar. Number keys 1-4 select; clicking a slot selects.
- * The use action (world click / E) is wired by the parent. The use
- * button shows each tool's remaining cooldown as a bottom gradient.
+ * Roblox-style hotbar: each slot shows a LIVE 3D preview of the owner's
+ * actual tool model (rotating slowly), the hotkey number, the tool name,
+ * and a bottom-anchored cooldown sweep while the tool recharges.
+ * Clicking a slot selects it; number keys are handled by the parent.
  */
 export function TowerSwordFightHotbar({
   active,
@@ -486,10 +624,6 @@ export function TowerSwordFightHotbar({
   snap: TSFSnapshot | null;
   onSelectTool: (tool: TSFToolId | null) => void;
 }) {
-  // NOTE: number-key selection lives in StudioPlayViewport's key handler
-  // (it shares the listener with the action/E key). This component only
-  // renders; selection arrives via onSelectTool.
-
   if (!active || !snap) return null;
   const selected = snap.player.selectedTool;
 
@@ -503,31 +637,16 @@ export function TowerSwordFightHotbar({
           <button
             key={tool.id}
             onClick={() => onSelectTool(tool.id)}
-            className={`wb-btn w-14 h-16 flex flex-col items-center justify-center relative overflow-hidden ${isSel ? 'wb-btn-yellow' : ''}`}
-            title={`${tool.label} (${tool.hotkey}) - ${tool.label === 'Sword' ? '20 dmg, close range' : tool.label === 'Bomb' ? 'planted, 5s fuse, big blast' : tool.label === 'Bazooka' ? 'rocket, blast on impact' : 'regen while held, drain on use'}`}
+            className={`wb-btn w-16 h-20 flex flex-col items-center justify-center relative overflow-hidden ${isSel ? 'wb-btn-yellow' : ''}`}
+            title={`${tool.label} (${tool.hotkey})`}
             style={{ opacity: isSel ? 1 : 0.85 }}
           >
             <span className="absolute top-0.5 left-1 text-[9px] text-[var(--wb-text-muted)] font-bold">{tool.hotkey}</span>
-            {/* Per-tool glyphs (pure CSS shapes, no icon lib dependency). */}
-            {tool.icon === 'sword' && (
-              <span style={{ display: 'inline-block', width: 4, height: 24, background: isSel ? '#3a2a0a' : '#d8d8e0', borderRadius: 2, marginTop: 6, boxShadow: `0 0 0 1.5px ${isSel ? '#8a6d1f' : '#5a5a68'}` }} />
-            )}
-            {tool.icon === 'bomb' && (
-              <span style={{ display: 'inline-block', width: 18, height: 18, borderRadius: '50%', background: '#2b2b2b', border: '2px solid #000', marginTop: 8, position: 'relative' }}>
-                <span style={{ position: 'absolute', top: -7, right: -3, width: 7, height: 5, border: '2px solid #b8860b', borderRadius: '0 6px 0 0', borderBottom: 'none' }} />
-              </span>
-            )}
-            {tool.icon === 'bazooka' && (
-              <span style={{ display: 'inline-block', width: 30, height: 9, background: '#3a5a3a', border: '2px solid #1a2a1a', borderRadius: 4, marginTop: 10, position: 'relative' }}>
-                <span style={{ position: 'absolute', right: -6, top: 1, width: 7, height: 5, background: '#b8860b', borderRadius: 2 }} />
-              </span>
-            )}
-            {tool.icon === 'staff' && (
-              <span style={{ display: 'inline-block', width: 3.5, height: 26, background: '#7a5a2f', borderRadius: 2, marginTop: 4, position: 'relative' }}>
-                <span style={{ position: 'absolute', top: -6, left: -3.5, width: 11, height: 11, borderRadius: '50%', background: '#7ef2c4', boxShadow: '0 0 6px #7ef2c4' }} />
-              </span>
-            )}
-            <span className="text-[9px] mt-1 font-bold">{tool.label}</span>
+            {/* Live 3D preview of the REAL model. */}
+            <span className="w-12 h-12 mt-1" style={{ display: 'block' }}>
+              <ToolPreviewCanvas tool={tool.id} />
+            </span>
+            <span className="text-[9px] mt-0.5 font-bold">{tool.label}</span>
             {/* Cooldown sweep: a bottom-anchored gradient that drains up. */}
             {cd > 0 && (
               <span
@@ -546,7 +665,102 @@ export function TowerSwordFightHotbar({
   );
 }
 
-// ─── Team badge HUD (shows the player's current team + shield) ───
+/** One shared preview renderer instance per tool (a tiny R3F canvas). */
+function ToolPreviewCanvas({ tool }: { tool: TSFToolId }) {
+  const model = TSF_ITEM_MODELS[tool];
+  return <MiniPreview tool={tool} cam={model.previewCam} look={model.previewLook} />;
+}
+
+/**
+ * The hotbar slot preview: the owner's REAL tool model, snapshotted ONCE
+ * per tool to a small offscreen canvas and shown as an image (cheaper
+ * and crisper than four live R3F canvases inside buttons).
+ */
+const _previewCache = new Map<TSFToolId, string>();
+function MiniPreview({ tool, cam, look }: { tool: TSFToolId; cam: [number, number, number]; look: [number, number, number] }) {
+  const [src, setSrc] = useState<string | null>(() => _previewCache.get(tool) ?? null);
+
+  useEffect(() => {
+    const cached = _previewCache.get(tool);
+    if (cached) { setSrc(cached); return; }
+    let cancelled = false;
+    // Build a tiny scene: the model at the look target, camera at the
+    // 3/4 studio angle computed from the model's bbox.
+    const scene = new THREE.Scene();
+    scene.background = null;
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(cam[0] * 2, cam[1] * 2 + 1, cam[2] * 2);
+    scene.add(key);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const holder = new THREE.Group();
+    holder.position.set(look[0], look[1], look[2]);
+    TSF_ITEM_MODELS[tool].parts.forEach((part) => {
+      const mesh = new THREE.Mesh(
+        partGeometry(part),
+        new THREE.MeshStandardMaterial({ color: part.color, roughness: 0.55, metalness: 0.15 }),
+      );
+      mesh.position.set(part.pos[0], part.pos[1], part.pos[2]);
+      mesh.rotation.set(part.rot[0] * Math.PI / 180, part.rot[1] * Math.PI / 180, part.rot[2] * Math.PI / 180);
+      holder.add(mesh);
+    });
+    scene.add(holder);
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setSize(96, 96);
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 60);
+    camera.position.set(cam[0], cam[1], cam[2]);
+    camera.lookAt(look[0], look[1], look[2]);
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/png');
+    // Dispose everything - this runs once per tool.
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) m.geometry.dispose();
+      if (m.material) {
+        const mm = m.material as THREE.Material | THREE.Material[];
+        (Array.isArray(mm) ? mm : [mm]).forEach((x) => x.dispose());
+      }
+    });
+    renderer.dispose();
+    if (!cancelled) {
+      _previewCache.set(tool, url);
+      setSrc(url);
+    }
+    return () => { cancelled = true; };
+  }, [tool, cam, look]);
+
+  if (!src) {
+    return <span style={{ display: 'block', width: '100%', height: '100%' }} aria-hidden />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" width={48} height={48} style={{ imageRendering: 'auto', display: 'block' }} draggable={false} />
+  );
+}
+
+// ─── Bazooka crosshair (DOM) ───
+
+/**
+ * Spec: "when held, show a crosshair in the middle of the player's
+ * screen. That's the direction of the projectile."
+ */
+export function TowerSwordFightCrosshair({ active, snap }: { active: boolean; snap: TSFSnapshot | null }) {
+  if (!active || !snap) return null;
+  if (snap.player.selectedTool !== 'bazooka') return null;
+  return (
+    <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
+      <svg width="46" height="46" viewBox="0 0 46 46" aria-hidden>
+        <circle cx="23" cy="23" r="10" fill="none" stroke="#ffffff" strokeWidth="2" opacity="0.9" />
+        <line x1="23" y1="1" x2="23" y2="12" stroke="#ffffff" strokeWidth="2" opacity="0.9" />
+        <line x1="23" y1="34" x2="23" y2="45" stroke="#ffffff" strokeWidth="2" opacity="0.9" />
+        <line x1="1" y1="23" x2="12" y2="23" stroke="#ffffff" strokeWidth="2" opacity="0.9" />
+        <line x1="34" y1="23" x2="45" y2="23" stroke="#ffffff" strokeWidth="2" opacity="0.9" />
+        <circle cx="23" cy="23" r="1.6" fill="#ffffff" opacity="0.9" />
+      </svg>
+    </div>
+  );
+}
+
+// ─── Team badge HUD (shows the player's current team + shield + slide) ───
 
 export function TowerSwordFightTeamBadge({ active, snap }: { active: boolean; snap: TSFSnapshot | null }) {
   if (!active || !snap) return null;

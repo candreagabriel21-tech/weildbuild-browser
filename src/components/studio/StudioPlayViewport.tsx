@@ -66,10 +66,13 @@ import {
   TowerSwordFightScene,
   TowerSwordFightHotbar,
   TowerSwordFightTeamBadge,
+  TowerSwordFightCrosshair,
 } from '@/components/tower-sword-fight/TowerSwordFightView';
 import { TowerSwordFightMusic } from '@/components/tower-sword-fight/TowerSwordFightMusic';
 import {
   TowerSwordFightManager,
+  TSF_PLAYER_BRIDGE,
+  TSF_ARM_OVERRIDE,
   type TSFSnapshot,
   type TSFToolId,
 } from '@/lib/tower-sword-fight';
@@ -206,6 +209,10 @@ function removeHitboxDebugGroup(scene: THREE.Scene, holder: { current: THREE.Gro
 const DEATH_DURATION = 1.35;
 const SCREAM_VOLUME = 0.77; // 40% louder than v13.7's 0.55
 const DEBRIS_LIFE = 1.15;   // seconds a debris bit flies before fading out
+
+// v7.1 pass 3: scratch vector for the TSF bridge's camera-direction read
+// (allocated once; getWorldDirection fills it every frame).
+const _tsfCamDir = new THREE.Vector3();
 
 // ─── v6.2.6: ROBLOX-STYLE NETWORK OWNERSHIP for your own character ───
 // The server-side character simulation is DISABLED (saved at
@@ -1626,6 +1633,23 @@ function GamePlayerCharacter({
       groupRef.current.position.set(playerPos.current[0], playerPos.current[1], playerPos.current[2]);
       groupRef.current.rotation.y = playerRot.current;
 
+      // v7.1 pass 3: the Tower Sword Fight bridge. Written EVERY FRAME
+      // (the old 4 Hz playState reads made held tools lag behind the
+      // player and combat use a stale facing). The camera's world
+      // direction is where the player is LOOKING - tools aim along it.
+      if (gameMode === 'tower-sword-fight') {
+        camera.getWorldDirection(_tsfCamDir);
+        TSF_PLAYER_BRIDGE.x = playerPos.current[0];
+        TSF_PLAYER_BRIDGE.y = playerPos.current[1];
+        TSF_PLAYER_BRIDGE.z = playerPos.current[2];
+        TSF_PLAYER_BRIDGE.bodyYaw = playerRot.current;
+        TSF_PLAYER_BRIDGE.camX = _tsfCamDir.x;
+        TSF_PLAYER_BRIDGE.camY = _tsfCamDir.y;
+        TSF_PLAYER_BRIDGE.camZ = _tsfCamDir.z;
+        TSF_PLAYER_BRIDGE.camYaw = Math.atan2(_tsfCamDir.x, _tsfCamDir.z); // +Z at 0
+        TSF_PLAYER_BRIDGE.grounded = isGrounded.current;
+      }
+
       // v13.8: death = explode into bits. The body is HIDDEN instantly (no
       // tip-over animation at all - everything is cancelled), the debris
       // burst flies, and the body reappears at the respawn point.
@@ -1868,6 +1892,7 @@ function GamePlayerCharacter({
         walkPhaseRef={walkPhase}
         isJumpingRef={isJumping}
         playMode={true}
+        rightArmRotationRef={gameMode === 'tower-sword-fight' ? TSF_ARM_OVERRIDE : undefined}
       />
     </group>
   );
@@ -2669,6 +2694,35 @@ export function StudioPlayViewport({
         characterPosition: { x: dest.x, y: dest.y, z: dest.z },
       });
     });
+    // v7.1 pass 3: blast knockback on the PLAYER. The manager computes
+    // the push (closer = harder); the physics body impulse is applied by
+    // pushing the bridge values into the next frame's velocity read -
+    // simplest reliable path: a direct impulse via the shared world's
+    // character body, if it exists, else a teleportPosition-free nudge
+    // through playState (GamePlayerCharacter's void-teleport consumer
+    // only honors full teleports, so we go through the world directly).
+    tsfManager.onPlayerKnockback((from, radius, dist) => {
+      const world = (window as any).__weildPhysicsWorld;
+      const p = TSF_PLAYER_BRIDGE;
+      // Direction away from the blast, horizontal + up.
+      let dx = p.x - from.x, dz = p.z - from.z;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len; dz /= len;
+      const strength = Math.max(0, Math.min(1, 1 - dist / radius));
+      const vy = 8 + 8 * strength;
+      const vh = 6 + 10 * strength;
+      if (world?.characterBody) {
+        world.characterBody.velocity.x += dx * vh;
+        world.characterBody.velocity.z += dz * vh;
+        world.characterBody.velocity.y += vy;
+      } else {
+        // Fallback (body not ready): queue it through the bridge so the
+        // next frame's GamePlayerCharacter read applies it to the body.
+        useStudioStore.getState().setPlayState({
+          characterVelocity: { x: dx * vh, y: vy, z: dz * vh },
+        });
+      }
+    });
   }, [tsfActive, tsfManager]);
 
   // v13.4: loading overlay while a big map mounts progressively
@@ -2732,10 +2786,12 @@ export function StudioPlayViewport({
           retro styles. Inert when gameMode is off (the components return null). */}
       {tsfActive && (
         <>
-          {/* Team badge top-center, above the existing HUD. */}
+          {/* Team badge top-center, above the existing HUD. The music
+              cluster is also top-middle (inside the music component). */}
           <div className="absolute top-1 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
             <TowerSwordFightTeamBadge active={tsfActive} snap={tsfSnap} />
           </div>
+          <TowerSwordFightCrosshair active={tsfActive} snap={tsfSnap} />
           <TowerSwordFightHotbar
             active={tsfActive}
             snap={tsfSnap}

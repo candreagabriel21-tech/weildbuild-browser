@@ -114,6 +114,11 @@ export function WeildBuildCharacter({
   isJumping = false,
   walkPhaseRef,
   isJumpingRef,
+  /** Optional RIGHT-ARM rotation override (radians about X). While set
+   *  (non-null) the walk animation leaves the right arm alone and this
+   *  value owns it - used by Tower Sword Fight for the Roblox-style
+   *  raised-arm tool hold + the sword chop. */
+  rightArmRotationRef,
 }: {
   avatar: AvatarData;
   animate?: boolean;
@@ -121,6 +126,7 @@ export function WeildBuildCharacter({
   isJumping?: boolean;
   walkPhaseRef?: React.MutableRefObject<number>;
   isJumpingRef?: React.MutableRefObject<boolean>;
+  rightArmRotationRef?: { current: number | null };
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const leftLegRef = useRef<THREE.Group>(null);
@@ -156,6 +162,10 @@ export function WeildBuildCharacter({
       if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
       if (leftArmRef.current) leftArmRef.current.rotation.x = -swing;
       if (rightArmRef.current) rightArmRef.current.rotation.x = swing;
+    }
+    // The override wins LAST so it always takes effect the frame it's set.
+    if (rightArmRotationRef && rightArmRotationRef.current !== null && rightArmRef.current) {
+      rightArmRef.current.rotation.x = rightArmRotationRef.current;
     }
   });
 

@@ -45,6 +45,9 @@
 
 import * as THREE from 'three';
 import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
+// The bazooka's real 'projectile' part (from the owner's bazooka.wbworld),
+// re-exported so renderers can import everything from one place.
+export { TSF_ROCKET_PART } from '@/data/towerSwordFightItems';
 
 // ─── Teams ───
 
@@ -74,29 +77,41 @@ export const TSF_RESPAWN_DELAY = 2.5;        // seconds dead before respawn
 export const TSF_NPCS_PER_TEAM = 5;
 export const TSF_VOID_Y = -25;               // NPCs below this die (fell/flung off)
 
-// Sword
+// Sword (spec: 20 dmg, 0.8s per swing). The swing is VISIBLE: the arm
+// chops and damage lands at the CONTACT point (60% through the swing),
+// once per swing.
 export const TSF_SWORD_DAMAGE = 20;
 export const TSF_SWORD_COOLDOWN = 0.8;
 export const TSF_SWORD_RANGE = 3.2;
 export const TSF_SWORD_ARC = Math.PI * 0.55;
+export const TSF_SWING_TIME = 0.45;            // seconds, wall-to-wall
+export const TSF_SWING_CONTACT_AT = 0.6;       // fraction of the swing when damage lands
 
-// Bomb (planted where you stand; 5s fuse; 10x10x10 blast - the owner's
-// exact spec, so radius 5 from the blast center)
+// Bomb (spec: spawn at feet, 5s timer with 1s black->red ticks, 0.25s
+// ticks for the last 2s, 10x10x10 blast, damage + push scale with range)
 export const TSF_BOMB_FUSE = 5;
-export const TSF_BOMB_DAMAGE = 65;
-export const TSF_BOMB_RADIUS = 5;
+export const TSF_BOMB_COOLDOWN = 6;           // spec: 6s cooldown
+export const TSF_BOMB_RADIUS = 5;             // 10x10x10
+export function tsfBlastDamage(distToCenter: number, radius: number): number {
+  const t = Math.max(0, Math.min(1, 1 - distToCenter / radius));
+  return Math.round(20 + 60 * t);              // 80 at the center, 20 at the edge
+}
+export function tsfBlastPush(distToCenter: number, radius: number): number {
+  return Math.max(0, Math.min(1, 1 - distToCenter / radius));
+}
 
-// Bazooka (rocket flies straight until it hits something or decays;
-// 5x5x5 explosion on contact - the owner's exact spec, radius 2.5)
+// Bazooka (spec: 2s between launches; rocket flies straight, 1 minute
+// lifetime, 5x5x5 explosion on contact - same damage/ push curve)
 export const TSF_ROCKET_SPEED = 40;
-export const TSF_ROCKET_LIFETIME = 60;       // the "until it decays" cap
-export const TSF_ROCKET_DAMAGE = 45;
-export const TSF_ROCKET_RADIUS = 2.5;
+export const TSF_ROCKET_LIFETIME = 60;         // the "until it decays" cap
+export const TSF_ROCKET_RADIUS = 2.5;          // 5x5x5
+export const TSF_ROCKET_COOLDOWN = 2;          // spec: 2s between launches
 
-// Healing staff (regen while held; use drains nearby enemies)
-export const TSF_STAFF_REGEN = 5;           // HP/sec while held
-export const TSF_STAFF_DRAIN = 25;          // HP taken per enemy in range
-export const TSF_STAFF_RADIUS = 6;
+// Healing staff (spec: +10 HP/s while held; on use, take the HP needed to
+// heal from all enemies in a 4x4x4 region and heal to max; 5s cooldown)
+export const TSF_STAFF_REGEN = 10;            // HP/sec while held
+export const TSF_STAFF_COOLDOWN = 5;          // spec: 5s
+export const TSF_STAFF_RADIUS = 2;            // 4x4x4
 
 // Rope slide (the arena's Rope joints connect the tower platforms):
 // hold the action button near a rope's end for 5s, teleport to the top
@@ -116,6 +131,33 @@ export const TSF_NPC_HITBOX = { ...DEFAULT_CHARACTER_HITBOX_SIZE };
 // and NPC<->player pass through (per spec) while NPC<->world collides.
 const CHARACTER_GROUP = 4;
 
+// ─── Player bridge ───
+// The player's LIVE transform, written EVERY FRAME by GamePlayerCharacter
+// (position, body yaw, camera view direction via getWorldDirection) and
+// read by the manager + the held-tool renderer. This replaces the old
+// 4 Hz playState.characterPosition reads, which made tools lag a quarter
+// second behind the player and combat use a stale facing.
+export interface TSFPlayerBridge {
+  /** Feet-origin position of the player. */
+  x: number; y: number; z: number;
+  /** Body yaw (radians, +Z forward at 0) - faces the movement direction. */
+  bodyYaw: number;
+  /** NORMALIZED camera view direction (where the player is looking). */
+  camX: number; camY: number; camZ: number;
+  /** Camera horizontal facing (radians, +Z forward) - atan2 of camX/camZ. */
+  camYaw: number;
+  grounded: boolean;
+}
+export const TSF_PLAYER_BRIDGE: TSFPlayerBridge = {
+  x: 0, y: 0, z: 0, bodyYaw: 0, camX: 0, camY: 0, camZ: 1, camYaw: 0, grounded: true,
+};
+
+/** The player's right-arm rotation override (radians about X; null = the
+ *  normal walk animation owns the arm). Set per frame by the TSF view,
+ *  applied by CharacterPartsRenderer (player) and WeildBuildCharacter
+ *  (NPCs via their own local refs). */
+export const TSF_ARM_OVERRIDE: { current: number | null } = { current: null };
+
 // ─── Tools (inventory) ───
 
 export type TSFToolId = 'sword' | 'bomb' | 'bazooka' | 'staff';
@@ -131,10 +173,10 @@ export interface TSFToolDef {
 }
 
 export const TSF_TOOLS: TSFToolDef[] = [
-  { id: 'sword',   label: 'Sword',   hotkey: '1', cooldown: TSF_SWORD_COOLDOWN, drawSound: 'tsf_draw_sword',       useSound: 'tsf_sword_use',     icon: 'sword' },
-  { id: 'bomb',    label: 'Bomb',    hotkey: '2', cooldown: 6,                  drawSound: undefined,             useSound: undefined,           icon: 'bomb' },
-  { id: 'bazooka', label: 'Bazooka', hotkey: '3', cooldown: 4,                  drawSound: undefined,             useSound: 'tsf_bazooka_shoot', icon: 'bazooka' },
-  { id: 'staff',   label: 'Staff',   hotkey: '4', cooldown: 6,                  drawSound: 'tsf_draw_regen_staff', useSound: 'used_tool',       icon: 'staff' },
+  { id: 'sword',   label: 'Sword',   hotkey: '1', cooldown: TSF_SWORD_COOLDOWN, drawSound: 'tsf_draw_sword',         useSound: 'tsf_sword_use',     icon: 'sword' },
+  { id: 'bomb',    label: 'Bomb',    hotkey: '2', cooldown: TSF_BOMB_COOLDOWN,   drawSound: undefined,               useSound: undefined,           icon: 'bomb' },
+  { id: 'bazooka', label: 'Bazooka', hotkey: '3', cooldown: TSF_ROCKET_COOLDOWN, drawSound: undefined,               useSound: 'tsf_bazooka_shoot', icon: 'bazooka' },
+  { id: 'staff',   label: 'Staff',   hotkey: '4', cooldown: TSF_STAFF_COOLDOWN,  drawSound: 'tsf_draw_regen_staff', useSound: 'used_tool',         icon: 'staff' },
 ];
 
 // ─── NPC entity ───
@@ -142,22 +184,33 @@ export const TSF_TOOLS: TSFToolDef[] = [
 export interface TSFNpc {
   id: string;
   team: TSFTeam;
-  // FEET-origin world position + facing yaw (radians).
+  // FEET-origin world position + facing yaw (radians, +Z forward at 0 -
+  // the body faces the MOVEMENT direction, like the player).
   position: THREE.Vector3;
   yaw: number;
   velocity: THREE.Vector3;   // desired horizontal velocity from the AI
   hp: number;
   maxHp: number;
   alive: boolean;
-  attackCooldown: number;
   invincibleFor: number;     // > 0 = spawn invincibility active
   respawnIn: number;         // > 0 = dead, counting down to respawn
-  mode: 'chase' | 'flee' | 'attack';
-  swingTimer: number;        // > 0 = mid-swing (visual)
+  mode: 'chase' | 'flee' | 'attack' | 'flee-bomb';
+  /** The tool the NPC is holding + the visible windup/swing state. NPCs
+   *  use tools like the player: a swing only damages on its CONTACT
+   *  frame, not the moment the AI decides to attack. */
+  heldTool: 'sword' | 'bomb' | 'bazooka' | 'staff' | null;
+  attackCooldown: number;
+  /** > 0: seconds left of the current swing (starts at TSF_SWING_TIME).
+   *  Damage lands when this crosses the CONTACT point (TSF_SWING_CONTACT). */
+  swingTimer: number;        // 0 = not swinging
+  swingLanded: boolean;      // one contact per swing
+  /** Randomized avatar (spec: random skin tone, face, shirt, pants). */
   skin: string;
   shirt: string;
   pants: string;
   face: string;
+  /** Distance-driven walk cycle (same convention as the player): phase
+   *  advances with distance, decays when stopped - see tickNpcAi. */
   walkPhase: number;
   targetId: string | null;
   // Unstick bookkeeping: seconds spent wanting to move but not moving,
@@ -179,6 +232,11 @@ export interface TSFBomb {
   id: string;
   position: THREE.Vector3;  // on the ground where planted
   timer: number;            // seconds until it blows
+  /** The CURRENT body color: black -> red on the spec's tick schedule
+   *  (1s apart, 0.25s for the last 2s). The renderer reads this. */
+  red: boolean;
+  /** Ticks elapsed (drives the tick sound + color flips). */
+  nextFlipIn: number;
   alive: boolean;
 }
 
@@ -208,6 +266,7 @@ export interface TSFPlayerState {
   selectedTool: TSFToolId | null;
   cooldowns: Record<string, number>;   // per-tool remaining cooldown
   swingTimer: number;
+  swingLanded: boolean;                // one contact per swing
   kills: number;
   deaths: number;
   // Rope slide progress: while > 0 the player is holding the action
@@ -272,6 +331,7 @@ export class TowerSwordFightManager {
     selectedTool: 'sword',
     cooldowns: { sword: 0, bomb: 0, bazooka: 0, staff: 0 },
     swingTimer: 0,
+    swingLanded: false,
     kills: 0,
     deaths: 0,
     ropeSlideProgress: 0,
@@ -418,10 +478,23 @@ export class TowerSwordFightManager {
 
   // ─── Inputs the host pushes in ───
 
-  updatePlayerTransform(pos: THREE.Vector3, yaw: number) {
-    this.playerPos.copy(pos);
-    this.playerYaw = yaw;
+  /**
+   * Read the live player transform from the per-frame bridge (written by
+   * GamePlayerCharacter, see TSF_PLAYER_BRIDGE). Kept as a method so the
+   * internal fields stay private.
+   */
+  updatePlayerTransform() {
+    this.playerPos.set(TSF_PLAYER_BRIDGE.x, TSF_PLAYER_BRIDGE.y, TSF_PLAYER_BRIDGE.z);
+    this.playerYaw = TSF_PLAYER_BRIDGE.camYaw;
   }
+
+  /** The player's CURRENT camera view direction (for aiming). */
+  getPlayerCamDir(): THREE.Vector3 {
+    return new THREE.Vector3(TSF_PLAYER_BRIDGE.camX, TSF_PLAYER_BRIDGE.camY, TSF_PLAYER_BRIDGE.camZ);
+  }
+
+  getPlayerPos(): THREE.Vector3 { return this.playerPos; }
+  getPlayerBodyYaw(): number { return TSF_PLAYER_BRIDGE.bodyYaw; }
 
   selectTool(tool: TSFToolId | null) {
     if (!this.active || this.player.selectedTool === tool) return;
@@ -520,28 +593,46 @@ export class TowerSwordFightManager {
     this.player.cooldowns[tool] = def.cooldown;
     if (def.useSound) this.playSoundCb?.(def.useSound, 0.55);
 
-    const fwd = new THREE.Vector3(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
+    // Tools aim along the CAMERA view direction (the crosshair), with the
+    // same +Z-at-0 convention as the platform (atan2(x, z)).
+    const cam = this.getPlayerCamDir();
+    const fwd = new THREE.Vector3(cam.x, 0, cam.z);
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1);
+    fwd.normalize();
 
     switch (tool) {
       case 'sword': {
-        this.player.swingTimer = 0.25;
-        this.resolveSwordHit(this.playerPos, this.playerYaw, this.player.team);
+        // The swing is VISIBLE: the arm chop plays (swingTimer drives the
+        // renderer + the right-arm override) and damage lands on the
+        // CONTACT frame (tick), not instantly.
+        this.player.swingTimer = TSF_SWING_TIME;
+        this.player.swingLanded = false;
+        this.playSoundCb?.('tsf_sword_use', 0.55);
         break;
       }
       case 'bomb': {
-        // Plant it just in front of the player's feet.
-        const at = this.playerPos.clone().addScaledVector(fwd, 1.0);
-        this.bombs.push({ id: `tsf-bomb-${this.nextId++}`, position: at, timer: TSF_BOMB_FUSE, alive: true });
+        // Spec: spawn the bomb at the character's feet.
+        const at = this.playerPos.clone();
+        this.bombs.push({
+          id: `tsf-bomb-${this.nextId++}`,
+          position: at,
+          timer: TSF_BOMB_FUSE,
+          red: false,
+          nextFlipIn: 1,               // first 1s tick
+          alive: true,
+        });
         this.rev++;
         break;
       }
       case 'bazooka': {
-        const at = this.playerPos.clone().addScaledVector(fwd, 1.4);
-        at.y += 1.2; // hand height
+        // Launch along the full camera direction (pitch included).
+        const origin = this.playerPos.clone();
+        origin.y += 1.2; // hand height
+        origin.addScaledVector(cam, 1.0);
         this.rockets.push({
           id: `tsf-rocket-${this.nextId++}`,
-          position: at,
-          velocity: fwd.clone().multiplyScalar(TSF_ROCKET_SPEED),
+          position: origin,
+          velocity: cam.clone().multiplyScalar(TSF_ROCKET_SPEED),
           life: TSF_ROCKET_LIFETIME,
           alive: true,
         });
@@ -549,19 +640,30 @@ export class TowerSwordFightManager {
         break;
       }
       case 'staff': {
-        // Drain every enemy in range and heal the player by the total.
-        let drained = 0;
-        for (const npc of this.npcs) {
-          if (!npc.alive || npc.team === this.player.team) continue;
-          if (npc.invincibleFor > 0) continue;
-          if (npc.position.distanceTo(this.playerPos) > TSF_STAFF_RADIUS) continue;
-          const before = npc.hp;
-          this.damageNpc(npc.id, TSF_STAFF_DRAIN, this.player.team);
-          drained += Math.max(0, before - npc.hp);
-        }
-        if (drained > 0 && this.player.hp < this.player.maxHp) {
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + drained);
-          this.onPlayerHurtCb?.(this.player.hp, this.player.maxHp);
+        // Spec: on use, take the HP needed from all enemies in a 4x4x4
+        // region and heal the player TO MAX. A full heal needs (max-hp);
+        // enemies pay for it, damage split across them by proximity.
+        const missing = Math.max(0, this.player.maxHp - this.player.hp);
+        if (missing > 0) {
+          // Candidates: enemies in range, closest first.
+          const inRange = this.npcs
+            .filter((n) => n.alive && n.team !== this.player.team && n.invincibleFor <= 0
+              && n.position.distanceTo(this.playerPos) <= TSF_STAFF_RADIUS)
+            .sort((a, b) => a.position.distanceTo(this.playerPos) - b.position.distanceTo(this.playerPos));
+          let need = missing;
+          for (const npc of inRange) {
+            if (need <= 0) break;
+            const before = npc.hp;
+            const take = Math.min(need, before);
+            this.damageNpc(npc.id, take, this.player.team);
+            need -= Math.max(0, before - npc.hp);
+          }
+          // Whatever was collected heals the player (to max if fully paid).
+          const collected = missing - need;
+          if (collected > 0) {
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + collected);
+            this.onPlayerHurtCb?.(this.player.hp, this.player.maxHp);
+          }
         }
         this.rev++;
         break;
@@ -607,23 +709,38 @@ export class TowerSwordFightManager {
     this.rev++;
   }
 
-  /** An explosion (bomb blast / rocket impact). Damages every enemy of
-   *  `ownerTeam` in radius and flings survivors' bodies. */
-  private explode(position: THREE.Vector3, radius: number, damage: number, ownerTeam: TSFTeam) {
+  /**
+   * An explosion (bomb blast / rocket impact). Spec: "damage nearby
+   * players based on pressure and range and push them the closer they
+   * are" - damage and the push both scale with distance to the center,
+   * and the push applies to the PLAYER too (the player has no cannon
+   * body we own, so the host applies it via onPlayerKnockback).
+   */
+  private explode(position: THREE.Vector3, radius: number, ownerTeam: TSFTeam) {
     for (const npc of this.npcs) {
       if (!npc.alive || npc.team === ownerTeam) continue;
       if (npc.invincibleFor > 0) continue;
-      if (npc.position.distanceTo(position) > radius) continue;
-      this.damageNpc(npc.id, damage, ownerTeam);
-      // Fling survivors (bodies only - makes blasts feel physical).
+      const d = npc.position.distanceTo(position);
+      if (d > radius) continue;
+      this.damageNpc(npc.id, tsfBlastDamage(d, radius), ownerTeam);
+      // Fling survivors (bodies only) - the closer, the harder.
       if (npc.alive && npc.body) {
         const dir = npc.position.clone().sub(position);
         dir.y = 0;
         if (dir.lengthSq() < 0.001) dir.set(Math.random() - 0.5, 0, Math.random() - 0.5);
         dir.normalize();
-        npc.body.velocity.x += dir.x * 10;
-        npc.body.velocity.z += dir.z * 10;
-        npc.body.velocity.y += 7;
+        const p = tsfBlastPush(d, radius);
+        npc.body.velocity.x += dir.x * 16 * p;
+        npc.body.velocity.z += dir.z * 16 * p;
+        npc.body.velocity.y += 10 * p;
+      }
+    }
+    // The player (if not the owner's team and not invincible).
+    if (this.player.alive && this.player.invincibleFor <= 0 && this.player.team !== ownerTeam) {
+      const d = this.playerPos.distanceTo(position);
+      if (d <= radius) {
+        this.damagePlayer(tsfBlastDamage(d, radius), ownerTeam);
+        this.onPlayerKnockbackCb?.(position, radius, d);
       }
     }
     this.explosions.push({ id: `tsf-boom-${this.nextId++}`, position: position.clone(), radius, age: 0 });
@@ -631,21 +748,38 @@ export class TowerSwordFightManager {
     this.rev++;
   }
 
-  /** The player's frontal-cone sword swing. */
-  private resolveSwordHit(origin: THREE.Vector3, yaw: number, attackerTeam: TSFTeam) {
+  private onPlayerKnockbackCb: ((from: THREE.Vector3, radius: number, dist: number) => void) | null = null;
+  onPlayerKnockback(cb: (from: THREE.Vector3, radius: number, dist: number) => void) { this.onPlayerKnockbackCb = cb; }
+
+  /** The attacker's frontal-cone sword hit. `fwd` is the ATTACK'S facing
+   *  (+Z at yaw 0 convention - see the platform's targetRot math). */
+  private resolveSwordHit(origin: THREE.Vector3, fwdX: number, fwdZ: number, attackerTeam: TSFTeam) {
     for (const npc of this.npcs) {
       if (!npc.alive || npc.team === attackerTeam) continue;
       if (npc.invincibleFor > 0) continue;
       const to = npc.position.clone().sub(origin);
+      to.y = 0; // the swing is a horizontal arc
       const dist = to.length();
       if (dist > TSF_SWORD_RANGE) continue;
       if (dist > 0.001) {
-        const forwardX = -Math.sin(yaw);
-        const forwardZ = -Math.cos(yaw);
-        const dot = (forwardX * to.x + forwardZ * to.z) / dist;
+        const dot = (fwdX * to.x + fwdZ * to.z) / dist;
         if (dot < Math.cos(TSF_SWORD_ARC)) continue;
       }
       this.damageNpc(npc.id, TSF_SWORD_DAMAGE, attackerTeam);
+    }
+    // The player can be hit by an NPC swing in the same arc.
+    if (this.player.alive && this.player.team !== attackerTeam && this.player.invincibleFor <= 0) {
+      const to = this.playerPos.clone().sub(origin);
+      to.y = 0;
+      const dist = to.length();
+      if (dist <= TSF_SWORD_RANGE) {
+        let inArc = true;
+        if (dist > 0.001) {
+          const dot = (fwdX * to.x + fwdZ * to.z) / dist;
+          inArc = dot >= Math.cos(TSF_SWORD_ARC);
+        }
+        if (inArc) this.damagePlayer(TSF_SWORD_DAMAGE, attackerTeam);
+      }
     }
   }
 
@@ -700,10 +834,23 @@ export class TowerSwordFightManager {
     for (const k of Object.keys(this.player.cooldowns)) {
       if (this.player.cooldowns[k] > 0) this.player.cooldowns[k] = Math.max(0, this.player.cooldowns[k] - dt);
     }
-    if (this.player.swingTimer > 0) this.player.swingTimer = Math.max(0, this.player.swingTimer - dt);
     if (this.player.invincibleFor > 0) {
       this.player.invincibleFor = Math.max(0, this.player.invincibleFor - dt);
       if (this.player.invincibleFor === 0) this.rev++;
+    }
+
+    // Player sword swing: the arm chop is visible; damage lands on the
+    // CONTACT frame (60% through the swing) - once per swing.
+    if (this.player.swingTimer > 0) {
+      this.player.swingTimer = Math.max(0, this.player.swingTimer - dt);
+      if (!this.player.swingLanded && this.player.swingTimer <= TSF_SWING_TIME * (1 - TSF_SWING_CONTACT_AT)) {
+        this.player.swingLanded = true;
+        const cam = this.getPlayerCamDir();
+        const fwdX = cam.x, fwdZ = cam.z;
+        const n = Math.hypot(fwdX, fwdZ) || 1;
+        this.resolveSwordHit(this.playerPos, fwdX / n, fwdZ / n, this.player.team);
+      }
+      this.rev++;
     }
 
     // Staff regen while held (notify on integer crossings only, so the
@@ -720,13 +867,22 @@ export class TowerSwordFightManager {
     // Rope slide hold (if one is charging).
     this.tickRopeHold(dt);
 
-    // Bombs: tick the fuse.
+    // Bombs: spec fuse - 1s black->red ticks, 0.25s ticks for the last
+    // 2s, each flip plays a tick sound; timer 0 -> blast.
     for (const b of this.bombs) {
       if (!b.alive) continue;
       b.timer -= dt;
+      b.nextFlipIn -= dt;
+      const lastStretch = b.timer <= 2;
+      if (b.nextFlipIn <= 0 && b.timer > 0) {
+        b.red = !b.red;
+        b.nextFlipIn = lastStretch ? 0.25 : 1;
+        this.playSoundCb?.('used_tool', 0.3); // the tick
+        this.rev++;
+      }
       if (b.timer <= 0) {
         b.alive = false;
-        this.explode(b.position, TSF_BOMB_RADIUS, TSF_BOMB_DAMAGE, this.player.team);
+        this.explode(b.position, TSF_BOMB_RADIUS, this.player.team);
       }
     }
     this.bombs = this.bombs.filter((b) => b.alive);
@@ -738,19 +894,19 @@ export class TowerSwordFightManager {
       r.life -= dt;
       if (r.life <= 0) {
         r.alive = false;
-        this.explode(r.position, TSF_ROCKET_RADIUS, TSF_ROCKET_DAMAGE, this.player.team);
+        this.explode(r.position, TSF_ROCKET_RADIUS, this.player.team);
         continue;
       }
       if (this.worldHitTest && this.worldHitTest(r.position)) {
         r.alive = false;
-        this.explode(r.position, TSF_ROCKET_RADIUS, TSF_ROCKET_DAMAGE, this.player.team);
+        this.explode(r.position, TSF_ROCKET_RADIUS, this.player.team);
         continue;
       }
       for (const npc of this.npcs) {
         if (!npc.alive || npc.team === this.player.team) continue;
         if (npc.position.distanceTo(r.position) < 1.4) {
           r.alive = false;
-          this.explode(r.position, TSF_ROCKET_RADIUS, TSF_ROCKET_DAMAGE, this.player.team);
+          this.explode(r.position, TSF_ROCKET_RADIUS, this.player.team);
           break;
         }
       }
@@ -764,12 +920,23 @@ export class TowerSwordFightManager {
     // NPCs.
     for (const npc of this.npcs) {
       if (npc.attackCooldown > 0) npc.attackCooldown = Math.max(0, npc.attackCooldown - dt);
-      if (npc.swingTimer > 0) npc.swingTimer = Math.max(0, npc.swingTimer - dt);
       if (npc.invincibleFor > 0) npc.invincibleFor = Math.max(0, npc.invincibleFor - dt);
       if (!npc.alive) {
         npc.respawnIn = Math.max(0, npc.respawnIn - dt);
         if (npc.respawnIn === 0) this.respawnNpc(npc);
         continue;
+      }
+      // NPC sword swing: contact-timed damage, same as the player's.
+      if (npc.swingTimer > 0) {
+        npc.swingTimer = Math.max(0, npc.swingTimer - dt);
+        if (!npc.swingLanded && npc.swingTimer <= TSF_SWING_TIME * (1 - TSF_SWING_CONTACT_AT)) {
+          npc.swingLanded = true;
+          const fwdX = Math.sin(npc.yaw), fwdZ = Math.cos(npc.yaw); // +Z at yaw 0
+          // The swing hits the player (NPC vs NPC damage is modeled as
+          // the target's own AI swing - see tickNpcAi).
+          this.resolveSwordHit(npc.position, fwdX, fwdZ, npc.team);
+        }
+        this.rev++;
       }
       // With a body: cannon owns the motion - mirror it into npc.position
       // (feet = center - H/2) before the AI reads it.
@@ -800,12 +967,16 @@ export class TowerSwordFightManager {
     npc.invincibleFor = TSF_SPAWN_INVINCIBLE;
     npc.respawnIn = 0;
     npc.mode = 'chase';
+    npc.heldTool = null;
     npc.targetId = null;
     npc.velocity.set(0, 0, 0);
+    npc.swingTimer = 0;
+    npc.swingLanded = false;
     npc.stuckFor = 0;
     npc.wiggleFor = 0;
     npc.wiggleDir = 1;
     npc.ropeSlideFor = 0;
+    npc.walkPhase = 0;
     this.addNpcBody(npc);
     if (npc.body) npc.body.velocity.set(0, 0, 0);
     this.rev++;
@@ -819,7 +990,7 @@ export class TowerSwordFightManager {
 
     if (!target) {
       npc.velocity.set(0, 0, 0);
-      npc.walkPhase = 0;
+      this.decayWalk(npc, dt);
       npc.stuckFor = 0;
       npc.ropeSlideFor = 0;
       this.applyNpcVelocity(npc);
@@ -829,17 +1000,44 @@ export class TowerSwordFightManager {
     const toTarget = target.pos.clone().sub(npc.position);
     const dist = toTarget.length();
     const heightGap = Math.abs(toTarget.y);
-    const desiredYaw = Math.atan2(toTarget.x, -toTarget.z);
-    npc.yaw = this.lerpAngle(npc.yaw, desiredYaw, Math.min(1, dt * 6));
 
-    const flee = npc.hp / npc.maxHp < TSF_FLEE_HP_PCT && npc.invincibleFor <= 0;
-
-    if (flee) {
-      npc.mode = 'flee';
+    // BOMB FEAR (spec: retreat/scared mechanic for bombs): a live bomb
+    // near an NPC overrides everything - run directly away from it.
+    // The blast radius (5) is the danger zone; we use 8 for margin.
+    const bomb = this.nearestThreateningBomb(npc.position);
+    if (bomb) {
+      npc.mode = 'flee-bomb';
+      npc.heldTool = null;
       npc.ropeSlideFor = 0;
-      const away = toTarget.clone().multiplyScalar(-1).normalize();
+      const away = npc.position.clone().sub(bomb.position);
+      away.y = 0;
+      if (away.lengthSq() < 0.001) away.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+      away.normalize();
       npc.velocity.copy(away).multiplyScalar(TSF_NPC_SPEED);
-      npc.walkPhase += dt * 10;
+      // Face where we're running (the +Z-at-0 convention, like the player).
+      npc.yaw = this.lerpAngle(npc.yaw, Math.atan2(away.x, away.z), Math.min(1, dt * 10));
+      this.advanceWalk(npc, dt);
+      this.applyNpcVelocity(npc);
+      return;
+    }
+
+    const toTargetFlat = toTarget.clone(); toTargetFlat.y = 0;
+    const flatDist = toTargetFlat.length() || 0.001;
+    const desiredYaw = Math.atan2(toTargetFlat.x, toTargetFlat.z); // +Z at 0
+
+    // The body faces the MOVEMENT direction; when standing (attacking),
+    // face the target.
+    npc.yaw = this.lerpAngle(npc.yaw, desiredYaw, Math.min(1, dt * 8));
+
+    const lowHp = npc.hp / npc.maxHp < TSF_FLEE_HP_PCT && npc.invincibleFor <= 0;
+
+    if (lowHp) {
+      npc.mode = 'flee';
+      npc.heldTool = null;
+      npc.ropeSlideFor = 0;
+      const away = toTargetFlat.clone().multiplyScalar(-1).normalize();
+      npc.velocity.copy(away).multiplyScalar(TSF_NPC_SPEED);
+      this.advanceWalk(npc, dt);
       this.applyNpcVelocity(npc);
       return;
     }
@@ -867,19 +1065,19 @@ export class TowerSwordFightManager {
           this.rev++;
         }
         // While charging, keep walking toward the rope end (feels alive).
-        const end = this.ropes[ropeIdx].aTop.distanceTo(npc.position)
-          <= this.ropes[ropeIdx].bTop.distanceTo(npc.position)
-          ? this.ropes[ropeIdx].aTop : this.ropes[ropeIdx].bTop;
+        const rope = this.ropes[ropeIdx];
+        const end = rope.aTop.distanceTo(npc.position) <= rope.bTop.distanceTo(npc.position)
+          ? rope.aTop : rope.bTop;
         const toEnd = end.clone().sub(npc.position);
         toEnd.y = 0;
         if (toEnd.lengthSq() > 4) {
           npc.mode = 'chase';
           npc.velocity.copy(toEnd.normalize()).multiplyScalar(TSF_NPC_SPEED);
-          npc.walkPhase += dt * 10;
+          this.advanceWalk(npc, dt);
           this.applyNpcVelocity(npc);
         } else {
           npc.velocity.set(0, 0, 0);
-          npc.walkPhase = 0;
+          this.decayWalk(npc, dt);
           this.applyNpcVelocity(npc);
         }
         return;
@@ -889,22 +1087,26 @@ export class TowerSwordFightManager {
       npc.ropeSlideFor = 0;
     }
 
-    if (dist <= 2.6) {
+    if (flatDist <= 2.6) {
       npc.mode = 'attack';
+      npc.heldTool = 'sword';
       npc.velocity.set(0, 0, 0);
-      npc.walkPhase = 0;
+      this.decayWalk(npc, dt);
       this.applyNpcVelocity(npc);
-      if (npc.attackCooldown <= 0) {
-        npc.attackCooldown = TSF_SWORD_COOLDOWN;
-        npc.swingTimer = 0.25;
-        if (target.isPlayer) this.damagePlayer(TSF_SWORD_DAMAGE, npc.team);
-        else this.damageNpc(target.id!, TSF_SWORD_DAMAGE, npc.team);
+      // NPCs swing VISIBLY; damage lands at the swing's contact frame
+      // (handled in tick), same as the player's swing.
+      if (npc.attackCooldown <= 0 && npc.swingTimer <= 0) {
+        npc.attackCooldown = TSF_SWORD_COOLDOWN + Math.random() * 0.4;
+        npc.swingTimer = TSF_SWING_TIME;
+        npc.swingLanded = false;
+        this.playSoundCb?.('tsf_sword_use', 0.25);
       }
       return;
     }
 
     npc.mode = 'chase';
-    let dir = toTarget.clone().normalize();
+    npc.heldTool = 'sword';
+    let dir = toTargetFlat.clone().normalize();
 
     // Unstick: if we WANT to move but our world position isn't changing
     // (a wall/tower between us and the target), sidestep for 0.7s.
@@ -935,8 +1137,36 @@ export class TowerSwordFightManager {
     }
 
     npc.velocity.copy(dir).multiplyScalar(TSF_NPC_SPEED);
-    npc.walkPhase += dt * 10;
+    this.advanceWalk(npc, dt);
     this.applyNpcVelocity(npc);
+  }
+
+  /** Walk cycle driven by DISTANCE (like the player renderer): one full
+   *  stride = ~0.5 studs of phase, advanced by actual movement speed, so
+   *  the legs match the ground. */
+  private advanceWalk(npc: TSFNpc, dt: number) {
+    const speed = Math.hypot(npc.velocity.x, npc.velocity.z);
+    // ~8 studs per full stride pair at walk speed; phase ~ distance * 1.6.
+    npc.walkPhase += speed * dt * 1.6;
+  }
+
+  /** Settle the walk to a stop (fast decay, like the player's). */
+  private decayWalk(npc: TSFNpc, dt: number) {
+    if (Math.abs(npc.walkPhase) < 0.05) { npc.walkPhase = 0; return; }
+    npc.walkPhase *= Math.max(0, 1 - dt * 6);
+  }
+
+  /** The closest LIVE bomb within the danger margin, or null. Bombs
+   *  placed by ANY team scare every NPC (spec: retreat mechanic). */
+  private nearestThreateningBomb(from: THREE.Vector3): TSFBomb | null {
+    let best: TSFBomb | null = null;
+    let bestD = Infinity;
+    for (const b of this.bombs) {
+      if (!b.alive) continue;
+      const d = b.position.distanceTo(from);
+      if (d < TSF_BOMB_RADIUS + 3 && d < bestD) { bestD = d; best = b; }
+    }
+    return best;
   }
 
   /** Push the AI's desired horizontal velocity into the world: onto the
@@ -999,7 +1229,9 @@ export class TowerSwordFightManager {
       invincibleFor: TSF_SPAWN_INVINCIBLE,
       respawnIn: 0,
       mode: 'chase',
+      heldTool: null,
       swingTimer: 0,
+      swingLanded: false,
       skin: av.skin,
       shirt: av.shirt,
       pants: av.pants,

@@ -85,6 +85,11 @@ interface CharacterPartsRendererProps {
   interactive?: boolean;
   showSelection?: boolean;
   playMode?: boolean;
+  /** Optional RIGHT-ARM rotation override (radians about X). While set
+   *  (non-null) the walk animation leaves the right arm alone and this
+   *  value owns it - used by Tower Sword Fight for the Roblox-style
+   *  raised-arm tool hold + the sword chop. */
+  rightArmRotationRef?: { current: number | null };
 }
 
 export function CharacterPartsRenderer({
@@ -95,6 +100,7 @@ export function CharacterPartsRenderer({
   interactive = false,
   showSelection = false,
   playMode = false,
+  rightArmRotationRef,
 }: CharacterPartsRendererProps) {
   const groupRef = useRef<THREE.Group>(null);
   const { scene } = useThree();
@@ -239,6 +245,10 @@ export function CharacterPartsRenderer({
       if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
       if (leftArmRef.current) leftArmRef.current.rotation.x = -swing;
       if (rightArmRef.current) rightArmRef.current.rotation.x = swing;
+    }
+    // The override wins LAST so it always takes effect the frame it's set.
+    if (rightArmRotationRef && rightArmRotationRef.current !== null && rightArmRef.current) {
+      rightArmRef.current.rotation.x = rightArmRotationRef.current;
     }
   });
 
