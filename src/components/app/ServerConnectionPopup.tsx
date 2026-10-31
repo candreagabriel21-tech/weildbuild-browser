@@ -218,14 +218,14 @@ export function ServerConnectionPopup() {
               <button
                 onClick={handleRetry}
                 disabled={checking}
-                className="wb-btn wb-btn-green flex-1 h-11 gap-2 disabled:opacity-60"
+                className="wb-btn wb-btn-green flex-1 h-11 inline-flex items-center justify-center gap-2 disabled:opacity-60"
               >
-                <RefreshCw className={`w-4 h-4 ${checking ? "animate-spin" : ""}`} />
+                <RefreshCw className={`w-4 h-4 shrink-0 ${checking ? "animate-spin" : ""}`} />
                 {checking ? "Checking..." : "Retry"}
               </button>
               <button
                 onClick={handleContinue}
-                className="wb-btn wb-btn-red flex-1 h-11"
+                className="wb-btn wb-btn-red flex-1 h-11 inline-flex items-center justify-center"
               >
                 Continue
               </button>

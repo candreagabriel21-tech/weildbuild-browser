@@ -95,6 +95,9 @@ async function loadSound(name: string): Promise<AudioBuffer | null> {
     tsf_draw_regen_staff: '/sounds/tower-sword-fight/draw_regen_staff.mp3',
     tsf_bazooka_shoot: '/sounds/tower-sword-fight/bazooka_shoot.mp3',
     tsf_sword_use: '/sounds/tower-sword-fight/sword_use.mp3',
+    // v7.1 pass 4: the grappling hook (the owner's uploaded files).
+    tsf_hook_shoot: '/sounds/tower-sword-fight/hook_shoot.mp3',
+    tsf_grap_hook_select: '/sounds/tower-sword-fight/grap_hook_select.mp3',
   };
 
   const path = paths[name];
@@ -160,6 +163,8 @@ export async function playSound(name: string, volume: number = 0.5): Promise<voi
       tsf_draw_regen_staff: 440,
       tsf_bazooka_shoot: 110,
       tsf_sword_use: 700,
+      tsf_hook_shoot: 900,
+      tsf_grap_hook_select: 620,
     };
     osc.frequency.value = freqs[name] || 440;
     osc.start();

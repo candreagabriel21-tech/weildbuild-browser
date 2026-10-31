@@ -382,19 +382,19 @@ export function AvatarIcon3D({ avatar, size = 28 }: { avatar: AvatarData; size?:
       group.add(torso);
 
       const leftArm = new THREE.Mesh(new THREE.BoxGeometry(ARM_WIDTH, ARM_HEIGHT, ARM_DEPTH), skinMat);
-      leftArm.position.set(-(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP), LEG_HEIGHT + ARM_HEIGHT / 2, 0);
+      leftArm.position.set(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP, LEG_HEIGHT + ARM_HEIGHT / 2, 0); // pass-4 limb-swap fix: left = +X
       group.add(leftArm);
 
       const rightArm = new THREE.Mesh(new THREE.BoxGeometry(ARM_WIDTH, ARM_HEIGHT, ARM_DEPTH), skinMat);
-      rightArm.position.set(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP, LEG_HEIGHT + ARM_HEIGHT / 2, 0);
+      rightArm.position.set(-(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP), LEG_HEIGHT + ARM_HEIGHT / 2, 0); // pass-4 limb-swap fix: right = -X
       group.add(rightArm);
 
       const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(LEG_WIDTH, LEG_HEIGHT, LEG_DEPTH), pantsMat);
-      leftLeg.position.set(-(LEG_WIDTH / 2 + LEG_GAP / 2), LEG_HEIGHT / 2, 0);
+      leftLeg.position.set(LEG_WIDTH / 2 + LEG_GAP / 2, LEG_HEIGHT / 2, 0); // pass-4 limb-swap fix: left = +X
       group.add(leftLeg);
 
       const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(LEG_WIDTH, LEG_HEIGHT, LEG_DEPTH), pantsMat);
-      rightLeg.position.set(LEG_WIDTH / 2 + LEG_GAP / 2, LEG_HEIGHT / 2, 0);
+      rightLeg.position.set(-(LEG_WIDTH / 2 + LEG_GAP / 2), LEG_HEIGHT / 2, 0); // pass-4 limb-swap fix: right = -X
       group.add(rightLeg);
 
       scene.add(group);
@@ -684,18 +684,18 @@ function renderItemImage(item: ItemData, renderSize: number, callback: (dataUrl:
 
     // Arms
     const leftArm = new THREE.Mesh(new THREE.BoxGeometry(ARM_WIDTH, ARM_HEIGHT, ARM_DEPTH), skinMat);
-    leftArm.position.set(-(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP), LEG_HEIGHT + ARM_HEIGHT / 2, 0);
+    leftArm.position.set(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP, LEG_HEIGHT + ARM_HEIGHT / 2, 0); // pass-4 limb-swap fix: left = +X
     group.add(leftArm);
     const rightArm = new THREE.Mesh(new THREE.BoxGeometry(ARM_WIDTH, ARM_HEIGHT, ARM_DEPTH), skinMat);
-    rightArm.position.set(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP, LEG_HEIGHT + ARM_HEIGHT / 2, 0);
+    rightArm.position.set(-(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP), LEG_HEIGHT + ARM_HEIGHT / 2, 0); // pass-4 limb-swap fix: right = -X
     group.add(rightArm);
 
     // Legs
     const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(LEG_WIDTH, LEG_HEIGHT, LEG_DEPTH), pantsMat);
-    leftLeg.position.set(-(LEG_WIDTH / 2 + LEG_GAP / 2), LEG_HEIGHT / 2, 0);
+    leftLeg.position.set(LEG_WIDTH / 2 + LEG_GAP / 2, LEG_HEIGHT / 2, 0); // pass-4 limb-swap fix: left = +X
     group.add(leftLeg);
     const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(LEG_WIDTH, LEG_HEIGHT, LEG_DEPTH), pantsMat);
-    rightLeg.position.set(LEG_WIDTH / 2 + LEG_GAP / 2, LEG_HEIGHT / 2, 0);
+    rightLeg.position.set(-(LEG_WIDTH / 2 + LEG_GAP / 2), LEG_HEIGHT / 2, 0); // pass-4 limb-swap fix: right = -X
     group.add(rightLeg);
 
     scene.add(group);

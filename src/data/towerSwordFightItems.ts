@@ -9,8 +9,8 @@
 // extents, rotation is Euler XYZ degrees, colors are hex). Positions
 // are normalized so the GRIP ANCHOR part named in the spec sits at
 // the origin (0,0,0): sword=handle, bomb=body, bazooka=handle,
-// staff=holder. The held-tool renderer puts that origin in the
-// player's fist. Character parts and Group marker nodes are dropped.
+// staff=holder, hook=handle. The held-tool renderer puts that origin
+// in the player's fist. Character parts and Group marker nodes are dropped.
 
 export type TSFItemPartType = 'Block' | 'Sphere' | 'Cylinder' | 'Wedge';
 
@@ -35,7 +35,7 @@ export interface TSFItemModel {
   previewLook: [number, number, number];
 }
 
-export const TSF_ITEM_MODELS: Record<'sword' | 'bomb' | 'bazooka' | 'staff', TSFItemModel> = {
+export const TSF_ITEM_MODELS: Record<'sword' | 'bomb' | 'bazooka' | 'staff' | 'hook', TSFItemModel> = {
   sword: {
     anchor: 'handle',
     parts: [
@@ -45,8 +45,8 @@ export const TSF_ITEM_MODELS: Record<'sword' | 'bomb' | 'bazooka' | 'staff', TSF
       { name: 'blade_prop', type: 'Block', pos: [-0.0012, 0.3531, 0.0004], size: [0.0565, 0.4594, 0.05], rot: [0, 0, 0], color: '#FFFFFF' },
       { name: 'sword_tip', type: 'Wedge', pos: [0, 0.6194, 0.0], size: [0.05, 0.07, 0.07], rot: [225, 0, 0], color: '#CCCCCC' },
     ],
-    previewCam: [0.8544, 1.0589, 1.5534] as [number, number, number],
-    previewLook: [0.0, 0.2822, 0.0] as [number, number, number],
+    previewCam: [0.5696, 0.8878, 1.0356] as [number, number, number],
+    previewLook: [0.0, 0.37, 0.0] as [number, number, number],
   },
   bomb: {
     anchor: 'body',
@@ -87,6 +87,18 @@ export const TSF_ITEM_MODELS: Record<'sword' | 'bomb' | 'bazooka' | 'staff', TSF
     previewCam: [2.1642, 2.0931, 3.9348] as [number, number, number],
     previewLook: [0.0, 0.1257, 0.0] as [number, number, number],
   },
+  hook: {
+    anchor: 'handle',
+    parts: [
+      { name: 'grappling_body', type: 'Block', pos: [0, 0.1443, 0.2139], size: [0.2, 1, 0.2], rot: [90, 0, 0], color: '#888888' },
+      { name: 'hook', type: 'Block', pos: [0, 0.1443, 0.7139], size: [0.1, 0.25, 0.1], rot: [90, 0, 0], color: '#000000' },
+      { name: 'handle', type: 'Block', pos: [0, 0.0, 0.0], size: [0.1, 0.25, 0.1], rot: [210.0, 0, 0], color: '#D2691E' },
+      { name: 'prop', type: 'Block', pos: [0, 0.1443, 0.2139], size: [0.25, 0.7, 0.25], rot: [90, 0, 0], color: '#656b72' },
+      { name: 'hook_touchpoint', type: 'Block', pos: [0, 0.1443, 0.8081], size: [0.2, 0.05, 0.2], rot: [90, 0, 0], color: '#000000' },
+    ],
+    previewCam: [1.3705, 1.3902, 2.8028] as [number, number, number],
+    previewLook: [0.0, 0.1443, 0.311] as [number, number, number],
+  },
 };
 
 /** The bazooka's 'projectile' part, centered on its own origin -
@@ -97,3 +109,11 @@ export const TSF_ROCKET_PART: { type: TSFItemPartType; size: [number, number, nu
   rot: [90, 0, 0] as [number, number, number],
   color: '#FF0000',
 };
+
+/** The hook tool's black tip parts (the hook itself), centered on
+ *  hook_touchpoint - the FLYING hook projectile (oriented along its
+ *  velocity each frame, and what the rope attaches to). */
+export const TSF_HOOK_PARTS: TSFItemPart[] = [
+  { name: 'hook', type: 'Block', pos: [0, 0.0, -0.0941], size: [0.1, 0.25, 0.1], rot: [90, 0, 0], color: '#000000' },
+  { name: 'hook_touchpoint', type: 'Block', pos: [0, 0.0, 0.0], size: [0.2, 0.05, 0.2], rot: [90, 0, 0], color: '#000000' },
+];

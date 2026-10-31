@@ -1,19 +1,23 @@
 'use client';
 
 // ════════════════════════════════════════════════════════════════════
-// WeildBuild - Tower Sword Fight: background music player (v7.1 pass 3)
+// WeildBuild - Tower Sword Fight: background music player (v7.1 pass 4)
 // ════════════════════════════════════════════════════════════════════
-// Plays the 4 arena tracks in a random order, looping forever, with a
-// 5-second silent gap between each song (per the owner's spec).
+// Plays the 4 arena tracks with a 5-second silent gap between each song
+// (per the owner's spec).
 //
-// v7.1 pass 3 (user request): the controls now sit at the TOP MIDDLE of
-// the screen and there is a SKIP button next to the mute button. Skip
-// jumps straight to the next track (no gap) - mid-song or mid-gap.
+// v7.1 pass 4 (user request): a track can NEVER repeat until every
+// other track has played at least once - the playlist is drawn WITHOUT
+// replacement and only reshuffled (into a fresh queue) once empty.
+//
+// v7.1 pass 3: the controls sit at the TOP MIDDLE of the screen with a
+// SKIP button. Skip jumps straight to the next track (no gap) - mid-song
+// or mid-gap.
 //
 // Browsers block autoplay until a user gesture, so this only mounts
 // AFTER the player clicks "Play" on the pre-added game card (the click
 // is the gesture that unlocks the AudioContext). The component creates
-// one <audio> element and advances through a shuffled playlist.
+// one <audio> element and advances through the queue.
 //
 // Inert when `active` is false (returns null), so normal games are
 // unaffected.
@@ -49,34 +53,46 @@ function trackLabel(src: string): string {
 /**
  * Background music for the Tower Sword Fight pre-added game. Mount this
  * as a sibling of the play viewport (DOM, outside the Canvas). It owns a
- * hidden <audio> element and cycles through shuffled tracks with a
- * 5-second gap between each. The control cluster (mute + skip + the
- * current track's name) sits at the TOP MIDDLE of the screen.
+ * hidden <audio> element and cycles through a WITHOUT-REPLACEMENT queue:
+ * the same track cannot play again until every other track has played
+ * (the queue only refills - freshly shuffled - once exhausted).
  */
 export function TowerSwordFightMusic({ active }: { active: boolean }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  // The playlist (shuffled) + the index of the currently-playing track.
-  const playlistRef = useRef<string[]>([]);
+  // The without-replacement queue + the index of the current track.
+  const queueRef = useRef<string[]>([]);
   const indexRef = useRef(0);
   const [muted, setMuted] = useState(false);
   const [trackName, setTrackName] = useState('');
   const gapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** Advance to the next track (reshuffling + wrapping), optionally
-   *  after a silent gap. Used by 'ended' and by the skip button. */
+  /** Start the track at `index` in the queue (src + label + play). */
+  const startAt = useCallback((index: number) => {
+    indexRef.current = index;
+    const next = queueRef.current[index];
+    if (!next) return;
+    setTrackName(trackLabel(next));
+    if (audioRef.current) {
+      audioRef.current.src = next;
+      void audioRef.current.play().catch(() => { /* will retry later */ });
+    }
+  }, []);
+
+  /**
+   * Advance to the next track, optionally after a silent gap. When the
+   * queue is exhausted it is REFILLED with a fresh shuffle of all tracks
+   * - so a track can only repeat once every other track has played.
+   */
   const advance = useCallback((withGap: boolean) => {
     const start = () => {
-      indexRef.current += 1;
-      if (indexRef.current >= playlistRef.current.length) {
-        playlistRef.current = shuffle(TRACKS);
-        indexRef.current = 0;
+      let next = indexRef.current + 1;
+      if (next >= queueRef.current.length) {
+        // Queue exhausted: refill with a fresh shuffle (the just-played
+        // track CAN re-enter here - everyone else has now played once).
+        queueRef.current = shuffle(TRACKS);
+        next = 0;
       }
-      const next = playlistRef.current[indexRef.current];
-      setTrackName(trackLabel(next));
-      if (audioRef.current) {
-        audioRef.current.src = next;
-        void audioRef.current.play().catch(() => { /* will retry later */ });
-      }
+      startAt(next);
     };
     if (gapTimerRef.current) { clearTimeout(gapTimerRef.current); gapTimerRef.current = null; }
     if (withGap) {
@@ -84,23 +100,21 @@ export function TowerSwordFightMusic({ active }: { active: boolean }) {
     } else {
       start();
     }
-  }, []);
+  }, [startAt]);
 
   useEffect(() => {
     if (!active) return;
-    // Build the first shuffled playlist when the game starts.
-    playlistRef.current = shuffle(TRACKS);
-    indexRef.current = 0;
-    setTrackName(trackLabel(playlistRef.current[0]));
+    // Build the first shuffled queue when the game starts.
+    queueRef.current = shuffle(TRACKS);
+    startAt(0);
 
     const audio = audioRef.current;
     if (!audio) return;
     audio.volume = DEFAULT_VOLUME;
-    audio.src = playlistRef.current[0];
 
     // The AudioContext is unlocked by the Play click (a user gesture),
-    // so play() should resolve. If it rejects (rare, e.g. the gesture
-    // was somehow lost), we just wait - the next track swap retries.
+    // so play() should resolve. If it rejects (rare), we just wait - the
+    // next track swap retries.
     void audio.play().catch(() => { /* will retry on next track */ });
 
     const onEnded = () => advance(true);
@@ -112,7 +126,7 @@ export function TowerSwordFightMusic({ active }: { active: boolean }) {
       audio.pause();
       audio.src = '';
     };
-  }, [active, advance]);
+  }, [active, advance, startAt]);
 
   // Mute toggle (the speaker button).
   useEffect(() => {
@@ -174,3 +188,4 @@ export function TowerSwordFightMusic({ active }: { active: boolean }) {
     </>
   );
 }
+

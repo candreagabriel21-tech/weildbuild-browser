@@ -192,14 +192,17 @@ export function WeildBuildCharacter({
 
   return (
     <group ref={groupRef}>
-      {/* Left leg */}
-      <group ref={leftLegRef} position={[-(LEG_WIDTH / 2 + LEG_GAP / 2), LEG_HEIGHT, 0]}>
+      {/* Left leg. PASS-4 FIX: the character's own LEFT side is +X - the
+          platform's characters face +Z at yaw 0, so from the character's
+          own point of view, left = +X and right = -X. The old placement
+          had them swapped everywhere (games, studio, previews). */}
+      <group ref={leftLegRef} position={[LEG_WIDTH / 2 + LEG_GAP / 2, LEG_HEIGHT, 0]}>
         <mesh position={[0, -LEG_HEIGHT / 2, 0]} material={pantsMat} castShadow>
           <boxGeometry args={[LEG_WIDTH, LEG_HEIGHT, LEG_DEPTH]} />
         </mesh>
       </group>
-      {/* Right leg */}
-      <group ref={rightLegRef} position={[LEG_WIDTH / 2 + LEG_GAP / 2, LEG_HEIGHT, 0]}>
+      {/* Right leg (-X). */}
+      <group ref={rightLegRef} position={[-(LEG_WIDTH / 2 + LEG_GAP / 2), LEG_HEIGHT, 0]}>
         <mesh position={[0, -LEG_HEIGHT / 2, 0]} material={rightLegMat} castShadow>
           <boxGeometry args={[LEG_WIDTH, LEG_HEIGHT, LEG_DEPTH]} />
         </mesh>
@@ -208,14 +211,14 @@ export function WeildBuildCharacter({
       <mesh position={[0, torsoY + TORSO_HEIGHT / 2, 0]} material={shirtMat} castShadow>
         <boxGeometry args={[TORSO_WIDTH, TORSO_HEIGHT, TORSO_DEPTH]} />
       </mesh>
-      {/* Left arm */}
-      <group ref={leftArmRef} position={[-(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP), torsoY + ARM_HEIGHT, 0]}>
+      {/* Left arm (+X). */}
+      <group ref={leftArmRef} position={[TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP, torsoY + ARM_HEIGHT, 0]}>
         <mesh position={[0, -ARM_HEIGHT / 2, 0]} material={skinMat} castShadow>
           <boxGeometry args={[ARM_WIDTH, ARM_HEIGHT, ARM_DEPTH]} />
         </mesh>
       </group>
-      {/* Right arm */}
-      <group ref={rightArmRef} position={[TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP, torsoY + ARM_HEIGHT, 0]}>
+      {/* Right arm (-X). */}
+      <group ref={rightArmRef} position={[-(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP), torsoY + ARM_HEIGHT, 0]}>
         <mesh position={[0, -ARM_HEIGHT / 2, 0]} material={skinMat} castShadow>
           <boxGeometry args={[ARM_WIDTH, ARM_HEIGHT, ARM_DEPTH]} />
         </mesh>

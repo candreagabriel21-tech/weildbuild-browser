@@ -1,71 +1,60 @@
 // ════════════════════════════════════════════════════════════════════
-// WeildBuild - Tower Sword Fight (embedded game mode, v7.1)
+// WeildBuild - Tower Sword Fight (embedded game mode, v7.1 pass 4)
 // ════════════════════════════════════════════════════════════════════
-// Self-contained combat / NPC / inventory / team system that activates
-// inside StudioPlayViewport when gameMode === 'tower-sword-fight'. It
-// does NOT touch how the platform treats normal user-built games: the
-// whole system is gated behind that one flag, and every hook early-
-// returns when the flag is off.
+// Self-contained combat / NPC / inventory system that activates inside
+// StudioPlayViewport when gameMode === 'tower-sword-fight'. It does NOT
+// touch how the platform treats normal user-built games: the whole
+// system is gated behind that one flag, and every hook early-returns
+// when the flag is off.
 //
-// v7.1 pass 2 (this file):
-//   - LAZY START: the manager only starts once the arena's Spawn parts
-//     are actually in the studio store. Mount-order no longer matters
-//     (child effects run BEFORE GamePlayer's parent effect restores the
-//     world, so the old start-in-effect resolved team spawns from an
-//     empty store and dumped every NPC at the origin).
-//   - NPC PHYSICS: every living NPC gets a real character pill body in
-//     the shared cannon world (via the engine's named-character API),
-//     with the character group filtered OUT of its mask - so NPCs have
-//     gravity + collide with the world (floors, walls, towers) but pass
-//     through the player and each other, exactly per the spec. The AI
-//     writes desired horizontal velocity onto the body; gravity and the
-//     world do the rest. A void check catches NPCs flung/fallen off the
-//     map (they die + respawn on their timer).
-//   - ALL FOUR TOOLS: sword (frontal cone hit), bomb (planted, 5s fuse,
-//     big blast), bazooka (straight rocket until it hits something or
-//     decays, blast) and the healing staff (regen while held + life
-//     drain on use).
-//
-// DESIGN (per the owner's spec, single-player vs 20 NPCs):
-//   - 4 teams matching the 4 Spawn parts baked into arena_map.wbworld.
-//     The player joins a RANDOM team on spawn and re-rolls a random team
-//     on every death.
-//   - 20 NPCs (5 per team). Randomized avatar, no name - just a health
-//     bar above the head + a team-colored ground ring.
-//   - Spawn invincibility: 5s for both player and NPCs. Friendly fire
-//     OFF. NPC AI: chase nearest enemy, sword in range, flee below 30%
-//     HP (pathfinding comes later).
+// v7.1 pass 4 (this file), per the owner's review:
+//   - TEAMS ARE GONE. 5 NPCs, and they hunt THE PLAYER only (never each
+//     other). The player and every NPC respawn at a RANDOM spawn point
+//     (the arena's four Spawn parts), keeping the 5s spawn shield.
+//   - ROPE SLIDES ARE GONE (the feature was buggy).
+//   - NEW TOOL: the Grappling Hook (the owner's grappling_hook.wbworld).
+//     Same crosshair as the bazooka while held; on use it fires the hook
+//     along the view direction (like the bazooka rocket). The hook has a
+//     10s lifetime, the tool an 11s cooldown. Once the hook ATTACHES to
+//     something it stops decaying for 30s instead. The player is dragged
+//     through the air to the attachment point; if the hook times out
+//     first, the player just falls. A rope is drawn from the tool to the
+//     hook the whole time it is out.
+//   - NPC DEATH now explodes the NPC into body-part debris (same
+//     disintegration effect as the player's death).
+//   - NPCs JUMP (real cannon impulses): to escape pits/corners, when
+//     chasing across a height gap, and occasionally while closing in.
+//   - NPC AI, per the owner's spec:
+//       * avoid walking off the baseplate / platforms (edge probing)
+//       * real PATHFINDING: a waypoint graph over the arena's walkable
+//         surfaces, A* between nodes, NPC hop lists
+//       * far away  -> grappling hook or bazooka
+//       * close     -> sword, or plant a bomb when the player is occupied
+//       * low HP    -> retreat while HOLDING THE STAFF to regen
+//   - Music (TowerSwordFightMusic): a track can't repeat until every
+//     other track has played.
 //
 // The simulation lives outside React (a plain class) and ticks in
 // useFrame without re-rendering; React reads snapshots/live accessors
 // for rendering. All positions are FEET-origin world space, matching
-// the platform convention (teleportCharacterBody takes feet; the
-// visible avatar's group origin is at its feet).
+// the platform convention (the visible avatar's group origin is at its
+// feet).
 // ════════════════════════════════════════════════════════════════════
 
 import * as THREE from 'three';
 import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
-// The bazooka's real 'projectile' part (from the owner's bazooka.wbworld),
-// re-exported so renderers can import everything from one place.
-export { TSF_ROCKET_PART } from '@/data/towerSwordFightItems';
+export { TSF_ROCKET_PART, TSF_HOOK_PARTS } from '@/data/towerSwordFightItems';
 
-// ─── Teams ───
+// ─── Spawns (no teams) ───
 
-export type TSFTeam = 'blue' | 'red' | 'yellow' | 'green';
-
-export interface TSFTeamConfig {
-  id: TSFTeam;
-  label: string;
-  color: string;       // hex, used for the team badge + ground ring
-  spawnName: string;   // the Spawn part name in the arena map
-}
-
-export const TSF_TEAMS: TSFTeamConfig[] = [
-  { id: 'blue',   label: 'Blue',   color: '#4a90d9', spawnName: 'Blue_Spawn_Location' },
-  { id: 'red',    label: 'Red',    color: '#cc3333', spawnName: 'Red_Spawn_Location' },
-  { id: 'yellow', label: 'Yellow', color: '#FFDD44', spawnName: 'Yellow_Spawn_Location' },
-  { id: 'green',  label: 'Green',  color: '#42a31f', spawnName: 'Green_Spawn_Location' },
-];
+/** The arena's four Spawn parts (by name). Used as the RANDOM respawn
+ *  pool for both the player and the NPCs, and as the AI waypoint seeds. */
+export const TSF_SPAWN_NAMES = [
+  'Blue_Spawn_Location',
+  'Red_Spawn_Location',
+  'Yellow_Spawn_Location',
+  'Green_Spawn_Location',
+] as const;
 
 // ─── Combat constants ───
 
@@ -74,8 +63,9 @@ export const TSF_SPAWN_INVINCIBLE = 5;       // seconds after (re)spawn
 export const TSF_FLEE_HP_PCT = 0.3;          // NPC flees below this HP fraction
 export const TSF_NPC_SPEED = 7.5;            // studs/sec (under player walk 10.8)
 export const TSF_RESPAWN_DELAY = 2.5;        // seconds dead before respawn
-export const TSF_NPCS_PER_TEAM = 5;
+export const TSF_NPC_COUNT = 5;              // pass 4: 5 NPCs, player-hunters only
 export const TSF_VOID_Y = -25;               // NPCs below this die (fell/flung off)
+export const TSF_NPC_JUMP_SPEED = 11.5;      // matches CHAR_JUMP_SPEED (player parity)
 
 // Sword (spec: 20 dmg, 0.8s per swing). The swing is VISIBLE: the arm
 // chops and damage lands at the CONTACT point (60% through the swing),
@@ -101,7 +91,7 @@ export function tsfBlastPush(distToCenter: number, radius: number): number {
 }
 
 // Bazooka (spec: 2s between launches; rocket flies straight, 1 minute
-// lifetime, 5x5x5 explosion on contact - same damage/ push curve)
+// lifetime, 5x5x5 explosion on contact - same damage/push curve)
 export const TSF_ROCKET_SPEED = 40;
 export const TSF_ROCKET_LIFETIME = 60;         // the "until it decays" cap
 export const TSF_ROCKET_RADIUS = 2.5;          // 5x5x5
@@ -113,12 +103,22 @@ export const TSF_STAFF_REGEN = 10;            // HP/sec while held
 export const TSF_STAFF_COOLDOWN = 5;          // spec: 5s
 export const TSF_STAFF_RADIUS = 2;            // 4x4x4
 
-// Rope slide (the arena's Rope joints connect the tower platforms):
-// hold the action button near a rope's end for 5s, teleport to the top
-// of the part at the OTHER end. NPCs do the same automatically when
-// their target is on a different height level.
-export const TSF_ROPE_SLIDE_TIME = 5;       // seconds of holding
-export const TSF_ROPE_SLIDE_RANGE = 8;      // studs from the end part's top
+// ─── Grappling hook (pass 4, the owner's spec) ───
+// On use the hook fires along the view direction (bazooka-style). It has
+// a 10 SECOND LIFETIME; the tool an 11 SECOND cooldown (1s longer so a
+// fresh hook is always ready before the tool recharges). Once ATTACHED,
+// the hook stops decaying for 30 SECONDS instead - and the player is
+// dragged through the air to the attachment point. If the hook expires
+// first (in flight OR attached), the rope vanishes and the player just
+// falls.
+export const TSF_HOOK_SPEED = 55;             // studs/sec flight
+export const TSF_HOOK_LIFETIME = 10;          // seconds before it is destroyed
+export const TSF_HOOK_ATTACH_HOLD = 30;       // attached: no decay for 30s
+export const TSF_HOOK_COOLDOWN = 11;          // tool cooldown (1s > lifetime)
+export const TSF_HOOK_DRAG_SPEED = 26;        // studs/sec pull toward the anchor
+export const TSF_HOOK_ARRIVE_DIST = 1.6;      // stop dragging this close
+export const TSF_HOOK_NPC_RANGE = 60;         // AI: hook only when this far
+export const TSF_HOOK_NPC_MIN_RANGE = 18;     // ...and at least this far (else walk)
 
 // NPC hitbox: identical to the player's default pill (the platform's
 // CharacterRoot part was removed in v1.3, so the player body uses
@@ -134,9 +134,7 @@ const CHARACTER_GROUP = 4;
 // ─── Player bridge ───
 // The player's LIVE transform, written EVERY FRAME by GamePlayerCharacter
 // (position, body yaw, camera view direction via getWorldDirection) and
-// read by the manager + the held-tool renderer. This replaces the old
-// 4 Hz playState.characterPosition reads, which made tools lag a quarter
-// second behind the player and combat use a stale facing.
+// read by the manager + the held-tool renderer.
 export interface TSFPlayerBridge {
   /** Feet-origin position of the player. */
   x: number; y: number; z: number;
@@ -160,30 +158,36 @@ export const TSF_ARM_OVERRIDE: { current: number | null } = { current: null };
 
 // ─── Tools (inventory) ───
 
-export type TSFToolId = 'sword' | 'bomb' | 'bazooka' | 'staff';
+export type TSFToolId = 'sword' | 'bomb' | 'bazooka' | 'staff' | 'hook';
 
 export interface TSFToolDef {
   id: TSFToolId;
   label: string;
-  hotkey: string;          // '1'..'4'
+  hotkey: string;          // '1'..'5'
   cooldown: number;        // seconds between uses of THIS tool
   drawSound?: string;      // played on select
   useSound?: string;       // played on use
-  icon: 'sword' | 'bomb' | 'bazooka' | 'staff';
+  icon: TSFToolId;         // the hotbar model key (same set as the id)
 }
 
 export const TSF_TOOLS: TSFToolDef[] = [
-  { id: 'sword',   label: 'Sword',   hotkey: '1', cooldown: TSF_SWORD_COOLDOWN, drawSound: 'tsf_draw_sword',         useSound: 'tsf_sword_use',     icon: 'sword' },
-  { id: 'bomb',    label: 'Bomb',    hotkey: '2', cooldown: TSF_BOMB_COOLDOWN,   drawSound: undefined,               useSound: undefined,           icon: 'bomb' },
-  { id: 'bazooka', label: 'Bazooka', hotkey: '3', cooldown: TSF_ROCKET_COOLDOWN, drawSound: undefined,               useSound: 'tsf_bazooka_shoot', icon: 'bazooka' },
-  { id: 'staff',   label: 'Staff',   hotkey: '4', cooldown: TSF_STAFF_COOLDOWN,  drawSound: 'tsf_draw_regen_staff', useSound: 'used_tool',         icon: 'staff' },
+  { id: 'sword',   label: 'Sword',   hotkey: '1', cooldown: TSF_SWORD_COOLDOWN, drawSound: 'tsf_draw_sword',         useSound: 'tsf_sword_use',         icon: 'sword' },
+  { id: 'bomb',    label: 'Bomb',    hotkey: '2', cooldown: TSF_BOMB_COOLDOWN,  drawSound: undefined,               useSound: undefined,               icon: 'bomb' },
+  { id: 'bazooka', label: 'Bazooka', hotkey: '3', cooldown: TSF_ROCKET_COOLDOWN, drawSound: undefined,             useSound: 'tsf_bazooka_shoot',     icon: 'bazooka' },
+  { id: 'staff',   label: 'Staff',   hotkey: '4', cooldown: TSF_STAFF_COOLDOWN, drawSound: 'tsf_draw_regen_staff', useSound: 'used_tool',             icon: 'staff' },
+  { id: 'hook',    label: 'Hook',    hotkey: '5', cooldown: TSF_HOOK_COOLDOWN,  drawSound: 'tsf_grap_hook_select', useSound: 'tsf_hook_shoot',        icon: 'hook' },
 ];
+
+/** Tools that show the aiming crosshair while held (spec: bazooka; the
+ *  hook uses the same crosshair per the owner's pass-4 spec). */
+export const TSF_CROSSHAIR_TOOLS: ReadonlySet<TSFToolId> = new Set(['bazooka', 'hook']);
 
 // ─── NPC entity ───
 
+export type TSFNpcMode = 'chase' | 'flee' | 'attack' | 'flee-bomb' | 'ranged' | 'hook-flight';
+
 export interface TSFNpc {
   id: string;
-  team: TSFTeam;
   // FEET-origin world position + facing yaw (radians, +Z forward at 0 -
   // the body faces the MOVEMENT direction, like the player).
   position: THREE.Vector3;
@@ -194,14 +198,13 @@ export interface TSFNpc {
   alive: boolean;
   invincibleFor: number;     // > 0 = spawn invincibility active
   respawnIn: number;         // > 0 = dead, counting down to respawn
-  mode: 'chase' | 'flee' | 'attack' | 'flee-bomb';
-  /** The tool the NPC is holding + the visible windup/swing state. NPCs
-   *  use tools like the player: a swing only damages on its CONTACT
-   *  frame, not the moment the AI decides to attack. */
-  heldTool: 'sword' | 'bomb' | 'bazooka' | 'staff' | null;
+  mode: TSFNpcMode;
+  /** The tool the NPC is holding (renders in its hand; the staff regens
+   *  while held, like the player's). */
+  heldTool: TSFToolId | null;
   attackCooldown: number;
   /** > 0: seconds left of the current swing (starts at TSF_SWING_TIME).
-   *  Damage lands when this crosses the CONTACT point (TSF_SWING_CONTACT). */
+   *  Damage lands when this crosses the CONTACT point. */
   swingTimer: number;        // 0 = not swinging
   swingLanded: boolean;      // one contact per swing
   /** Randomized avatar (spec: random skin tone, face, shirt, pants). */
@@ -209,10 +212,10 @@ export interface TSFNpc {
   shirt: string;
   pants: string;
   face: string;
-  /** Distance-driven walk cycle (same convention as the player): phase
-   *  advances with distance, decays when stopped - see tickNpcAi. */
+  /** Distance-driven walk cycle (same convention as the player). */
   walkPhase: number;
-  targetId: string | null;
+  /** Seconds the walk phase keeps decaying for after velocity hits 0. */
+  jumping: boolean;
   // Unstick bookkeeping: seconds spent wanting to move but not moving,
   // and a timed sidestep (wiggleFor > 0) that breaks wall-hugging.
   stuckFor: number;
@@ -220,10 +223,18 @@ export interface TSFNpc {
   wiggleDir: number;
   // Rolling movement probe for the stuck meter (every 0.8s).
   stuckProbe?: { x: number; z: number; t: number };
-  // Rope slide (NPCs use them when the target is on another level).
-  ropeSlideFor: number;
+  // Jump bookkeeping.
+  jumpCooldown: number;      // seconds until allowed to jump again
+  lastGroundedY: number;
+  // A* path (world positions, feet-origin) + progress index.
+  path: THREE.Vector3[];
+  targetId: string | null;
+  pathIndex: number;
+  pathRepaintIn: number;     // seconds until the path is recomputed
   // Live cannon body (only while alive + physics attached).
   body?: any;
+  // NPC hook (independent of the player's, so several can fly at once).
+  hook?: TSFHook | null;
 }
 
 // ─── Tool entities ───
@@ -248,6 +259,27 @@ export interface TSFRocket {
   alive: boolean;
 }
 
+/**
+ * One grappling hook in flight or attached (player OR NPC owned).
+ * Lifetime: 10s in flight. On attach: life is REBILLED to 30s and the
+ * owner is dragged toward the anchor; on expiry (either phase) the hook
+ * is destroyed - if the owner was being dragged, they just fall.
+ */
+export interface TSFHook {
+  id: string;
+  /** 'player' or the owning NPC's id. */
+  ownerId: string;
+  /** true = embedded in the world; the owner is dragged to the anchor. */
+  attached: boolean;
+  position: THREE.Vector3;  // hook center (the touchpoint)
+  velocity: THREE.Vector3;  // flight direction * TSF_HOOK_SPEED
+  life: number;             // seconds left before destruction
+  /** Where the rope is tied on the tool side (updated per frame by the
+   *  manager: the owner's fist). The renderer draws tool->hook. */
+  ropeFrom: THREE.Vector3;
+  alive: boolean;
+}
+
 export interface TSFExplosion {
   id: string;
   position: THREE.Vector3;
@@ -255,10 +287,21 @@ export interface TSFExplosion {
   age: number;              // seconds since it blew (the renderer fades it)
 }
 
+/** NPC death debris (the disintegration burst) - one entry per body
+ *  part + gibs, animated by the renderer, aged out by the manager. */
+export interface TSFDeathBit {
+  id: string;
+  meshPos: THREE.Vector3;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  size: THREE.Vector3;
+  color: string;
+  life: number;
+}
+
 // ─── Snapshot exposed to React for rendering ───
 
 export interface TSFPlayerState {
-  team: TSFTeam;
   hp: number;
   maxHp: number;
   alive: boolean;
@@ -269,21 +312,8 @@ export interface TSFPlayerState {
   swingLanded: boolean;                // one contact per swing
   kills: number;
   deaths: number;
-  // Rope slide progress: while > 0 the player is holding the action
-  // button near a rope end (the HUD shows a bar). Reaches TSF_ROPE_SLIDE_TIME
-  // -> the slide fires.
-  ropeSlideProgress: number;
-  // The rope the player is currently holding onto (for the HUD hint).
-  ropeSlideTarget: TSFRope | null;
-}
-
-// ─── Ropes (slide links between the arena's platforms) ───
-
-export interface TSFRope {
-  id: string;
-  // The two end platforms' TOP-center positions (world space).
-  aTop: THREE.Vector3;
-  bTop: THREE.Vector3;
+  /** The player's hook (in flight / attached), if any. */
+  hook: TSFHook | null;
 }
 
 export interface TSFSnapshot {
@@ -311,6 +341,66 @@ function randomAvatar() {
   };
 }
 
+// ─── Pathfinding: the arena waypoint graph ───
+//
+// A hand-free graph is impossible to hard-code for a user-built arena,
+// so the host calls setWalkGraph with nodes sampled from the arena's
+// collidable top surfaces (see buildTsfWalkGraph in the view): every
+// spawn, every platform top, plus a ring over the baseplate. Edges are
+// built by line-of-sight + jump-reachability tests, so an NPC can path
+// from its tower to the player's position across the whole arena.
+export interface TSFWalkNode {
+  pos: THREE.Vector3;      // standing spot (feet-origin)
+}
+
+interface PathEdge { to: number; cost: number }
+
+class WalkGraph {
+  nodes: THREE.Vector3[] = [];
+  edges: PathEdge[][] = [];
+  /** Nearest node to a world point (unbounded scan - the graph is small). */
+  nearest(p: THREE.Vector3): number {
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < this.nodes.length; i++) {
+      const d = this.nodes[i].distanceToSquared(p);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+  /** A*: returns the node-index path from `a` to `b` (inclusive), or null. */
+  find(a: number, b: number): number[] | null {
+    if (a < 0 || b < 0 || a >= this.nodes.length || b >= this.nodes.length) return null;
+    if (a === b) return [a];
+    const open: number[] = [a];
+    const g = new Map<number, number>([[a, 0]]);
+    const f = new Map<number, number>([[a, this.nodes[a].distanceTo(this.nodes[b])]]);
+    const came = new Map<number, number>();
+    const closed = new Set<number>();
+    while (open.length) {
+      open.sort((x, y) => (f.get(x) ?? Infinity) - (f.get(y) ?? Infinity));
+      const cur = open.shift()!;
+      if (cur === b) {
+        const out: number[] = [b];
+        let c = b;
+        while (came.has(c)) { c = came.get(c)!; out.push(c); }
+        return out.reverse();
+      }
+      closed.add(cur);
+      for (const e of this.edges[cur] ?? []) {
+        if (closed.has(e.to)) continue;
+        const tentative = (g.get(cur) ?? Infinity) + e.cost;
+        if (tentative < (g.get(e.to) ?? Infinity)) {
+          came.set(e.to, cur);
+          g.set(e.to, tentative);
+          f.set(e.to, tentative + this.nodes[e.to].distanceTo(this.nodes[b]));
+          if (!open.includes(e.to)) open.push(e.to);
+        }
+      }
+    }
+    return null;
+  }
+}
+
 // ─── The manager ───
 
 export class TowerSwordFightManager {
@@ -319,47 +409,43 @@ export class TowerSwordFightManager {
   private npcs: TSFNpc[] = [];
   private bombs: TSFBomb[] = [];
   private rockets: TSFRocket[] = [];
+  private hooks: TSFHook[] = [];
   private explosions: TSFExplosion[] = [];
+  private deathBits: TSFDeathBit[] = [];
   private nextId = 1;
 
   private player: TSFPlayerState = {
-    team: 'blue',
     hp: TSF_MAX_HP,
     maxHp: TSF_MAX_HP,
     alive: true,
     invincibleFor: TSF_SPAWN_INVINCIBLE,
     selectedTool: 'sword',
-    cooldowns: { sword: 0, bomb: 0, bazooka: 0, staff: 0 },
+    cooldowns: { sword: 0, bomb: 0, bazooka: 0, staff: 0, hook: 0 },
     swingTimer: 0,
     swingLanded: false,
     kills: 0,
     deaths: 0,
-    ropeSlideProgress: 0,
-    ropeSlideTarget: null,
+    hook: null,
   };
 
   // The player's live feet position + facing, pushed in each frame.
   private playerPos = new THREE.Vector3();
-  private playerYaw = 0;
 
-  private spawns: Record<TSFTeam, THREE.Vector3> = {
-    blue: new THREE.Vector3(), red: new THREE.Vector3(),
-    yellow: new THREE.Vector3(), green: new THREE.Vector3(),
-  };
+  /** The four Spawn part positions (feet-space), the random respawn pool. */
+  private spawns: THREE.Vector3[] = [];
 
-  // Rope slide links (both end platforms' top-center), from the arena's
-  // Rope joints. Built once at start by tryStart's rope probe.
-  private ropes: TSFRope[] = [];
+  /** Walkable-surface graph for NPC pathfinding. */
+  private walkGraph = new WalkGraph();
 
-  // Player rope-slide state (hold the action button near a rope end).
-  private ropeHold = 0;            // seconds held so far
-  private heldRopeIdx = -1;        // index into this.ropes
-
-  // Physics engine handle (typed any - this module only depends on the
-  // exported hitbox constant above, not the engine module itself).
-  private physics: any = null;
-  // Coarse point-vs-world test for rocket flight (provided by the host).
+  /** Collidable arena surfaces for edge avoidance + hook attachment
+   *  (host-provided AABB scan, same one the rockets use). */
   private worldHitTest: ((p: THREE.Vector3) => boolean) | null = null;
+  /** Downward surface probe: returns the highest surface Y under (x, z)
+   *  below `fromY`, or null (the void). Host-provided. */
+  private groundProbe: ((x: number, z: number, fromY: number) => number | null) | null = null;
+
+  // Physics engine handle.
+  private physics: any = null;
 
   private rev = 0;
   private onPlayerHurtCb: ((hp: number, max: number) => void) | null = null;
@@ -370,44 +456,31 @@ export class TowerSwordFightManager {
 
   /**
    * Try to start the match. The host calls this every frame until it
-   * returns true; `probe` reads the studio store and returns each team's
-   * FEET-space spawn, or null while the world isn't loaded yet. This
-   * makes the start independent of React mount order.
-   * `ropeProbe` (optional, also from the store) feeds the arena's Rope
-   * joints' two end platforms so rope slides work.
+   * returns true; `probe` reads the studio store and returns the four
+   * Spawn parts' FEET-space positions, or null while the world isn't
+   * loaded yet. This keeps the start independent of React mount order.
    */
   tryStart(
-    probe: () => Record<TSFTeam, { x: number; y: number; z: number }> | null,
-    ropeProbe?: () => TSFRope[] | null,
+    probe: () => { x: number; y: number; z: number }[] | null,
   ): boolean {
     if (this.started) return true;
     const found = probe();
-    if (!found) return false;
-    for (const t of TSF_TEAMS) {
-      const s = found[t.id];
-      if (!s) return false;
-      this.spawns[t.id].set(s.x, s.y, s.z);
-    }
-    this.ropes = ropeProbe?.() ?? [];
+    if (!found || found.length === 0) return false;
+    this.spawns = found.map((s) => new THREE.Vector3(s.x, s.y, s.z));
     this.started = true;
     this.active = true;
-    // 5 NPCs per team around their team's spawn.
+    // 5 NPCs (pass 4: no teams - they all hunt the player only).
     this.npcs = [];
-    for (const t of TSF_TEAMS) {
-      for (let i = 0; i < TSF_NPCS_PER_TEAM; i++) this.npcs.push(this.makeNpc(t.id, i));
-    }
-    // The player joins a random team.
-    this.player.team = pick(TSF_TEAMS).id;
+    for (let i = 0; i < TSF_NPC_COUNT; i++) this.npcs.push(this.makeNpc());
+    // The player starts at a random spawn too.
     this.player.hp = TSF_MAX_HP;
     this.player.alive = true;
     this.player.invincibleFor = TSF_SPAWN_INVINCIBLE;
     this.player.selectedTool = 'sword';
     this.player.kills = 0;
     this.player.deaths = 0;
-    this.player.ropeSlideProgress = 0;
-    this.player.ropeSlideTarget = null;
-    this.ropeHold = 0;
-    this.heldRopeIdx = -1;
+    this.player.hook = null;
+    this.hooks = [];
     // Physics may already be attached - hand out the bodies now.
     if (this.physics) this.npcs.forEach((n) => this.addNpcBody(n));
     this.rev++;
@@ -419,10 +492,9 @@ export class TowerSwordFightManager {
     this.npcs = [];
     this.bombs = [];
     this.rockets = [];
+    this.hooks = [];
     this.explosions = [];
-    this.ropes = [];
-    this.ropeHold = 0;
-    this.heldRopeIdx = -1;
+    this.deathBits = [];
     this.started = false;
     this.active = false;
     this.rev++;
@@ -430,8 +502,6 @@ export class TowerSwordFightManager {
 
   // ─── Physics (NPC pill bodies) ───
 
-  /** Give every living NPC a real body in the shared cannon world. Safe
-   *  to call repeatedly; each body is only created once. */
   attachPhysics(world: any) {
     if (!world || this.physics === world) return;
     this.physics = world;
@@ -453,8 +523,6 @@ export class TowerSwordFightManager {
       { size: TSF_NPC_HITBOX },
     );
     if (!body) return;
-    // Pass through other characters (spec: not solid to each other),
-    // still collide with every collidable part.
     body.collisionFilterMask = ~CHARACTER_GROUP;
     body.velocity.set(npc.velocity.x, 0, npc.velocity.z);
     npc.body = body;
@@ -466,9 +534,43 @@ export class TowerSwordFightManager {
     npc.body = null;
   }
 
-  /** Coarse world-collision test for rocket flight (host provides; scans
-   *  the studio store's collidable parts). */
+  // ─── Host-provided probes ───
+
+  /** Coarse world-collision test (rocket flight + hook attachment). */
   setWorldHitTest(fn: ((p: THREE.Vector3) => boolean) | null) { this.worldHitTest = fn; }
+
+  /** Downward surface probe for edge avoidance + drops. */
+  setGroundProbe(fn: ((x: number, z: number, fromY: number) => number | null) | null) { this.groundProbe = fn; }
+
+  /** Waypoint graph over the arena's walkable surfaces. */
+  setWalkGraph(nodes: { x: number; y: number; z: number }[]) {
+    const g = new WalkGraph();
+    g.nodes = nodes.map((n) => new THREE.Vector3(n.x, n.y, n.z));
+    // Edges: connect nodes that can reach each other - same level (walk,
+    // <=8 studs apart) or a jump-climb (<=5.5 up, <=10 across).
+    for (let i = 0; i < g.nodes.length; i++) {
+      g.edges.push([]);
+    }
+    for (let i = 0; i < g.nodes.length; i++) {
+      for (let j = i + 1; j < g.nodes.length; j++) {
+        const a = g.nodes[i], b = g.nodes[j];
+        const dy = b.y - a.y;
+        const flat = new THREE.Vector3(b.x - a.x, 0, b.z - a.z).length();
+        const reachable =
+          (Math.abs(dy) <= 0.6 && flat <= 10) ||          // walk (same level)
+          (dy > 0.6 && dy <= 5.5 && flat <= 10) ||       // jump up onto
+          (dy < -0.6 && dy >= -30 && flat <= 14);        // drop down
+        if (!reachable) continue;
+        const cost = flat + Math.abs(dy) * 1.5;
+        g.edges[i].push({ to: j, cost });
+        g.edges[j].push({ to: i, cost });
+      }
+    }
+    this.walkGraph = g;
+    // Existing NPCs re-path onto the new graph next tick.
+    for (const n of this.npcs) { n.path = []; n.pathIndex = 0; n.pathRepaintIn = 0; }
+    this.rev++;
+  }
 
   // ─── Callbacks the host wires up ───
 
@@ -478,14 +580,8 @@ export class TowerSwordFightManager {
 
   // ─── Inputs the host pushes in ───
 
-  /**
-   * Read the live player transform from the per-frame bridge (written by
-   * GamePlayerCharacter, see TSF_PLAYER_BRIDGE). Kept as a method so the
-   * internal fields stay private.
-   */
   updatePlayerTransform() {
     this.playerPos.set(TSF_PLAYER_BRIDGE.x, TSF_PLAYER_BRIDGE.y, TSF_PLAYER_BRIDGE.z);
-    this.playerYaw = TSF_PLAYER_BRIDGE.camYaw;
   }
 
   /** The player's CURRENT camera view direction (for aiming). */
@@ -504,84 +600,6 @@ export class TowerSwordFightManager {
     if (def?.drawSound) this.playSoundCb?.(def.drawSound, 0.5);
   }
 
-  // ─── Rope slide (player) ───
-
-  /**
-   * The action button (E / world click) is ALSO the rope-slide hold:
-   * when the player is near a rope's end and NOT attacking anything,
-   * holding it charges the slide. The host calls pressAction() /
-   * releaseAction() from the key + mouse handlers; a plain tap falls
-   * through to the tool use.
-   */
-  pressAction(): 'tool' | 'rope-started' | 'none' {
-    if (!this.active || !this.player.alive) return 'none';
-    // Near a rope end (and no tool mid-cooldown spam)? Start the hold.
-    const idx = this.nearestRopeEnd(this.playerPos);
-    if (idx >= 0) {
-      this.heldRopeIdx = idx;
-      this.ropeHold = 0;
-      this.player.ropeSlideProgress = 0;
-      this.player.ropeSlideTarget = this.ropes[idx] ?? null;
-      this.rev++;
-      return 'rope-started';
-    }
-    // Otherwise it's a tool use.
-    return this.playerUseTool() ? 'tool' : 'none';
-  }
-
-  releaseAction() {
-    if (this.heldRopeIdx >= 0) {
-      this.heldRopeIdx = -1;
-      this.ropeHold = 0;
-      this.player.ropeSlideProgress = 0;
-      this.player.ropeSlideTarget = null;
-      this.rev++;
-    }
-  }
-
-  /** Index of the rope whose end platform is closest to `from` (within
-   *  TSF_ROPE_SLIDE_RANGE of its top-center), or -1. Ties prefer the
-   *  higher end (sliding UP is the useful direction). */
-  private nearestRopeEnd(from: THREE.Vector3): number {
-    let best = -1;
-    let bestDist = Infinity;
-    for (let i = 0; i < this.ropes.length; i++) {
-      const r = this.ropes[i];
-      const da = r.aTop.distanceTo(from);
-      const db = r.bTop.distanceTo(from);
-      const d = Math.min(da, db);
-      if (d > TSF_ROPE_SLIDE_RANGE) continue;
-      if (d < bestDist) { bestDist = d; best = i; }
-    }
-    return best;
-  }
-
-  /** Charge the player's hold; fires the slide when it fills. */
-  private tickRopeHold(dt: number) {
-    if (this.heldRopeIdx < 0) return;
-    const rope = this.ropes[this.heldRopeIdx];
-    if (!rope) { this.releaseAction(); return; }
-    // Still in range of the end we grabbed?
-    const d = Math.min(rope.aTop.distanceTo(this.playerPos), rope.bTop.distanceTo(this.playerPos));
-    if (d > TSF_ROPE_SLIDE_RANGE + 2) { this.releaseAction(); return; }
-    this.ropeHold += dt;
-    this.player.ropeSlideProgress = Math.min(1, this.ropeHold / TSF_ROPE_SLIDE_TIME);
-    if (this.ropeHold >= TSF_ROPE_SLIDE_TIME) {
-      // Slide to the top of the OTHER end (the one we're not standing at).
-      const atA = rope.aTop.distanceTo(this.playerPos) <= rope.bTop.distanceTo(this.playerPos);
-      const dest = atA ? rope.bTop : rope.aTop;
-      dest.y += 1.5; // stand on top of the platform
-      this.onRopeSlideCb?.(dest);
-      this.playSoundCb?.('used_tool', 0.5);
-      this.releaseAction();
-    } else {
-      this.rev++;
-    }
-  }
-
-  private onRopeSlideCb: ((dest: THREE.Vector3) => void) | null = null;
-  onRopeSlide(cb: (dest: THREE.Vector3) => void) { this.onRopeSlideCb = cb; }
-
   /** Player used the selected tool (click / E). Returns true if it fired. */
   playerUseTool(): boolean {
     if (!this.active || !this.player.alive) return false;
@@ -593,41 +611,32 @@ export class TowerSwordFightManager {
     this.player.cooldowns[tool] = def.cooldown;
     if (def.useSound) this.playSoundCb?.(def.useSound, 0.55);
 
-    // Tools aim along the CAMERA view direction (the crosshair), with the
-    // same +Z-at-0 convention as the platform (atan2(x, z)).
+    // Tools aim along the CAMERA view direction (the crosshair).
     const cam = this.getPlayerCamDir();
-    const fwd = new THREE.Vector3(cam.x, 0, cam.z);
-    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1);
-    fwd.normalize();
 
     switch (tool) {
       case 'sword': {
-        // The swing is VISIBLE: the arm chop plays (swingTimer drives the
-        // renderer + the right-arm override) and damage lands on the
-        // CONTACT frame (tick), not instantly.
         this.player.swingTimer = TSF_SWING_TIME;
         this.player.swingLanded = false;
         this.playSoundCb?.('tsf_sword_use', 0.55);
         break;
       }
       case 'bomb': {
-        // Spec: spawn the bomb at the character's feet.
         const at = this.playerPos.clone();
         this.bombs.push({
           id: `tsf-bomb-${this.nextId++}`,
           position: at,
           timer: TSF_BOMB_FUSE,
           red: false,
-          nextFlipIn: 1,               // first 1s tick
+          nextFlipIn: 1,
           alive: true,
         });
         this.rev++;
         break;
       }
       case 'bazooka': {
-        // Launch along the full camera direction (pitch included).
         const origin = this.playerPos.clone();
-        origin.y += 1.2; // hand height
+        origin.y += 1.2;
         origin.addScaledVector(cam, 1.0);
         this.rockets.push({
           id: `tsf-rocket-${this.nextId++}`,
@@ -639,15 +648,17 @@ export class TowerSwordFightManager {
         this.rev++;
         break;
       }
+      case 'hook': {
+        this.fireHook('player', this.playerPos, cam);
+        break;
+      }
       case 'staff': {
         // Spec: on use, take the HP needed from all enemies in a 4x4x4
-        // region and heal the player TO MAX. A full heal needs (max-hp);
-        // enemies pay for it, damage split across them by proximity.
+        // region and heal the player TO MAX.
         const missing = Math.max(0, this.player.maxHp - this.player.hp);
         if (missing > 0) {
-          // Candidates: enemies in range, closest first.
           const inRange = this.npcs
-            .filter((n) => n.alive && n.team !== this.player.team && n.invincibleFor <= 0
+            .filter((n) => n.alive && n.invincibleFor <= 0
               && n.position.distanceTo(this.playerPos) <= TSF_STAFF_RADIUS)
             .sort((a, b) => a.position.distanceTo(this.playerPos) - b.position.distanceTo(this.playerPos));
           let need = missing;
@@ -655,10 +666,9 @@ export class TowerSwordFightManager {
             if (need <= 0) break;
             const before = npc.hp;
             const take = Math.min(need, before);
-            this.damageNpc(npc.id, take, this.player.team);
+            this.damageNpc(npc.id, take);
             need -= Math.max(0, before - npc.hp);
           }
-          // Whatever was collected heals the player (to max if fully paid).
           const collected = missing - need;
           if (collected > 0) {
             this.player.hp = Math.min(this.player.maxHp, this.player.hp + collected);
@@ -672,57 +682,234 @@ export class TowerSwordFightManager {
     return true;
   }
 
+  // ─── Hooks ───
+
+  /** Shared hook firing (player + NPCs). */
+  private fireHook(ownerId: string, fromPos: THREE.Vector3, dir: THREE.Vector3): TSFHook | null {
+    // Kill the owner's previous hook first (one hook per owner).
+    const old = this.hooks.find((h) => h.ownerId === ownerId && h.alive);
+    if (old) old.alive = false;
+    const origin = fromPos.clone();
+    origin.y += 1.2;
+    origin.addScaledVector(dir, 0.8);
+    const hook: TSFHook = {
+      id: `tsf-hook-${this.nextId++}`,
+      ownerId,
+      attached: false,
+      position: origin,
+      velocity: dir.clone().multiplyScalar(TSF_HOOK_SPEED),
+      life: TSF_HOOK_LIFETIME,
+      ropeFrom: origin.clone(),
+      alive: true,
+    };
+    this.hooks.push(hook);
+    if (ownerId === 'player') this.player.hook = hook;
+    else {
+      const npc = this.npcs.find((n) => n.id === ownerId);
+      if (npc) npc.hook = hook;
+    }
+    this.playSoundCb?.('tsf_hook_shoot', 0.55);
+    this.rev++;
+    return hook;
+  }
+
+  private killHook(hook: TSFHook) {
+    hook.alive = false;
+    if (hook.ownerId === 'player') {
+      if (this.player.hook === hook) this.player.hook = null;
+    } else {
+      const npc = this.npcs.find((n) => n.id === hook.ownerId);
+      if (npc && npc.hook === hook) npc.hook = null;
+      if (npc && npc.mode === 'hook-flight') npc.mode = 'chase';
+    }
+    this.rev++;
+  }
+
+  /** Per-frame hook tick: flight, attachment, lifetime, and dragging the
+   *  owner toward the anchor. `dt` clamped by the caller. */
+  private tickHooks(dt: number) {
+    for (const h of this.hooks) {
+      if (!h.alive) continue;
+
+      if (!h.attached) {
+        // Flight: advance; the rope tail follows the owner's hand.
+        this.updateHookRopeFrom(h);
+        h.position.addScaledVector(h.velocity, dt);
+        h.life -= dt;
+        // Attach: the hook center enters a collidable surface.
+        if (this.worldHitTest?.(h.position)) {
+          h.attached = true;
+          h.velocity.set(0, 0, 0);
+          h.life = TSF_HOOK_ATTACH_HOLD;   // attached: no decay for 30s
+          this.rev++;
+        } else if (h.life <= 0) {
+          this.killHook(h);
+          continue;
+        }
+      } else {
+        // Attached: hold the anchor, drag the owner through the air.
+        h.life -= dt;
+        if (h.life <= 0) {
+          this.killHook(h);   // mid-drag expiry: the owner just falls
+          continue;
+        }
+        this.dragHookOwner(h, dt);
+      }
+    }
+    this.hooks = this.hooks.filter((h) => h.alive);
+    if (this.player.hook && !this.player.hook.alive) this.player.hook = null;
+    for (const n of this.npcs) if (n.hook && !n.hook.alive) n.hook = null;
+  }
+
+  /** Keep the rope's tool end at the owner's fist height. */
+  private updateHookRopeFrom(h: TSFHook) {
+    if (h.ownerId === 'player') {
+      h.ropeFrom.set(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z);
+    } else {
+      const npc = this.npcs.find((n) => n.id === h.ownerId);
+      if (npc) h.ropeFrom.set(npc.position.x, npc.position.y + 1.2, npc.position.z);
+    }
+  }
+
+  /** Pull the owner toward the hook anchor (mid-air drag). */
+  private dragHookOwner(h: TSFHook, dt: number) {
+    this.updateHookRopeFrom(h);
+    const anchor = h.position;
+    if (h.ownerId === 'player') {
+      if (!this.player.alive) return;
+      const to = anchor.clone().sub(this.playerPos);
+      const dist = to.length();
+      if (dist > TSF_HOOK_ARRIVE_DIST) {
+        to.normalize();
+        this.onPlayerDragCb?.(
+          this.playerPos.x + to.x * TSF_HOOK_DRAG_SPEED * dt,
+          this.playerPos.y + to.y * TSF_HOOK_DRAG_SPEED * dt,
+          this.playerPos.z + to.z * TSF_HOOK_DRAG_SPEED * dt,
+        );
+      }
+    } else {
+      const npc = this.npcs.find((n) => n.id === h.ownerId);
+      if (!npc || !npc.alive) return;
+      const to = anchor.clone().sub(npc.position);
+      const dist = to.length();
+      if (dist > TSF_HOOK_ARRIVE_DIST) {
+        if (npc.body) {
+          to.normalize();
+          npc.body.velocity.set(
+            to.x * TSF_HOOK_DRAG_SPEED,
+            to.y * TSF_HOOK_DRAG_SPEED,
+            to.z * TSF_HOOK_DRAG_SPEED,
+          );
+          npc.mode = 'hook-flight';
+        }
+      } else {
+        npc.mode = 'chase';
+      }
+    }
+  }
+
+  /** Host callback: drag the player's physics body to a point (the
+   *  manager owns no player body - the host moves it + reports back). */
+  private onPlayerDragCb: ((x: number, y: number, z: number) => void) | null = null;
+  onPlayerDrag(cb: (x: number, y: number, z: number) => void) { this.onPlayerDragCb = cb; }
+
   // ─── Damage ───
 
-  /** Apply damage to the player (NPC sword). The host owns the respawn
-   *  timing + body teleport (respawnPlayerEarly on the death callback). */
-  damagePlayer(amount: number, fromTeam: TSFTeam) {
+  /** Apply damage to the player. */
+  damagePlayer(amount: number) {
     if (!this.active || !this.player.alive) return;
     if (this.player.invincibleFor > 0) return;
-    if (fromTeam === this.player.team) return; // friendly fire off
     this.player.hp = Math.max(0, this.player.hp - amount);
     this.onPlayerHurtCb?.(this.player.hp, this.player.maxHp);
     if (this.player.hp <= 0) {
       this.player.alive = false;
       this.player.deaths++;
+      // A dying player loses their hook.
+      if (this.player.hook) this.killHook(this.player.hook);
       this.onPlayerDieCb?.();
     }
     this.rev++;
   }
 
-  /** Damage an NPC (sword cone, blasts, staff drain). Handles death,
-   *  kill credit + body removal. */
-  private damageNpc(npcId: string, amount: number, fromTeam: TSFTeam) {
+  /** Damage an NPC. Handles death, kill credit, the disintegration
+   *  debris burst, and body removal. */
+  private damageNpc(npcId: string, amount: number) {
     const npc = this.npcs.find((n) => n.id === npcId);
     if (!npc || !npc.alive) return;
     if (npc.invincibleFor > 0) return;
-    if (npc.team === fromTeam) return; // friendly fire off
     npc.hp = Math.max(0, npc.hp - amount);
-    if (npc.hp <= 0) {
-      npc.alive = false;
-      npc.respawnIn = TSF_RESPAWN_DELAY;
-      npc.velocity.set(0, 0, 0);
-      this.removeNpcBody(npc);
-      // Single-player: damage from the player's team is the player.
-      if (fromTeam === this.player.team) this.player.kills++;
-    }
+    if (npc.hp <= 0) this.killNpc(npc, true);
     this.rev++;
   }
 
-  /**
-   * An explosion (bomb blast / rocket impact). Spec: "damage nearby
-   * players based on pressure and range and push them the closer they
-   * are" - damage and the push both scale with distance to the center,
-   * and the push applies to the PLAYER too (the player has no cannon
-   * body we own, so the host applies it via onPlayerKnockback).
-   */
-  private explode(position: THREE.Vector3, radius: number, ownerTeam: TSFTeam) {
+  private killNpc(npc: TSFNpc, byPlayer: boolean) {
+    if (!npc.alive) return;
+    npc.alive = false;
+    npc.respawnIn = TSF_RESPAWN_DELAY;
+    npc.velocity.set(0, 0, 0);
+    if (npc.hook) this.killHook(npc.hook);
+    // Disintegration debris: one bit per body part + gibs (same recipe
+    // as the player's death burst).
+    this.spawnDeathBits(npc.position, npc.yaw, [
+      { size: [0.44, 0.39, 0.47], color: npc.skin, off: [0, 1.56, 0] },        // head
+      { size: [0.44, 0.39, 0.47], color: npc.skin, off: [0, 0.235, 0.118] },   // face
+      { size: [0.69, 0.78, 0.47], color: npc.shirt, off: [0, 1.08, 0] },       // torso
+      { size: [0.34, 0.76, 0.39], color: npc.skin, off: [-0.45, 1.07, 0] },    // arms
+      { size: [0.34, 0.76, 0.39], color: npc.skin, off: [0.45, 1.07, 0] },
+      { size: [0.34, 0.69, 0.39], color: npc.pants, off: [-0.19, 0.34, 0] },   // legs
+      { size: [0.34, 0.69, 0.39], color: npc.pants, off: [0.19, 0.34, 0] },
+    ]);
+    this.removeNpcBody(npc);
+    if (byPlayer) this.player.kills++;
+    this.playSoundCb?.('scream', 0.5);
+    this.rev++;
+  }
+
+  /** Build the death-debris burst (shared by NPC deaths). */
+  private spawnDeathBits(feet: THREE.Vector3, yaw: number, parts: { size: [number, number, number]; color: string; off: [number, number, number] }[]) {
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const mk = (wx: number, wy: number, wz: number, sx: number, sy: number, sz: number, color: string, boost: number) => {
+      const outward = Math.atan2(wx - feet.x, wz - feet.z) + (Math.random() - 0.5);
+      const speed = 3 + Math.random() * 4 + boost;
+      this.deathBits.push({
+        id: `tsf-bit-${this.nextId++}`,
+        meshPos: new THREE.Vector3(wx, wy, wz),
+        vel: new THREE.Vector3(Math.sin(outward) * speed, 3.5 + Math.random() * 4, Math.cos(outward) * speed),
+        angVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+        size: new THREE.Vector3(sx, sy, sz),
+        color,
+        life: 1.15,
+      });
+    };
+    for (const p of parts) {
+      const wx = feet.x + p.off[0] * cos + p.off[2] * sin;
+      const wy = feet.y + p.off[1];
+      const wz = feet.z - p.off[0] * sin + p.off[2] * cos;
+      mk(wx, wy, wz, p.size[0], p.size[1], p.size[2], p.color, 1.5);
+    }
+    const gibColors = ['#f8ff6d', '#CC0000', '#2196F3', '#ffffff'];
+    for (let i = 0; i < 8; i++) {
+      mk(
+        feet.x + (Math.random() - 0.5),
+        feet.y + 0.4 + Math.random() * 1.4,
+        feet.z + (Math.random() - 0.5),
+        0.12 + Math.random() * 0.16,
+        0.12 + Math.random() * 0.16,
+        0.12 + Math.random() * 0.16,
+        gibColors[i % gibColors.length],
+        0,
+      );
+    }
+  }
+
+  /** An explosion (bomb blast / rocket impact). */
+  private explode(position: THREE.Vector3, radius: number) {
     for (const npc of this.npcs) {
-      if (!npc.alive || npc.team === ownerTeam) continue;
+      if (!npc.alive) continue;
       if (npc.invincibleFor > 0) continue;
       const d = npc.position.distanceTo(position);
       if (d > radius) continue;
-      this.damageNpc(npc.id, tsfBlastDamage(d, radius), ownerTeam);
+      this.damageNpc(npc.id, tsfBlastDamage(d, radius));
       // Fling survivors (bodies only) - the closer, the harder.
       if (npc.alive && npc.body) {
         const dir = npc.position.clone().sub(position);
@@ -735,12 +922,13 @@ export class TowerSwordFightManager {
         npc.body.velocity.y += 10 * p;
       }
     }
-    // The player (if not the owner's team and not invincible).
-    if (this.player.alive && this.player.invincibleFor <= 0 && this.player.team !== ownerTeam) {
+    // The player (never invincible-wrapped: their own bombs hurt them
+    // too if they stand in the blast - same as the NPCs).
+    if (this.player.alive && this.player.invincibleFor <= 0) {
       const d = this.playerPos.distanceTo(position);
       if (d <= radius) {
-        this.damagePlayer(tsfBlastDamage(d, radius), ownerTeam);
-        this.onPlayerKnockbackCb?.(position, radius, d);
+        this.damagePlayer(tsfBlastDamage(d, radius));
+        if (this.player.alive) this.onPlayerKnockbackCb?.(position, radius, d);
       }
     }
     this.explosions.push({ id: `tsf-boom-${this.nextId++}`, position: position.clone(), radius, age: 0 });
@@ -751,24 +939,24 @@ export class TowerSwordFightManager {
   private onPlayerKnockbackCb: ((from: THREE.Vector3, radius: number, dist: number) => void) | null = null;
   onPlayerKnockback(cb: (from: THREE.Vector3, radius: number, dist: number) => void) { this.onPlayerKnockbackCb = cb; }
 
-  /** The attacker's frontal-cone sword hit. `fwd` is the ATTACK'S facing
-   *  (+Z at yaw 0 convention - see the platform's targetRot math). */
-  private resolveSwordHit(origin: THREE.Vector3, fwdX: number, fwdZ: number, attackerTeam: TSFTeam) {
-    for (const npc of this.npcs) {
-      if (!npc.alive || npc.team === attackerTeam) continue;
-      if (npc.invincibleFor > 0) continue;
-      const to = npc.position.clone().sub(origin);
-      to.y = 0; // the swing is a horizontal arc
-      const dist = to.length();
-      if (dist > TSF_SWORD_RANGE) continue;
-      if (dist > 0.001) {
-        const dot = (fwdX * to.x + fwdZ * to.z) / dist;
-        if (dot < Math.cos(TSF_SWORD_ARC)) continue;
+  /** The attacker's frontal-cone sword hit. byPlayer=true: the player's
+   *  swing (can hit NPCs). byPlayer=false: an NPC's swing (can hit the
+   *  player only - the 5 NPCs never fight each other). */
+  private resolveSwordHit(origin: THREE.Vector3, fwdX: number, fwdZ: number, byPlayer: boolean) {
+    if (byPlayer) {
+      for (const npc of this.npcs) {
+        if (!npc.alive || npc.invincibleFor > 0) continue;
+        const to = npc.position.clone().sub(origin);
+        to.y = 0;
+        const dist = to.length();
+        if (dist > TSF_SWORD_RANGE) continue;
+        if (dist > 0.001) {
+          const dot = (fwdX * to.x + fwdZ * to.z) / dist;
+          if (dot < Math.cos(TSF_SWORD_ARC)) continue;
+        }
+        this.damageNpc(npc.id, TSF_SWORD_DAMAGE);
       }
-      this.damageNpc(npc.id, TSF_SWORD_DAMAGE, attackerTeam);
-    }
-    // The player can be hit by an NPC swing in the same arc.
-    if (this.player.alive && this.player.team !== attackerTeam && this.player.invincibleFor <= 0) {
+    } else if (this.player.alive && this.player.invincibleFor <= 0) {
       const to = this.playerPos.clone().sub(origin);
       to.y = 0;
       const dist = to.length();
@@ -778,33 +966,36 @@ export class TowerSwordFightManager {
           const dot = (fwdX * to.x + fwdZ * to.z) / dist;
           inArc = dot >= Math.cos(TSF_SWORD_ARC);
         }
-        if (inArc) this.damagePlayer(TSF_SWORD_DAMAGE, attackerTeam);
+        if (inArc) this.damagePlayer(TSF_SWORD_DAMAGE);
       }
     }
   }
 
   // ─── Accessors ───
 
-  getTeamSpawn(team: TSFTeam): { x: number; y: number; z: number } {
-    const s = this.spawns[team];
+  /** A RANDOM spawn point (used for the player AND NPC respawns). */
+  randomSpawn(): { x: number; y: number; z: number } {
+    const s = this.spawns[Math.floor(Math.random() * this.spawns.length)]
+      ?? new THREE.Vector3();
     return { x: s.x, y: s.y, z: s.z };
   }
 
-  currentPlayerTeam(): TSFTeam { return this.player.team; }
-
   /**
-   * Re-roll the player's team + revive them IMMEDIATELY. The host calls
-   * this on the onPlayerDie callback so the EXISTING death animation +
-   * respawn flow (which owns the 1.35s death timer + the actual body
-   * teleport) lands the player at the NEW team's spawn via
-   * spawnPointOverride. The manager itself does not auto-revive.
+   * Revive the player immediately on the host's death callback. The host
+   * owns the death animation + respawn timing; it asks for a random spawn
+   * via getRandomRespawn() and applies it through spawnPointOverride.
    */
   respawnPlayerEarly() {
-    this.player.team = pick(TSF_TEAMS).id;
     this.player.hp = TSF_MAX_HP;
     this.player.alive = true;
     this.player.invincibleFor = TSF_SPAWN_INVINCIBLE;
+    this.player.hook = null;
     this.rev++;
+  }
+
+  /** Random respawn point for the host to feed spawnPointOverride. */
+  getRandomRespawn(): { x: number; y: number; z: number } {
+    return this.randomSpawn();
   }
 
   getNpc(id: string): TSFNpc | undefined { return this.npcs.find((n) => n.id === id); }
@@ -813,13 +1004,20 @@ export class TowerSwordFightManager {
 
   getBombs(): ReadonlyArray<TSFBomb> { return this.bombs; }
   getRockets(): ReadonlyArray<TSFRocket> { return this.rockets; }
+  getHooks(): ReadonlyArray<TSFHook> { return this.hooks; }
   getExplosions(): ReadonlyArray<TSFExplosion> { return this.explosions; }
+  getDeathBits(): ReadonlyArray<TSFDeathBit> { return this.deathBits; }
 
   getSnapshot(): TSFSnapshot {
     return {
       active: this.active,
       player: this.getPlayerState(),
-      npcs: this.npcs.map((n) => ({ ...n, position: n.position.clone(), velocity: n.velocity.clone() })),
+      npcs: this.npcs.map((n) => ({
+        ...n,
+        position: n.position.clone(),
+        velocity: n.velocity.clone(),
+        path: n.path.map((p) => p.clone()),
+      })),
       rev: this.rev,
     };
   }
@@ -839,8 +1037,7 @@ export class TowerSwordFightManager {
       if (this.player.invincibleFor === 0) this.rev++;
     }
 
-    // Player sword swing: the arm chop is visible; damage lands on the
-    // CONTACT frame (60% through the swing) - once per swing.
+    // Player sword swing: contact-timed damage.
     if (this.player.swingTimer > 0) {
       this.player.swingTimer = Math.max(0, this.player.swingTimer - dt);
       if (!this.player.swingLanded && this.player.swingTimer <= TSF_SWING_TIME * (1 - TSF_SWING_CONTACT_AT)) {
@@ -848,13 +1045,12 @@ export class TowerSwordFightManager {
         const cam = this.getPlayerCamDir();
         const fwdX = cam.x, fwdZ = cam.z;
         const n = Math.hypot(fwdX, fwdZ) || 1;
-        this.resolveSwordHit(this.playerPos, fwdX / n, fwdZ / n, this.player.team);
+        this.resolveSwordHit(this.playerPos, fwdX / n, fwdZ / n, true);
       }
       this.rev++;
     }
 
-    // Staff regen while held (notify on integer crossings only, so the
-    // store isn't written 60x/s).
+    // Staff regen while held (player).
     if (this.player.selectedTool === 'staff' && this.player.alive && this.player.hp < this.player.maxHp) {
       const before = Math.floor(this.player.hp);
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + TSF_STAFF_REGEN * dt);
@@ -864,11 +1060,10 @@ export class TowerSwordFightManager {
       }
     }
 
-    // Rope slide hold (if one is charging).
-    this.tickRopeHold(dt);
+    // Hooks (flight / attach / drag / expire).
+    this.tickHooks(dt);
 
-    // Bombs: spec fuse - 1s black->red ticks, 0.25s ticks for the last
-    // 2s, each flip plays a tick sound; timer 0 -> blast.
+    // Bombs: spec fuse schedule.
     for (const b of this.bombs) {
       if (!b.alive) continue;
       b.timer -= dt;
@@ -882,59 +1077,62 @@ export class TowerSwordFightManager {
       }
       if (b.timer <= 0) {
         b.alive = false;
-        this.explode(b.position, TSF_BOMB_RADIUS, this.player.team);
+        this.explode(b.position, TSF_BOMB_RADIUS);
       }
     }
     this.bombs = this.bombs.filter((b) => b.alive);
 
-    // Rockets: fly straight until they hit something, someone, or decay.
+    // Rockets: fly straight until they hit something or decay.
     for (const r of this.rockets) {
       if (!r.alive) continue;
       r.position.addScaledVector(r.velocity, dt);
       r.life -= dt;
       if (r.life <= 0) {
         r.alive = false;
-        this.explode(r.position, TSF_ROCKET_RADIUS, this.player.team);
+        this.explode(r.position, TSF_ROCKET_RADIUS);
         continue;
       }
       if (this.worldHitTest && this.worldHitTest(r.position)) {
         r.alive = false;
-        this.explode(r.position, TSF_ROCKET_RADIUS, this.player.team);
+        this.explode(r.position, TSF_ROCKET_RADIUS);
         continue;
       }
       for (const npc of this.npcs) {
-        if (!npc.alive || npc.team === this.player.team) continue;
+        if (!npc.alive) continue;
         if (npc.position.distanceTo(r.position) < 1.4) {
           r.alive = false;
-          this.explode(r.position, TSF_ROCKET_RADIUS, this.player.team);
+          this.explode(r.position, TSF_ROCKET_RADIUS);
           break;
         }
       }
     }
     this.rockets = this.rockets.filter((r) => r.alive);
 
-    // Explosions age out (the renderer fades them well before this).
+    // Explosions age out.
     for (const e of this.explosions) e.age += dt;
     if (this.explosions.length) this.explosions = this.explosions.filter((e) => e.age < 1);
+
+    // Death debris ages out (the renderer animates + fades it).
+    for (const b of this.deathBits) b.life -= dt;
+    if (this.deathBits.length) this.deathBits = this.deathBits.filter((b) => b.life > 0);
 
     // NPCs.
     for (const npc of this.npcs) {
       if (npc.attackCooldown > 0) npc.attackCooldown = Math.max(0, npc.attackCooldown - dt);
       if (npc.invincibleFor > 0) npc.invincibleFor = Math.max(0, npc.invincibleFor - dt);
+      if (npc.jumpCooldown > 0) npc.jumpCooldown = Math.max(0, npc.jumpCooldown - dt);
       if (!npc.alive) {
         npc.respawnIn = Math.max(0, npc.respawnIn - dt);
         if (npc.respawnIn === 0) this.respawnNpc(npc);
         continue;
       }
-      // NPC sword swing: contact-timed damage, same as the player's.
+      // NPC sword swing: contact-timed damage.
       if (npc.swingTimer > 0) {
         npc.swingTimer = Math.max(0, npc.swingTimer - dt);
         if (!npc.swingLanded && npc.swingTimer <= TSF_SWING_TIME * (1 - TSF_SWING_CONTACT_AT)) {
           npc.swingLanded = true;
           const fwdX = Math.sin(npc.yaw), fwdZ = Math.cos(npc.yaw); // +Z at yaw 0
-          // The swing hits the player (NPC vs NPC damage is modeled as
-          // the target's own AI swing - see tickNpcAi).
-          this.resolveSwordHit(npc.position, fwdX, fwdZ, npc.team);
+          this.resolveSwordHit(npc.position, fwdX, fwdZ, false);
         }
         this.rev++;
       }
@@ -943,13 +1141,12 @@ export class TowerSwordFightManager {
       if (npc.body) {
         npc.position.set(npc.body.position.x, npc.body.position.y - TSF_NPC_HITBOX.y / 2, npc.body.position.z);
       }
+      // Jumping flag for the renderer's jump pose (airborne = fast vy).
+      npc.jumping = npc.body ? Math.abs(npc.body.velocity.y) > 3 : false;
+      npc.lastGroundedY = npc.position.y;
       // Void check (fallen / flung off the map).
       if (npc.position.y < TSF_VOID_Y) {
-        npc.hp = 0;
-        npc.alive = false;
-        npc.respawnIn = TSF_RESPAWN_DELAY;
-        npc.velocity.set(0, 0, 0);
-        this.removeNpcBody(npc);
+        this.killNpc(npc, false);
         this.rev++;
         continue;
       }
@@ -958,7 +1155,9 @@ export class TowerSwordFightManager {
   }
 
   private respawnNpc(npc: TSFNpc) {
-    const spawn = this.spawns[npc.team].clone();
+    // Random spawn (pass 4: no team towers).
+    const spawn = this.spawns[Math.floor(Math.random() * this.spawns.length)]?.clone()
+      ?? new THREE.Vector3();
     spawn.x += (Math.random() - 0.5) * 4;
     spawn.z += (Math.random() - 0.5) * 4;
     npc.position.copy(spawn);
@@ -968,15 +1167,17 @@ export class TowerSwordFightManager {
     npc.respawnIn = 0;
     npc.mode = 'chase';
     npc.heldTool = null;
-    npc.targetId = null;
     npc.velocity.set(0, 0, 0);
     npc.swingTimer = 0;
     npc.swingLanded = false;
     npc.stuckFor = 0;
     npc.wiggleFor = 0;
     npc.wiggleDir = 1;
-    npc.ropeSlideFor = 0;
+    npc.jumpCooldown = 0;
     npc.walkPhase = 0;
+    npc.path = [];
+    npc.pathIndex = 0;
+    npc.pathRepaintIn = 0;
     this.addNpcBody(npc);
     if (npc.body) npc.body.velocity.set(0, 0, 0);
     this.rev++;
@@ -985,148 +1186,181 @@ export class TowerSwordFightManager {
   // ─── NPC AI ───
 
   private tickNpcAi(npc: TSFNpc, dt: number) {
-    const target = this.nearestEnemy(npc);
-    npc.targetId = target ? target.id : null;
+    const targetPos = this.player.alive ? this.playerPos : null;
+    const targetId: string | null = this.player.alive ? 'player' : null;
+    npc.targetId = targetId;
 
-    if (!target) {
+    if (!targetPos) {
+      npc.mode = 'chase';
       npc.velocity.set(0, 0, 0);
       this.decayWalk(npc, dt);
-      npc.stuckFor = 0;
-      npc.ropeSlideFor = 0;
       this.applyNpcVelocity(npc);
       return;
     }
 
-    const toTarget = target.pos.clone().sub(npc.position);
+    const toTarget = targetPos.clone().sub(npc.position);
     const dist = toTarget.length();
     const heightGap = Math.abs(toTarget.y);
+    const toTargetFlat = toTarget.clone(); toTargetFlat.y = 0;
+    const flatDist = toTargetFlat.length() || 0.001;
+    const desiredYaw = Math.atan2(toTargetFlat.x, toTargetFlat.z); // +Z at 0
 
-    // BOMB FEAR (spec: retreat/scared mechanic for bombs): a live bomb
-    // near an NPC overrides everything - run directly away from it.
-    // The blast radius (5) is the danger zone; we use 8 for margin.
+    // BOMB FEAR: a live bomb near the NPC overrides everything - run
+    // directly away from it (the blast radius + margin is the zone).
     const bomb = this.nearestThreateningBomb(npc.position);
     if (bomb) {
       npc.mode = 'flee-bomb';
       npc.heldTool = null;
-      npc.ropeSlideFor = 0;
       const away = npc.position.clone().sub(bomb.position);
       away.y = 0;
       if (away.lengthSq() < 0.001) away.set(Math.random() - 0.5, 0, Math.random() - 0.5);
       away.normalize();
       npc.velocity.copy(away).multiplyScalar(TSF_NPC_SPEED);
-      // Face where we're running (the +Z-at-0 convention, like the player).
       npc.yaw = this.lerpAngle(npc.yaw, Math.atan2(away.x, away.z), Math.min(1, dt * 10));
       this.advanceWalk(npc, dt);
       this.applyNpcVelocity(npc);
       return;
     }
 
-    const toTargetFlat = toTarget.clone(); toTargetFlat.y = 0;
-    const flatDist = toTargetFlat.length() || 0.001;
-    const desiredYaw = Math.atan2(toTargetFlat.x, toTargetFlat.z); // +Z at 0
-
-    // The body faces the MOVEMENT direction; when standing (attacking),
-    // face the target.
-    npc.yaw = this.lerpAngle(npc.yaw, desiredYaw, Math.min(1, dt * 8));
-
+    // LOW HP: retreat AWAY from the player while HOLDING THE STAFF (it
+    // regens while held) until back above the flee threshold.
     const lowHp = npc.hp / npc.maxHp < TSF_FLEE_HP_PCT && npc.invincibleFor <= 0;
-
     if (lowHp) {
       npc.mode = 'flee';
-      npc.heldTool = null;
-      npc.ropeSlideFor = 0;
+      npc.heldTool = 'staff';
+      // Staff regen (same rule as the player's).
+      npc.hp = Math.min(npc.maxHp, npc.hp + TSF_STAFF_REGEN * dt);
       const away = toTargetFlat.clone().multiplyScalar(-1).normalize();
       npc.velocity.copy(away).multiplyScalar(TSF_NPC_SPEED);
+      npc.yaw = this.lerpAngle(npc.yaw, Math.atan2(away.x, away.z), Math.min(1, dt * 10));
       this.advanceWalk(npc, dt);
       this.applyNpcVelocity(npc);
       return;
     }
 
-    // The target is on a different level and we're near a rope end: slide
-    // up/down to them instead of hugging the platform edge (a 2s NPC
-    // hold - players must hold 5s, NPCs get a break for pace).
-    if (heightGap > 3 && dist > 6) {
-      const ropeIdx = this.nearestRopeEnd(npc.position);
-      if (ropeIdx >= 0) {
-        npc.ropeSlideFor += dt;
-        if (npc.ropeSlideFor >= 2) {
-          const rope = this.ropes[ropeIdx];
-          const atA = rope.aTop.distanceTo(npc.position) <= rope.bTop.distanceTo(npc.position);
-          const dest = (atA ? rope.bTop : rope.aTop).clone();
-          dest.x += (Math.random() - 0.5) * 2;
-          dest.z += (Math.random() - 0.5) * 2;
-          dest.y += 1.5;
-          if (npc.body) {
-            npc.body.position.set(dest.x, dest.y + TSF_NPC_HITBOX.y / 2, dest.z);
-            npc.body.velocity.set(0, 0, 0);
-          }
-          npc.position.copy(dest);
-          npc.ropeSlideFor = 0;
-          this.rev++;
-        }
-        // While charging, keep walking toward the rope end (feels alive).
-        const rope = this.ropes[ropeIdx];
-        const end = rope.aTop.distanceTo(npc.position) <= rope.bTop.distanceTo(npc.position)
-          ? rope.aTop : rope.bTop;
-        const toEnd = end.clone().sub(npc.position);
-        toEnd.y = 0;
-        if (toEnd.lengthSq() > 4) {
-          npc.mode = 'chase';
-          npc.velocity.copy(toEnd.normalize()).multiplyScalar(TSF_NPC_SPEED);
-          this.advanceWalk(npc, dt);
-          this.applyNpcVelocity(npc);
-        } else {
-          npc.velocity.set(0, 0, 0);
-          this.decayWalk(npc, dt);
-          this.applyNpcVelocity(npc);
-        }
-        return;
+    // The body faces the target when standing, the move dir when walking.
+    npc.yaw = this.lerpAngle(npc.yaw, desiredYaw, Math.min(1, dt * 8));
+
+    // RANGED (far): bazooka, or the grappling hook when even farther.
+    if (flatDist > TSF_HOOK_NPC_RANGE && heightGap > 4) {
+      npc.mode = 'ranged';
+      npc.heldTool = 'hook';
+      npc.velocity.set(0, 0, 0);
+      this.decayWalk(npc, dt);
+      this.applyNpcVelocity(npc);
+      if (npc.attackCooldown <= 0 && !npc.hook) {
+        const aim = targetPos.clone().sub(npc.position);
+        aim.y += 1.2; // aim at the chest
+        aim.normalize();
+        // Lead the shot slightly toward the player's head height.
+        this.fireHook(npc.id, npc.position, aim);
+        npc.attackCooldown = TSF_HOOK_COOLDOWN + Math.random() * 2;
       }
-      npc.ropeSlideFor = 0;
-    } else {
-      npc.ropeSlideFor = 0;
+      return;
+    }
+    if (flatDist > 30 && flatDist <= TSF_HOOK_NPC_RANGE && heightGap > 4) {
+      npc.mode = 'ranged';
+      npc.heldTool = 'bazooka';
+      npc.velocity.set(0, 0, 0);
+      this.decayWalk(npc, dt);
+      this.applyNpcVelocity(npc);
+      if (npc.attackCooldown <= 0) {
+        const aim = targetPos.clone().sub(npc.position);
+        aim.y += 1.2;
+        aim.normalize();
+        const origin = npc.position.clone();
+        origin.y += 1.2;
+        origin.addScaledVector(aim, 1.0);
+        this.rockets.push({
+          id: `tsf-rocket-${this.nextId++}`,
+          position: origin,
+          velocity: aim.multiplyScalar(TSF_ROCKET_SPEED),
+          life: TSF_ROCKET_LIFETIME,
+          alive: true,
+        });
+        this.playSoundCb?.('tsf_bazooka_shoot', 0.4);
+        npc.attackCooldown = TSF_ROCKET_COOLDOWN + Math.random() * 2;
+        this.rev++;
+      }
+      return;
     }
 
+    // MELEE (near): sword, or plant a bomb when the player is standing
+    // still (occupied) at close range.
     if (flatDist <= 2.6) {
       npc.mode = 'attack';
       npc.heldTool = 'sword';
       npc.velocity.set(0, 0, 0);
       this.decayWalk(npc, dt);
       this.applyNpcVelocity(npc);
-      // NPCs swing VISIBLY; damage lands at the swing's contact frame
-      // (handled in tick), same as the player's swing.
       if (npc.attackCooldown <= 0 && npc.swingTimer <= 0) {
         npc.attackCooldown = TSF_SWORD_COOLDOWN + Math.random() * 0.4;
         npc.swingTimer = TSF_SWING_TIME;
         npc.swingLanded = false;
         this.playSoundCb?.('tsf_sword_use', 0.25);
       }
+      // Bomb mixup: occasionally plant one at the player's feet.
+      if (npc.attackCooldown <= 0 && Math.random() < 0.012) {
+        this.bombs.push({
+          id: `tsf-bomb-${this.nextId++}`,
+          position: npc.position.clone(),
+          timer: TSF_BOMB_FUSE,
+          red: false,
+          nextFlipIn: 1,
+          alive: true,
+        });
+        npc.attackCooldown = TSF_BOMB_COOLDOWN;
+        this.rev++;
+      }
       return;
     }
 
+    // MID RANGE: path toward the player.
     npc.mode = 'chase';
-    npc.heldTool = 'sword';
-    let dir = toTargetFlat.clone().normalize();
+    npc.heldTool = flatDist > 12 ? 'bazooka' : 'sword';
+    let dir: THREE.Vector3;
 
-    // Unstick: if we WANT to move but our world position isn't changing
-    // (a wall/tower between us and the target), sidestep for 0.7s.
-    // Movement is measured on npc.position, which the tick mirrors from
-    // the body each frame BEFORE the AI runs - so this reads the real
-    // world result of last frame's push.
+    // Pathfinding: A* over the walk graph when the straight line is
+    // blocked or the target is on another level; otherwise straight.
+    const straight = toTargetFlat.clone().normalize();
+    const needsPath = heightGap > 3 || this.straightBlocked(npc.position, targetPos);
+    if (needsPath) {
+      if (npc.pathRepaintIn <= 0) {
+        npc.path = this.computePath(npc.position, targetPos);
+        npc.pathIndex = 0;
+        npc.pathRepaintIn = 1.2;   // re-path at ~0.8 Hz
+      }
+      npc.pathRepaintIn = Math.max(0, npc.pathRepaintIn - dt);
+      const wp = this.nextWaypoint(npc);
+      if (wp) {
+        const toWp = wp.clone().sub(npc.position);
+        toWp.y = 0;
+        if (toWp.lengthSq() > 1) dir = toWp.normalize();
+        else dir = straight;
+      } else dir = straight;
+    } else {
+      npc.path = [];
+      npc.pathIndex = 0;
+      dir = straight;
+    }
+
+    // EDGE AVOIDANCE: never walk off the baseplate / platform edges.
+    // Probe the ground ~2.5 studs ahead; if there's none, steer along
+    // the edge (rotate the direction 90° toward the target side).
+    dir = this.avoidEdge(npc, dir, targetPos) ?? dir;
+
+    // Unstick: sidestep when pinned (a wall between us and the target).
     if (npc.wiggleFor > 0) {
       npc.wiggleFor -= dt;
-      // Sidestep = the chase direction rotated ±90°.
       const side = new THREE.Vector3(-dir.z * npc.wiggleDir, 0, dir.x * npc.wiggleDir);
       dir = side.normalize();
     } else if (npc.stuckFor >= 0.8) {
-      // Give up on the straight line: wiggle, then reset the meter.
       npc.wiggleDir = Math.random() < 0.5 ? 1 : -1;
       npc.wiggleFor = 0.7;
       npc.stuckFor = 0;
+      // Pinned against a wall: also try a jump (vault the lip).
+      this.tryNpcJump(npc, 1);
     }
-    // Advance the stuck meter by comparing against a stored probe. A
-    // 0.8s window at walk speed should cover ~6 studs; moving less than
-    // 0.8 studs means we're pinned.
     npc.stuckProbe = npc.stuckProbe ?? { x: npc.position.x, z: npc.position.z, t: 0 };
     npc.stuckProbe.t += dt;
     if (npc.stuckProbe.t >= 0.8) {
@@ -1136,28 +1370,109 @@ export class TowerSwordFightManager {
       npc.stuckProbe = { x: npc.position.x, z: npc.position.z, t: 0 };
     }
 
+    // Mid-range jump: hopping while closing in keeps the pressure on and
+    // clears small lips.
+    if (npc.jumpCooldown <= 0 && flatDist > 6 && flatDist < 26 && Math.random() < 0.008) {
+      this.tryNpcJump(npc, 0);
+    }
+
     npc.velocity.copy(dir).multiplyScalar(TSF_NPC_SPEED);
+    npc.yaw = this.lerpAngle(npc.yaw, Math.atan2(dir.x, dir.z), Math.min(1, dt * 10));
     this.advanceWalk(npc, dt);
     this.applyNpcVelocity(npc);
   }
 
-  /** Walk cycle driven by DISTANCE (like the player renderer): one full
-   *  stride = ~0.5 studs of phase, advanced by actual movement speed, so
-   *  the legs match the ground. */
+  /** A* over the walk graph, returned as world points (node positions). */
+  private computePath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
+    if (this.walkGraph.nodes.length === 0) return [];
+    const a = this.walkGraph.nearest(from);
+    const b = this.walkGraph.nearest(to);
+    const idx = this.walkGraph.find(a, b);
+    if (!idx) return [];
+    const out: THREE.Vector3[] = [];
+    for (const i of idx) out.push(this.walkGraph.nodes[i].clone());
+    return out;
+  }
+
+  /** The next waypoint worth steering at (skips ones we've passed). */
+  private nextWaypoint(npc: TSFNpc): THREE.Vector3 | null {
+    while (npc.pathIndex < npc.path.length) {
+      const wp = npc.path[npc.pathIndex];
+      const flat = new THREE.Vector3(wp.x - npc.position.x, 0, wp.z - npc.position.z);
+      if (flat.lengthSq() <= 4 && Math.abs(wp.y - npc.position.y) < 2.5) {
+        npc.pathIndex++;
+        continue;
+      }
+      return wp;
+    }
+    return null;
+  }
+
+  /** Coarse straight-line blockage test (sampled). */
+  private straightBlocked(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    if (!this.worldHitTest) return false;
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    if (len < 2) return false;
+    dir.normalize();
+    const steps = Math.min(24, Math.max(4, Math.floor(len / 1.5)));
+    for (let i = 1; i < steps; i++) {
+      const p = from.clone().addScaledVector(dir, (len * i) / steps);
+      p.y += 1.0; // chest height
+      if (this.worldHitTest(p)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Edge avoidance: probe the ground under the spot ~2.5 studs ahead. If
+   * there is none (the baseplate/platform ends), rotate the direction
+   * along the edge. Returns null when the direction is safe as-is.
+   */
+  private avoidEdge(npc: TSFNpc, dir: THREE.Vector3, targetPos: THREE.Vector3): THREE.Vector3 | null {
+    if (!this.groundProbe) return null;
+    const ahead = npc.position.clone().addScaledVector(dir, 2.5);
+    const ground = this.groundProbe(ahead.x, ahead.z, npc.position.y + 1.5);
+    if (ground !== null && Math.abs(ground - npc.position.y) < 4) return null; // safe drop/walk
+    // The path leaves the surface: slide along the edge instead. Pick the
+    // side that keeps heading toward the target.
+    const tRight = new THREE.Vector3(-dir.z, 0, dir.x);
+    const tLeft = new THREE.Vector3(dir.z, 0, -dir.x);
+    const toT = targetPos.clone().sub(npc.position);
+    const favorRight = toT.dot(tRight) >= toT.dot(tLeft);
+    for (const cand of favorRight ? [tRight, tLeft] : [tLeft, tRight]) {
+      const probe = npc.position.clone().addScaledVector(cand, 2.5);
+      const g = this.groundProbe(probe.x, probe.z, npc.position.y + 1.5);
+      if (g !== null && Math.abs(g - npc.position.y) < 4) return cand.normalize();
+    }
+    // Both sides drop off (a narrow spur): just stop.
+    return new THREE.Vector3(0, 0, 0);
+  }
+
+  /** Real jump impulse onto the NPC's cannon body. */
+  private tryNpcJump(npc: TSFNpc, boost: number) {
+    if (!npc.body || npc.jumpCooldown > 0) return;
+    if (Math.abs(npc.body.velocity.y) > 3) return; // already airborne
+    npc.body.velocity.y = TSF_NPC_JUMP_SPEED + boost;
+    npc.jumpCooldown = 1.2 + Math.random() * 0.8;
+    npc.jumping = true;
+    this.playSoundCb?.('jump', 0.2);
+    this.rev++;
+  }
+
+  /** Walk cycle driven by DISTANCE (like the player renderer). */
   private advanceWalk(npc: TSFNpc, dt: number) {
     const speed = Math.hypot(npc.velocity.x, npc.velocity.z);
-    // ~8 studs per full stride pair at walk speed; phase ~ distance * 1.6.
     npc.walkPhase += speed * dt * 1.6;
   }
 
-  /** Settle the walk to a stop (fast decay, like the player's). */
+  /** Settle the walk to a stop. */
   private decayWalk(npc: TSFNpc, dt: number) {
     if (Math.abs(npc.walkPhase) < 0.05) { npc.walkPhase = 0; return; }
     npc.walkPhase *= Math.max(0, 1 - dt * 6);
   }
 
-  /** The closest LIVE bomb within the danger margin, or null. Bombs
-   *  placed by ANY team scare every NPC (spec: retreat mechanic). */
+  /** The closest LIVE bomb within the danger margin, or null. */
   private nearestThreateningBomb(from: THREE.Vector3): TSFBomb | null {
     let best: TSFBomb | null = null;
     let bestD = Infinity;
@@ -1169,36 +1484,15 @@ export class TowerSwordFightManager {
     return best;
   }
 
-  /** Push the AI's desired horizontal velocity into the world: onto the
-   *  cannon body if it has one (gravity + collisions do the rest), else
-   *  kinematic (physics not attached yet). */
+  /** Push the AI's desired horizontal velocity into the world. */
   private applyNpcVelocity(npc: TSFNpc) {
     if (npc.body) {
       npc.body.velocity.x = npc.velocity.x;
       npc.body.velocity.z = npc.velocity.z;
     } else {
-      // No body yet (physics world not ready): move directly so NPCs
-      // aren't frozen at spawn during the first frames. Fixed 1/60 step
-      // keeps it stable until the real world takes over.
       npc.position.x += npc.velocity.x * (1 / 60);
       npc.position.z += npc.velocity.z * (1 / 60);
     }
-  }
-
-  private nearestEnemy(npc: TSFNpc): { id: string | null; pos: THREE.Vector3; isPlayer: boolean } | null {
-    let best: { id: string | null; pos: THREE.Vector3; isPlayer: boolean } | null = null;
-    let bestDist = Infinity;
-    if (this.player.alive && this.player.team !== npc.team) {
-      const d = this.playerPos.distanceTo(npc.position);
-      if (d < bestDist) { bestDist = d; best = { id: null, pos: this.playerPos.clone(), isPlayer: true }; }
-    }
-    for (const other of this.npcs) {
-      if (other === npc || !other.alive) continue;
-      if (other.team === npc.team) continue;
-      const d = other.position.distanceTo(npc.position);
-      if (d < bestDist) { bestDist = d; best = { id: other.id, pos: other.position.clone(), isPlayer: false }; }
-    }
-    return best;
   }
 
   private lerpAngle(a: number, b: number, t: number): number {
@@ -1208,17 +1502,15 @@ export class TowerSwordFightManager {
     return a + diff * t;
   }
 
-  private makeNpc(team: TSFTeam, indexInTeam: number): TSFNpc {
-    // this.spawns[team] is already FEET-space (the probe applied the
-    // part-top + 1.5 convention before tryStart stored it).
-    const spawn = this.spawns[team].clone();
-    const angle = (indexInTeam / TSF_NPCS_PER_TEAM) * Math.PI * 2;
-    spawn.x += Math.cos(angle) * 2;
-    spawn.z += Math.sin(angle) * 2;
+  private makeNpc(): TSFNpc {
+    // Start at a random spawn (pass 4: no team assignment).
+    const spawn = this.spawns[Math.floor(Math.random() * this.spawns.length)]?.clone()
+      ?? new THREE.Vector3();
+    spawn.x += (Math.random() - 0.5) * 4;
+    spawn.z += (Math.random() - 0.5) * 4;
     const av = randomAvatar();
     return {
       id: `tsf-npc-${this.nextId++}`,
-      team,
       position: spawn,
       yaw: Math.random() * Math.PI * 2,
       velocity: new THREE.Vector3(),
@@ -1237,11 +1529,16 @@ export class TowerSwordFightManager {
       pants: av.pants,
       face: av.face,
       walkPhase: 0,
+      jumping: false,
+      jumpCooldown: 0,
+      lastGroundedY: spawn.y,
       targetId: null,
       stuckFor: 0,
       wiggleFor: 0,
       wiggleDir: 1,
-      ropeSlideFor: 0,
+      path: [],
+      pathIndex: 0,
+      pathRepaintIn: 0,
     };
   }
 }

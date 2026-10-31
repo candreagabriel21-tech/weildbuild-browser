@@ -65,7 +65,7 @@ import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRender
 import {
   TowerSwordFightScene,
   TowerSwordFightHotbar,
-  TowerSwordFightTeamBadge,
+  TowerSwordFightStatus,
   TowerSwordFightCrosshair,
 } from '@/components/tower-sword-fight/TowerSwordFightView';
 import { TowerSwordFightMusic } from '@/components/tower-sword-fight/TowerSwordFightMusic';
@@ -274,6 +274,11 @@ class CollisionCache {
   private lastObjectCount = -1;
   private lastRebuildAt = 0;
   nearParts: CollisionPart[] = [];
+  /** Parts that can't be walked on but CAN be touched (canCollide=false,
+   *  e.g. the arena's teleport pads since pass 4). Kept separate from the
+   *  collision list - the when_touched probe uses BOTH, the movement/camera
+   *  systems use only the collidable set. */
+  touchOnlyParts: CollisionPart[] = [];
 
   rebuildIfNeeded(state: ReturnType<typeof useStudioStore.getState>, physicsWorld: any, force = false) {
     const now = performance.now();
@@ -286,10 +291,10 @@ class CollisionCache {
 
     const staticParts: CollisionPart[] = [];
     const dynamicIds: string[] = [];
+    const touchOnly: CollisionPart[] = [];
 
     state.objects.forEach((obj) => {
       if (!isPart(obj)) return;
-      if (!obj.canCollide) return;
       if (obj.isSpawnPoint) return;
       if (obj.isCharacterPart) return;
       // v1.3: the CharacterRoot marker is gone - nothing else to filter.
@@ -297,6 +302,20 @@ class CollisionCache {
 
       const shapeType = STUDIO_TYPE_TO_SHAPE[obj.type] || 'block';
       if (NON_SOLID.has(shapeType)) return;
+
+      // v7.1 pass 4: non-colliding parts are not barriers, but they are
+      // still TOUCHABLE (the arena's teleport pads run canCollide=false).
+      // They go to the touch-only list instead of the collision list.
+      if (!obj.canCollide) {
+        touchOnly.push({
+          id: obj.id,
+          px: obj.position.x, py: obj.position.y, pz: obj.position.z,
+          hw: obj.size.x / 2, hh: obj.size.y / 2, hd: obj.size.z / 2,
+          rotY: obj.rotation.y * Math.PI / 180,
+          shapeType,
+        });
+        return;
+      }
 
       if (obj.anchored) {
         staticParts.push({
@@ -328,6 +347,7 @@ class CollisionCache {
 
     this.staticParts = staticParts;
     this.dynamicIds = dynamicIds;
+    this.touchOnlyParts = touchOnly;
   }
 
   /** Reused output array - call each frame with the player position. */
@@ -1498,7 +1518,13 @@ function GamePlayerCharacter({
     if (grounded || justLanded) {
       const newlyTouched: string[] = [];
       const stillTouched = new Set<string>();
-      for (const cp of collisionParts) {
+      // v7.1 pass 4: the touch probe covers BOTH the collidable parts
+      // AND the touch-only ones (canCollide=false - the teleport pads).
+      const touchCandidates: CollisionPart[] = [
+        ...collisionParts,
+        ...collisionCache.touchOnlyParts,
+      ];
+      for (const cp of touchCandidates) {
         const r = PLAYER_RADIUS + 0.1;
         if (Math.abs(cp.px - playerPos.current[0]) > r + cp.hw) continue;
         if (Math.abs(cp.pz - playerPos.current[2]) > r + cp.hd) continue;
@@ -2591,10 +2617,10 @@ export function StudioPlayViewport({
   }, []);
   // Wire the manager's player callbacks to the studio store: NPC damage
   // to the player writes through to characterHealth (the corner HP bar
-  // reads it), death re-rolls the team + points the existing respawn flow
-  // at the new team's spawn, and the initial spawn teleports the player
-  // to their assigned team's tower (findSpawnPosition alone would always
-  // land them at the arena's first Spawn part).
+  // reads it), death picks a RANDOM spawn point (pass 4: no teams) and
+  // points the existing respawn flow at it, and the initial spawn does
+  // the same (findSpawnPosition alone would always land the player at
+  // the arena's first Spawn part).
   useEffect(() => {
     if (!tsfActive || !tsfManager) return;
     tsfManager.onPlayerHurt((hp, _max) => {
@@ -2603,29 +2629,25 @@ export function StudioPlayViewport({
     tsfManager.onPlayerDie(() => {
       if (!tsfManager.active) return;
       // The existing GamePlayerCharacter flow watches characterHealth;
-      // it plays the death animation + respawns. Re-roll the team NOW
-      // (inside the manager) and set spawnPointOverride so the existing
-      // respawn lands the player at the NEW team's spawn instead of the
-      // original world spawn.
+      // it plays the death animation + respawns. Revive NOW (inside the
+      // manager) and set spawnPointOverride to a RANDOM spawn so the
+      // existing respawn lands the player there.
       tsfManager.respawnPlayerEarly();
-      const team = tsfManager.currentPlayerTeam();
-      const spawn = tsfManager.getTeamSpawn(team);
+      const spawn = tsfManager.getRandomRespawn();
       useStudioStore.getState().setPlayState({
         characterHealth: 0,
         spawnPointOverride: { x: spawn.x, y: spawn.y, z: spawn.z },
       });
     });
     // Initial spawn: wait for the LAZY start (the arena's Spawn parts
-    // must be in the store before the team spawns resolve - before that,
-    // getTeamSpawn would return the origin and teleport the player into
-    // the void). Then teleport once; the body may not exist on the very
-    // first tick, so retry for up to ~3s.
+    // must be in the store before the spawns resolve). Then teleport
+    // once at a RANDOM spawn; the body may not exist on the very first
+    // tick, so retry for up to ~3s.
     let tries = 0;
     const iv = setInterval(() => {
       if (!tsfManager.active) return; // lazy start hasn't happened yet
       tries++;
-      const team = tsfManager.currentPlayerTeam();
-      const spawn = tsfManager.getTeamSpawn(team);
+      const spawn = tsfManager.getRandomRespawn();
       useStudioStore.getState().setPlayState({
         teleportPosition: { x: spawn.x, y: spawn.y, z: spawn.z },
         spawnPointOverride: { x: spawn.x, y: spawn.y, z: spawn.z },
@@ -2634,30 +2656,24 @@ export function StudioPlayViewport({
     }, 100);
     return () => clearInterval(iv);
   }, [tsfActive, tsfManager]);
-  // Use-tool input: E key + left mouse click in the world. The SAME
-  // button doubles as the rope-slide hold: when the player is near a
-  // rope end, pressing it starts the 5s slide charge (and releasing it
-  // cancels); anywhere else it fires the selected tool.
+  // Use-tool input: E key + left mouse click in the world (pass 4: the
+  // rope-slide hold is GONE - the button always fires the tool).
   useEffect(() => {
     if (!tsfActive || !tsfManager) return;
     const isTyping = (e: Event) => {
       const t = e.target as HTMLElement | null;
       return !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable);
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (isTyping(e)) return;
-      if (e.key === 'e' || e.key === 'E') tsfManager.releaseAction();
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTyping(e) || e.repeat) return;
       if (e.key === 'e' || e.key === 'E') {
-        tsfManager.pressAction();
+        tsfManager.playerUseTool();
         return;
       }
-      // Number keys select tools (1-4).
+      // Number keys select tools (1-5).
       const n = parseInt(e.key, 10);
-      if (n >= 1 && n <= 4) {
-        tsfSelectTool((['sword', 'bomb', 'bazooka', 'staff'] as const)[n - 1]);
+      if (n >= 1 && n <= 5) {
+        tsfSelectTool((['sword', 'bomb', 'bazooka', 'staff', 'hook'] as const)[n - 1]);
       }
     };
     const onMouseDown = (e: MouseEvent) => {
@@ -2666,41 +2682,33 @@ export function StudioPlayViewport({
       if (e.button !== 0) return;
       const t = e.target as HTMLElement;
       if (t.closest('button') || t.closest('input') || t.closest('a')) return;
-      tsfManager.pressAction();
-    };
-    const onMouseUp = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      tsfManager.releaseAction();
+      tsfManager.playerUseTool();
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mouseup', onMouseUp);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mouseup', onMouseUp);
     };
   }, [tsfActive, tsfManager, tsfSelectTool]);
-  // Rope slide: teleport the player body + snap the camera (the store's
-  // teleportPosition consumer in GamePlayerCharacter does the body move
-  // + the existing spring would swoop across the map, so we reuse it).
+  // v7.1 pass 4: grappling-hook drag. The manager owns no player body;
+  // it computes the drag step each frame and we apply it directly to the
+  // shared world's character body (mid-air pull toward the hook).
+  // v7.1 pass 3: blast knockback on the PLAYER (unchanged).
   useEffect(() => {
     if (!tsfActive || !tsfManager) return;
-    tsfManager.onRopeSlide((dest) => {
-      useStudioStore.getState().setPlayState({
-        teleportPosition: { x: dest.x, y: dest.y, z: dest.z },
-        characterPosition: { x: dest.x, y: dest.y, z: dest.z },
-      });
+    tsfManager.onPlayerDrag((x, y, z) => {
+      const world = (window as any).__weildPhysicsWorld;
+      if (world?.characterBody) {
+        // Set, not add: the drag is a velocity toward the anchor, so it
+        // must own the motion (gravity is overridden mid-drag).
+        world.characterBody.velocity.set(
+          (x - TSF_PLAYER_BRIDGE.x) * 60,
+          (y - TSF_PLAYER_BRIDGE.y) * 60,
+          (z - TSF_PLAYER_BRIDGE.z) * 60,
+        );
+      }
     });
-    // v7.1 pass 3: blast knockback on the PLAYER. The manager computes
-    // the push (closer = harder); the physics body impulse is applied by
-    // pushing the bridge values into the next frame's velocity read -
-    // simplest reliable path: a direct impulse via the shared world's
-    // character body, if it exists, else a teleportPosition-free nudge
-    // through playState (GamePlayerCharacter's void-teleport consumer
-    // only honors full teleports, so we go through the world directly).
     tsfManager.onPlayerKnockback((from, radius, dist) => {
       const world = (window as any).__weildPhysicsWorld;
       const p = TSF_PLAYER_BRIDGE;
@@ -2716,7 +2724,7 @@ export function StudioPlayViewport({
         world.characterBody.velocity.z += dz * vh;
         world.characterBody.velocity.y += vy;
       } else {
-        // Fallback (body not ready): queue it through the bridge so the
+        // Fallback (body not ready): queue it through the store so the
         // next frame's GamePlayerCharacter read applies it to the body.
         useStudioStore.getState().setPlayState({
           characterVelocity: { x: dx * vh, y: vy, z: dz * vh },
@@ -2781,15 +2789,15 @@ export function StudioPlayViewport({
       </Canvas>
       <ScreenMessageOverlay />
 
-      {/* v7.1: Tower Sword Fight HUD overlays (hotbar + team badge). Rendered
+      {/* v7.1: Tower Sword Fight HUD overlays (hotbar + status). Rendered
           OUTSIDE the Canvas as DOM so they use normal events + the platform's
           retro styles. Inert when gameMode is off (the components return null). */}
       {tsfActive && (
         <>
-          {/* Team badge top-center, above the existing HUD. The music
-              cluster is also top-middle (inside the music component). */}
+          {/* Status (shield / respawn) top-center, above the existing HUD.
+              The music cluster is also top-middle (inside the music component). */}
           <div className="absolute top-1 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-            <TowerSwordFightTeamBadge active={tsfActive} snap={tsfSnap} />
+            <TowerSwordFightStatus active={tsfActive} snap={tsfSnap} />
           </div>
           <TowerSwordFightCrosshair active={tsfActive} snap={tsfSnap} />
           <TowerSwordFightHotbar
