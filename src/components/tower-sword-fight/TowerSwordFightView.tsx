@@ -127,8 +127,11 @@ export function TSFToolModel({
   opacity?: number;
 }) {
   const model: TSFItemModel = TSF_ITEM_MODELS[tool];
+  // Pass 5: the HELD tool carries the model's handScale (the sword is
+  // 2x bigger in the hand). Scale the whole group around the anchor.
+  const scale = model.handScale ?? 1;
   return (
-    <group>
+    <group scale={[scale, scale, scale]}>
       {model.parts.map((part: TSFItemPart) => (
         <TSFItemPartMesh key={part.name} part={part} tint={tint} opacity={opacity} />
       ))}
@@ -724,8 +727,8 @@ function ToolEntities({ manager }: { manager: TowerSwordFightManager }) {
 
 /**
  * Roblox-style hotbar: each of the FIVE slots shows a LIVE 3D preview of
- * the owner's actual tool model (the sword preview is the pass-4 one:
- * 50% bigger, re-centered on the blade), the hotkey number, the tool
+ * the owner's actual tool model (the sword preview is the pass-5 one:
+ * 2x bigger, focused on the BLADE), the hotkey number, the tool
  * name, and a cooldown sweep while the tool recharges.
  */
 export function TowerSwordFightHotbar({
@@ -860,12 +863,22 @@ export function TowerSwordFightCrosshair({ active, snap }: { active: boolean; sn
   );
 }
 
-// ─── Status HUD (shield + respawn; the team badge is gone) ───
+// ─── Status HUD (left middle: kills + shield/respawn; no team badge) ───
 
+/**
+ * Pass 5: the status stack moved to the LEFT MIDDLE of the screen (the
+ * owner's spec) and gained a KILLS counter. From top to bottom:
+ *   - KILLS <n>           (always shown, live-updates from the snapshot)
+ *   - SHIELD x.xs         (while spawn invincibility is active)
+ *   - Respawn in a moment (while dead)
+ */
 export function TowerSwordFightStatus({ active, snap }: { active: boolean; snap: TSFSnapshot | null }) {
   if (!active || !snap) return null;
   return (
-    <div className="flex items-center gap-2 flex-wrap justify-center">
+    <div className="flex flex-col items-start gap-2">
+      <span className="px-2 py-1 rounded-lg text-[11px] font-bold text-white" style={{ background: 'rgba(88,101,242,0.92)', border: '2px solid #0a0724' }}>
+        KILLS {snap.player.kills}
+      </span>
       {snap.player.invincibleFor > 0 && (
         <span className="px-2 py-1 rounded-lg text-[10px] font-bold text-white" style={{ background: 'rgba(95,214,106,0.9)', border: '2px solid #0a0724' }}>
           SHIELD {snap.player.invincibleFor.toFixed(1)}s

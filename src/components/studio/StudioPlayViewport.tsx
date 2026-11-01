@@ -2588,6 +2588,8 @@ export function StudioPlayViewport({
   const tsfManagerRef = useRef<TowerSwordFightManager | null>(null);
   if (tsfActive && tsfManagerRef.current === null) {
     tsfManagerRef.current = new TowerSwordFightManager();
+    // Debug/live-test handle (matches __weildPhysicsWorld's pattern).
+    (window as any).__tsfManager = tsfManagerRef.current;
   }
   // Snapshot for the HUD (mirrors the in-Canvas hook's rev-bumped state).
   const [tsfSnap, setTsfSnap] = useState<TSFSnapshot | null>(null);
@@ -2607,7 +2609,10 @@ export function StudioPlayViewport({
   }, [tsfActive]);
   // Stop the manager on unmount (exit the game) so a fresh session starts clean.
   useEffect(() => {
-    return () => { tsfManagerRef.current?.stop(); };
+    return () => {
+      tsfManagerRef.current?.stop();
+      delete (window as any).__tsfManager;
+    };
   }, []);
   const tsfManager = tsfManagerRef.current;
   // Tool selection callback for the hotbar + number keys. Declared
@@ -2794,9 +2799,10 @@ export function StudioPlayViewport({
           retro styles. Inert when gameMode is off (the components return null). */}
       {tsfActive && (
         <>
-          {/* Status (shield / respawn) top-center, above the existing HUD.
-              The music cluster is also top-middle (inside the music component). */}
-          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+          {/* Pass 5: status (kills + shield/respawn) at the LEFT MIDDLE of
+              the screen, per the owner's spec. The music cluster stays
+              top-middle (inside the music component). */}
+          <div className="absolute left-3 top-1/2 -translate-y-1/2 z-30 pointer-events-none">
             <TowerSwordFightStatus active={tsfActive} snap={tsfSnap} />
           </div>
           <TowerSwordFightCrosshair active={tsfActive} snap={tsfSnap} />

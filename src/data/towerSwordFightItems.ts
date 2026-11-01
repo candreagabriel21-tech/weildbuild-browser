@@ -30,6 +30,9 @@ export interface TSFItemModel {
   /** The part the player grips (spec: 'Item held by <anchor> object'). */
   anchor: string;
   parts: TSFItemPart[];
+  /** Scale applied to the HELD tool only (player's + NPCs' hands).
+   *  Omitted = 1 (the model's real size). The sword is 2 (pass 5). */
+  handScale?: number;
   /** Hotbar 3D preview camera (from the bbox, 3/4 studio angle). */
   previewCam: [number, number, number];
   previewLook: [number, number, number];
@@ -38,6 +41,7 @@ export interface TSFItemModel {
 export const TSF_ITEM_MODELS: Record<'sword' | 'bomb' | 'bazooka' | 'staff' | 'hook', TSFItemModel> = {
   sword: {
     anchor: 'handle',
+    handScale: 2,
     parts: [
       { name: 'handle', type: 'Block', pos: [0, 0, 0], size: [0.05, 0.18, 0.05], rot: [0, 0, 0], color: '#8B4513' },
       { name: 'handle_stopper', type: 'Block', pos: [0, 0.0963, 0], size: [0.05, 0.25, 0.05], rot: [90, 0, 0], color: '#8B4513' },
@@ -45,8 +49,8 @@ export const TSF_ITEM_MODELS: Record<'sword' | 'bomb' | 'bazooka' | 'staff' | 'h
       { name: 'blade_prop', type: 'Block', pos: [-0.0012, 0.3531, 0.0004], size: [0.0565, 0.4594, 0.05], rot: [0, 0, 0], color: '#FFFFFF' },
       { name: 'sword_tip', type: 'Wedge', pos: [0, 0.6194, 0.0], size: [0.05, 0.07, 0.07], rot: [225, 0, 0], color: '#CCCCCC' },
     ],
-    previewCam: [0.5696, 0.8878, 1.0356] as [number, number, number],
-    previewLook: [0.0, 0.37, 0.0] as [number, number, number],
+    previewCam: [0.4272, 0.7883, 0.7767] as [number, number, number],
+    previewLook: [0.0, 0.4, 0.0] as [number, number, number],
   },
   bomb: {
     anchor: 'body',
