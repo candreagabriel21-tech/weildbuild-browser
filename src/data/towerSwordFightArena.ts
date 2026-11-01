@@ -27,6 +27,16 @@ export const TOWER_SWORD_FIGHT_ARENA: StudioProjectState = JSON.parse(RAW);
 // project was never renamed in the studio before export), so the
 // card name is overridden here to list the game as intended.
 export const TOWER_SWORD_FIGHT_NAME = "Tower Sword Fight";
-export const TOWER_SWORD_FIGHT_DESC = "Fight with your swords. Battle 5 NPC hunters across the tower arena - sword, bombs, bazooka, healing staff and the grappling hook.";
+// Pass 6 (owner's spec): the card description is now exactly the
+// owner's wording.
+export const TOWER_SWORD_FIGHT_DESC = "Fight with your swords and try to stay alive for as long as possible!";
 export const TOWER_SWORD_FIGHT_SPAWN: [number, number, number] = [44, 37.5, -25];
 export const TOWER_SWORD_FIGHT_MAX_PLAYERS = 1;
+// Pass 6 (owner's spec): the play counter starts at 189. It is a LIVE
+// counter: every entry into the game increments it for the session (see
+// LobbyView's pre-added plays bookkeeping), so it always changes.
+export const TOWER_SWORD_FIGHT_BASE_PLAYS = 189;
+// Pass 6 (owner's spec): a real photo of the map (side profile of the
+// towers) - same treatment as user-published games get, captured from
+// the studio with the free camera.
+export const TOWER_SWORD_FIGHT_THUMB = "/images/tower-sword-fight-thumb.jpg";

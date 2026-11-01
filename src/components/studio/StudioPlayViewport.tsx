@@ -1585,6 +1585,23 @@ function GamePlayerCharacter({
         && performance.now() >= voidImmunityUntilRef.current
         && playerPos.current[1] < voidY && body && deathTimer.current <= 0) {
         useStudioStore.getState().setPlayState({ characterHealth: 0 });
+        // Pass 6: tell the TSF manager about the void death - it kills
+        // the player's live hook + rope (the "string doesn't decay when
+        // you die" report) and ticks the DEATHS counter. It also hands
+        // back a FRESH random spawn for the respawn teleport. The no-op
+        // guard (it returns null while already dead) keeps a double
+        // trigger from double-counting.
+        {
+          const m = (window as any).__tsfManager;
+          if (m?.active) {
+            const fresh = m.externalDeath();
+            if (fresh) {
+              useStudioStore.getState().setPlayState({
+                spawnPointOverride: { x: fresh.x, y: fresh.y, z: fresh.z },
+              });
+            }
+          }
+        }
         startDeath();
         shakeAmount.current = animationsEnabled ? 0.7 : 0;
         // v7: a solo void death fires on_player_died (while the server is
@@ -2646,15 +2663,33 @@ export function StudioPlayViewport({
     });
     // Initial spawn: wait for the LAZY start (the arena's Spawn parts
     // must be in the store before the spawns resolve). Then teleport
-    // once at a RANDOM spawn; the body may not exist on the very first
-    // tick, so retry for up to ~3s.
+    // ONCE at a RANDOM spawn. Pass 6: this used to re-roll a DIFFERENT
+    // random spawn every 100ms for ~3s "until the body exists" - the
+    // player was dragged across the map through all four spawns on
+    // entering the game (the owner's report). Now the point is rolled
+    // ONCE (on the first active tick - the spawns array is empty before
+    // the lazy start, so it can't be rolled earlier) and only the
+    // DELIVERY retries; the retry stops once the teleport lands.
+    let spawn: { x: number; y: number; z: number } | null = null;
     let tries = 0;
     const iv = setInterval(() => {
       if (!tsfManager.active) return; // lazy start hasn't happened yet
+      // Roll ONCE, the first time the manager is live.
+      if (!spawn) spawn = tsfManager.getRandomRespawn();
       tries++;
-      const spawn = tsfManager.getRandomRespawn();
+      const world = (window as any).__weildPhysicsWorld;
+      // Body exists: deliver the teleport and stop.
+      if (world?.characterBody) {
+        useStudioStore.getState().setPlayState({
+          teleportPosition: { x: spawn.x, y: spawn.y, z: spawn.z },
+          spawnPointOverride: { x: spawn.x, y: spawn.y, z: spawn.z },
+        });
+        clearInterval(iv);
+        return;
+      }
+      // No body yet (world still loading): hold the point ready so the
+      // world's spawn uses it the moment it exists. Retry ~3s total.
       useStudioStore.getState().setPlayState({
-        teleportPosition: { x: spawn.x, y: spawn.y, z: spawn.z },
         spawnPointOverride: { x: spawn.x, y: spawn.y, z: spawn.z },
       });
       if (tries > 30) clearInterval(iv); // ~3s at 100ms

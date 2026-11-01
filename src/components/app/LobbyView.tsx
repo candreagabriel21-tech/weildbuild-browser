@@ -21,6 +21,8 @@ import {
   TOWER_SWORD_FIGHT_NAME,
   TOWER_SWORD_FIGHT_DESC,
   TOWER_SWORD_FIGHT_SPAWN,
+  TOWER_SWORD_FIGHT_BASE_PLAYS,
+  TOWER_SWORD_FIGHT_THUMB,
 } from "@/data/towerSwordFightArena";
 
 // ═══════════════════════════════════════════════════════════
@@ -52,6 +54,10 @@ type PreAddedGame = {
   gameMode?: 'tower-sword-fight';
   // The world's spawn point (passed through to GamePlayer as spawn_point).
   spawnPoint?: [number, number, number];
+  // Pass 6: the starting play count for this game's LIVE counter (the
+  // owner's spec: Tower Sword Fight starts at 189). 0/undefined = the
+  // card hides the count (placeholder "Coming Soon" slots).
+  basePlays?: number;
 };
 
 const PRE_ADDED_GAMES: PreAddedGame[] = [
@@ -59,11 +65,15 @@ const PRE_ADDED_GAMES: PreAddedGame[] = [
     id: 'preadded-tower-sword-fight',
     name: TOWER_SWORD_FIGHT_NAME,
     description: TOWER_SWORD_FIGHT_DESC,
+    // Pass 6 (owner's spec): a real photo of the map - side profile of
+    // the towers, same treatment user-published games get.
+    thumbnail: TOWER_SWORD_FIGHT_THUMB,
     multiplayer: false,
     maxPlayers: 1,
     studioState: TOWER_SWORD_FIGHT_ARENA,
     gameMode: 'tower-sword-fight',
     spawnPoint: TOWER_SWORD_FIGHT_SPAWN,
+    basePlays: TOWER_SWORD_FIGHT_BASE_PLAYS,
   },
   {
     id: 'preadded-2',
@@ -90,6 +100,32 @@ const PRE_ADDED_GAMES: PreAddedGame[] = [
     studioState: null,
   },
 ];
+
+// ─── Pass 6: LIVE pre-added play counters ───
+// The owner's spec: the card starts at 189 plays AND actually changes.
+// User games get their count from the server (recordPlay increments it
+// there); pre-added games have no server record, so their count lives
+// here: BASE (189) + one tick per entry. The tick happens in
+// recordedPreAdded (every Play press of a pre-added game), and every
+// consumer of the count goes through preAddedPlays(id) so the card,
+// the info popup and re-renders all agree.
+const preAddedPlayCounters: Record<string, number> = {};
+function recordPreAddedPlay(id: string, base: number) {
+  preAddedPlayCounters[id] = (preAddedPlayCounters[id] ?? base - 1) + 1;
+  return preAddedPlayCounters[id];
+}
+function preAddedPlays(id: string, base: number): number {
+  return preAddedPlayCounters[id] ?? base;
+}
+
+/** Pass 6: tick the live counter for THIS Play press and hand back the
+ *  game unchanged (the count is read live by every consumer). Every
+ *  Play press = one entry = +1, starting from the game's own base
+ *  (189 for Tower Sword Fight). */
+function recordedPreAdded(game: PreAddedGame): PreAddedGame {
+  recordPreAddedPlay(game.id, game.basePlays ?? 0);
+  return game;
+}
 
 // ==================== LOBBY VIEW ====================
 export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate }: { user: UserData; games: GameData[]; onPlayGame: (game: GameData) => void; onCreateGame: (game: Partial<GameData>) => Promise<GameData | null>; onOpenCreate: () => void }) {
@@ -118,12 +154,14 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   // the Play button AND the info button so both launch identical state.
   // `created` is the platform release date (the games list never carries
   // pre-added games, so this is the only "uploaded" date they can show).
+  // Pass 6: `plays` is the LIVE session count (base + entries), so the
+  // card and the info popup show a count that changes as you play.
   const buildPreAddedGameData = (game: PreAddedGame): GameData => ({
     id: game.id,
     name: game.name,
     description: game.description,
     creator: 'WeildBuild',
-    plays: 0,
+    plays: preAddedPlays(game.id, game.basePlays ?? 0),
     created: '2026-10-31',
     last_update: '2026-10-31',
     multiplayer: game.multiplayer,
@@ -394,6 +432,14 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                       <span className="flex items-center gap-1">
                         <Users className="w-3.5 h-3.5" /> {game.maxPlayers} max
                       </span>
+                      {/* Pass 6: the LIVE play count (base + this session's
+                          entries) - only real games have a base; the
+                          Coming Soon slots hide it. */}
+                      {ready && (game.basePlays ?? 0) > 0 && (
+                        <span className="flex items-center gap-1">
+                          <Eye className="w-3.5 h-3.5" /> {preAddedPlays(game.id, game.basePlays ?? 0)} plays
+                        </span>
+                      )}
                     </div>
                     <Button
                       onClick={() => {
@@ -411,7 +457,10 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                         // tower-sword-fight turns on combat / NPCs /
                         // inventory).
                         playClickSound();
-                        onPlayGame(buildPreAddedGameData(game));
+                        // Pass 6: a Play press is an entry - the live
+                        // counter ticks here (recordPreAddedPlay), then
+                        // the fresh count rides the GameData out.
+                        onPlayGame(buildPreAddedGameData(recordedPreAdded(game)));
                       }}
                       className="wb-btn wb-btn-green w-full mt-3 h-9 gap-1.5"
                       disabled={!ready}
@@ -585,7 +634,15 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                   </div>
                   <div className="flex gap-2 pt-1">
                     <Button variant="outline" className="wb-btn wb-btn-ghost flex-1" onClick={() => setInfoGame(null)}>Close</Button>
-                    <Button className="wb-btn wb-btn-green flex-1 gap-1.5" onClick={() => { const g = infoGame; setInfoGame(null); onPlayGame(g); }}>
+                    <Button className="wb-btn wb-btn-green flex-1 gap-1.5" onClick={() => {
+                      // Pass 6: entries tick from here too (the popup's
+                      // Play is the same launch path as the card's).
+                      const g = (infoGame.id || '').startsWith('preadded-')
+                        ? buildPreAddedGameData(recordedPreAdded(PRE_ADDED_GAMES.find((p) => p.id === infoGame.id)!))
+                        : infoGame;
+                      setInfoGame(null);
+                      onPlayGame(g);
+                    }}>
                       <Play className="w-4 h-4 fill-current" /> Play
                     </Button>
                   </div>

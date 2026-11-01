@@ -332,7 +332,12 @@ export function useTowerSwordFight(active: boolean, manager: TowerSwordFightMana
           if (!isPart(obj) || obj.name !== name) return;
           found.push({
             x: obj.position.x,
-            y: obj.position.y + obj.size.y / 2 + 1.5,
+            // Pass 6: the FEET point. This used to be +1.5 above the pad
+            // top - every NPC and the player spawned ~1.5-1.8 studs in the
+            // air and visibly SANK onto the pad (the owner's "they kind of
+            // stay above it" report). +0.5 clears the pad's own surface
+            // and settles in a frame or two.
+            y: obj.position.y + obj.size.y / 2 + 0.5,
             z: obj.position.z,
           });
         });
@@ -598,7 +603,14 @@ function ToolEntities({ manager }: { manager: TowerSwordFightManager }) {
         if (m.geometry) m.geometry.dispose();
       });
       node.mats.forEach((m) => m.dispose());
-      if (node.rope) node.rope.geometry.dispose();
+      // v7.1 pass 6: the ROPE was only disposed, never detached from the
+      // scene - a killed hook left a frozen rope segment hanging in the
+      // air forever (the owner's "string doesn't decay when the hook
+      // goes away" report). Detach it the same frame as its hook.
+      if (node.rope) {
+        root.remove(node.rope);
+        node.rope.geometry.dispose();
+      }
       if (node.ropeMat) node.ropeMat.dispose();
       if (node.debris) node.debris.geometry.dispose();
     };
@@ -863,12 +875,14 @@ export function TowerSwordFightCrosshair({ active, snap }: { active: boolean; sn
   );
 }
 
-// ─── Status HUD (left middle: kills + shield/respawn; no team badge) ───
+// ─── Status HUD (left middle: kills + deaths + shield/respawn) ───
 
 /**
  * Pass 5: the status stack moved to the LEFT MIDDLE of the screen (the
- * owner's spec) and gained a KILLS counter. From top to bottom:
+ * owner's spec) and gained a KILLS counter. Pass 6 adds the DEATHS
+ * counter below it. From top to bottom:
  *   - KILLS <n>           (always shown, live-updates from the snapshot)
+ *   - DEATHS <n>          (pass 6; includes void deaths, not just combat)
  *   - SHIELD x.xs         (while spawn invincibility is active)
  *   - Respawn in a moment (while dead)
  */
@@ -878,6 +892,9 @@ export function TowerSwordFightStatus({ active, snap }: { active: boolean; snap:
     <div className="flex flex-col items-start gap-2">
       <span className="px-2 py-1 rounded-lg text-[11px] font-bold text-white" style={{ background: 'rgba(88,101,242,0.92)', border: '2px solid #0a0724' }}>
         KILLS {snap.player.kills}
+      </span>
+      <span className="px-2 py-1 rounded-lg text-[11px] font-bold text-white" style={{ background: 'rgba(255,92,92,0.9)', border: '2px solid #0a0724' }}>
+        DEATHS {snap.player.deaths}
       </span>
       {snap.player.invincibleFor > 0 && (
         <span className="px-2 py-1 rounded-lg text-[10px] font-bold text-white" style={{ background: 'rgba(95,214,106,0.9)', border: '2px solid #0a0724' }}>
