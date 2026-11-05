@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
+import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings, loadLookSensitivity, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { setActiveDmChat } from "@/lib/notifications";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
@@ -554,6 +554,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
 
   // ─── 1.0: mobile control style (joystick | dpad), shared with Settings ───
   const [mobileControls, setMobileControls] = useState<"joystick" | "dpad">(() => loadMobileControlStyle());
+  // v7.1 pass 8: look sensitivity (mirrors the Settings slider so it can
+  // be tweaked mid-game). The live value the camera reads comes from the
+  // device settings directly (lookSensRef in StudioPlayViewport), so this
+  // state is only for the slider's own display.
+  const [lookSensitivity, setLookSensitivity] = useState<number>(() => loadLookSensitivity());
 
   // 1.0.1: on-screen controls start state comes from Settings
   // (Mobile Controls > "When joining a game"): Auto = on for touch devices
@@ -1843,6 +1848,23 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                       </button>
                     </div>
                     <p className="text-[10px] text-[#7a73b5] mt-1">Style for the on-screen controls (turn them on with the phone icon). Also in main Settings.</p>
+                  </div>
+                  {/* v7.1 pass 8 (accessibility): look sensitivity, live. The
+                      camera orbit reads the device setting every event, so
+                      dragging this updates the feel instantly. */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-sm text-[#cfc8f7] font-semibold">Look Sensitivity</span>
+                      <span className="text-xs text-[#ffd75e] tabular-nums">{lookSensitivity.toFixed(1)}x</span>
+                    </div>
+                    <input
+                      type="range" min={0.3} max={2.5} step={0.1}
+                      value={lookSensitivity}
+                      onChange={(e) => { const v = Number(e.target.value); setLookSensitivity(v); saveVisualSettings({ look_sensitivity: v }); }}
+                      className="w-full accent-indigo-500"
+                      aria-label="Look sensitivity"
+                    />
+                    <p className="text-[10px] text-[#7a73b5] mt-1">Camera turn speed (touch drag + right-mouse drag). Applies instantly.</p>
                   </div>
                   <div>
                     <div className="flex items-center justify-between">

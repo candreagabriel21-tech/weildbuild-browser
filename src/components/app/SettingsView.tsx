@@ -8,7 +8,7 @@ import { moderateText, isTextClean } from "./shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing } from "lucide-react";
+import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing, Gauge } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { APP_VERSION_DISPLAY } from "@/lib/server-config";
 import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
@@ -56,6 +56,10 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   );
   const [mobileDefault, setMobileDefault] = useState<"auto" | "on" | "off">(
     vs.mobile_controls_default === "on" || vs.mobile_controls_default === "off" ? vs.mobile_controls_default : "auto"
+  );
+  // v7.1 pass 8: look sensitivity (camera orbit) - accessibility.
+  const [lookSensitivity, setLookSensitivity] = useState<number>(
+    typeof vs.look_sensitivity === "number" ? vs.look_sensitivity : 1
   );
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -406,6 +410,35 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               ))}
             </div>
             <p className="text-[11px] text-slate-500 mt-1">Auto = on for touch screens, off for keyboard + mouse. The phone/keyboard button in a game still toggles them any time.</p>
+          </div>
+
+          {/* v7.1 pass 8 (owner's spec - accessibility): look sensitivity.
+              Multiplier for the camera orbit (touch drag + right-mouse
+              drag). 1.0x = default feel; lower = finer aim, higher =
+              faster turning. Applies live to any running game. */}
+          <div className="p-3 wb-card-2">
+            <div className="mb-2 flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-[#ffd75e]" />
+              <div>
+                <p className="text-sm text-white">Look Sensitivity</p>
+                <p className="text-xs text-slate-400">Camera turn speed while playing (touch drag + right-mouse drag). Higher = faster.</p>
+              </div>
+              <span className="ml-auto text-xs font-bold text-[#ffd75e] tabular-nums">{lookSensitivity.toFixed(1)}x</span>
+            </div>
+            <input
+              type="range" min={0.3} max={2.5} step={0.1}
+              value={lookSensitivity}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setLookSensitivity(v);
+                applyVisual("look_sensitivity", v);
+              }}
+              className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
+              style={{ background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((lookSensitivity - 0.3) / 2.2) * 100}%, #362f8c ${((lookSensitivity - 0.3) / 2.2) * 100}%, #362f8c 100%)` }}
+              aria-label="Look sensitivity"
+            />
+            <div className="flex justify-between text-[10px] text-slate-500 mt-1"><span>0.3x slow</span><span>1.0x default</span><span>2.5x fast</span></div>
+            <p className="text-[11px] text-slate-500 mt-1">Saved on this device. Also adjustable in a game's Settings menu.</p>
           </div>
         </CardContent>
       </Card>

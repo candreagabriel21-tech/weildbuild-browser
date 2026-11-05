@@ -767,6 +767,28 @@ input[type="range"].game-zoom-slider::-moz-range-thumb {
 }
 
 /* ==================== APP CHROME PADDING (1.0.3) ==================== */
+/* ==================== FLUID UI SCALING (v7.1 pass 8) ====================
+   The owner's spec: a UI element that's right-sized on a big monitor
+   shouldn't eat an entire tiny-phone screen, and the layout shouldn't
+   look identical on a 360px phone and a 1440px desktop. Most of the app
+   is sized in rem (Tailwind's p-3, text-sm, gap-2, rounded-lg ...), so
+   scaling the ROOT font-size scales all of it together - text, padding,
+   gaps, icon spacing, card radii - without touching fixed-px chrome
+   (the 224px sidebar, 300px modals) that already has its own responsive
+   rules.
+
+   This only runs BELOW the md breakpoint (768px) - tablets, desktops and
+   giant monitors keep the default 16px root, so they are unchanged. On
+   phones the root fluidly grows from ~13px on a 360px screen to 16px by
+   ~670px, so a tiny phone gets proportionally smaller, denser UI and a
+   large phone settles at the normal size. clamp() keeps it bounded so a
+   very narrow viewport never collapses past 13px. */
+@media (max-width: 767px) {
+  html {
+    font-size: clamp(13px, 1.6vw + 7.5px, 16px);
+  }
+}
+
 /* The fixed desktop sidebar reserves space for itself by padding the
    main content area. 1.0.3: on phones (below md) the sidebar is hidden
    and the bottom navigation bar takes over, so the padding must vanish

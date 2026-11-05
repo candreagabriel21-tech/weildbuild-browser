@@ -86,6 +86,7 @@ import {
 } from '@/components/app/shared';
 import { lerpAngle } from '@/components/app/GameWorld';
 import { maxCanvasDpr } from '@/lib/mobile';
+import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED } from '@/lib/visual-settings';
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
@@ -655,6 +656,10 @@ function GamePlayerCharacter({
   const lastMouse = useRef<[number, number]>([0, 0]);
   const firstPersonRef = useRef(false);
   const fpBlendRef = useRef(0);  // 0 = third person, 1 = first person (smooth blend)
+  // v7.1 pass 8: look sensitivity multiplier (from Settings > Mobile
+  // Controls). The touch + right-mouse orbit read this every event so a
+  // mid-session change applies instantly. 1.0 = default feel.
+  const lookSensRef = useRef(1);
 
   // ─── Camera smoothing (spring-damper) ───
   const camPosRef = useRef(new THREE.Vector3(spawnPosition[0] + 10, spawnPosition[1] + 8, spawnPosition[2] + 12));
@@ -739,6 +744,14 @@ function GamePlayerCharacter({
     preloadSounds();
   }, []);
 
+  // v7.1 pass 8: keep lookSensRef in sync with the device setting, live.
+  useEffect(() => {
+    lookSensRef.current = loadLookSensitivity();
+    const onChanged = () => { lookSensRef.current = loadLookSensitivity(); };
+    window.addEventListener(VISUAL_SETTINGS_CHANGED, onChanged);
+    return () => window.removeEventListener(VISUAL_SETTINGS_CHANGED, onChanged);
+  }, []);
+
   // ─── Input handlers ───
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -785,10 +798,11 @@ function GamePlayerCharacter({
     };
     const handleMouseMove = (e: MouseEvent) => {
       if (isRightDragging.current) {
+        const s = 0.005 * lookSensRef.current;
         const dx = e.clientX - lastMouse.current[0];
         const dy = e.clientY - lastMouse.current[1];
-        cameraYaw.current -= dx * 0.005;
-        cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * 0.005));
+        cameraYaw.current -= dx * s;
+        cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * s));
         lastMouse.current = [e.clientX, e.clientY];
       }
     };
@@ -816,32 +830,91 @@ function GamePlayerCharacter({
       e.preventDefault();
     };
 
-    // Touch camera
+    // Touch camera + pinch zoom (v7.1 pass 8). Multi-touch aware: the
+    // look finger is tracked by identifier against e.changedTouches (the
+    // NEW touches on THIS canvas), so it works at the same time as the
+    // on-screen joystick - which holds its own finger on a separate DOM
+    // element. (The old guard used `e.touches.length === 1`, which counts
+    // every finger on the document, so the joystick finger blocked the
+    // camera.) A second finger on the canvas pinches to zoom and pauses
+    // orbiting while both fingers are down.
     const canvasEl = gl.domElement;
-    let cameraTouchId: number | null = null;
-    let lastCameraTouch: [number, number] = [0, 0];
+    const canvasTouches = new Map<number, [number, number]>();
+    let lookId: number | null = null;
+    let lastLook: [number, number] = [0, 0];
+    let pinchDist: number | null = null;
 
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1 && cameraTouchId === null) {
-        cameraTouchId = e.touches[0].identifier;
-        lastCameraTouch = [e.touches[0].clientX, e.touches[0].clientY];
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        canvasTouches.set(t.identifier, [t.clientX, t.clientY]);
+      }
+      // Two fingers on the canvas => pinch-to-zoom (priority over look).
+      if (canvasTouches.size >= 2) {
+        lookId = null;
+        const pts = [...canvasTouches.values()];
+        pinchDist = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+        return;
+      }
+      // One finger => orbit, if no look finger is claimed yet.
+      if (lookId === null && canvasTouches.size === 1) {
+        const first = canvasTouches.entries().next().value;
+        if (first) {
+          lookId = first[0] as number;
+          lastLook = [first[1][0], first[1][1]];
+        }
       }
     };
     const handleTouchMove = (e: TouchEvent) => {
+      let moved = false;
       for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === cameraTouchId) {
-          const dx = e.changedTouches[i].clientX - lastCameraTouch[0];
-          const dy = e.changedTouches[i].clientY - lastCameraTouch[1];
-          cameraYaw.current -= dx * 0.006;
-          cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * 0.006));
-          lastCameraTouch = [e.changedTouches[i].clientX, e.changedTouches[i].clientY];
+        const t = e.changedTouches[i];
+        if (canvasTouches.has(t.identifier)) {
+          canvasTouches.set(t.identifier, [t.clientX, t.clientY]);
+          moved = true;
         }
+      }
+      if (!moved) return;
+      // Pinch zoom with two canvas fingers.
+      if (canvasTouches.size >= 2 && pinchDist !== null) {
+        const pts = [...canvasTouches.values()];
+        const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+        if (d > 0 && pinchDist > 0) {
+          // Fingers spreading (pinchDist < d) => zoom OUT (distance up);
+          // fingers closing (pinchDist > d) => zoom IN (distance down).
+          const newDist = Math.max(2, Math.min(30, cameraDistTarget.current * (pinchDist / d)));
+          cameraDistTarget.current = newDist;
+          if (newDist <= 2.5) firstPersonRef.current = true;
+          else if (newDist >= 4) firstPersonRef.current = false;
+          if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
+        }
+        pinchDist = d;
+        return;
+      }
+      // Single-finger orbit (applies the user's look sensitivity).
+      if (lookId !== null && canvasTouches.has(lookId)) {
+        const p = canvasTouches.get(lookId)!;
+        const dx = p[0] - lastLook[0];
+        const dy = p[1] - lastLook[1];
+        const s = 0.006 * lookSensRef.current;
+        cameraYaw.current -= dx * s;
+        cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * s));
+        lastLook = [p[0], p[1]];
       }
     };
     const handleTouchEnd = (e: TouchEvent) => {
       for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === cameraTouchId) {
-          cameraTouchId = null;
+        canvasTouches.delete(e.changedTouches[i].identifier);
+      }
+      if (lookId !== null && !canvasTouches.has(lookId)) lookId = null;
+      if (canvasTouches.size < 2) pinchDist = null;
+      // A lifted pinch may leave one finger - hand it the look role so
+      // the user keeps orbiting without lifting and re-touching.
+      if (canvasTouches.size === 1 && lookId === null) {
+        const first = canvasTouches.entries().next().value;
+        if (first) {
+          lookId = first[0] as number;
+          lastLook = [first[1][0], first[1][1]];
         }
       }
     };

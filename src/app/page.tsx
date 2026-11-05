@@ -16,6 +16,7 @@ import { playClickSound } from "@/lib/sounds";
 import { useSessionHeartbeat, refreshNotificationsNow } from "@/hooks/use-session-heartbeat";
 import WeildCreateStudio from "@/components/WeildCreateStudio";
 import { AdminView } from "@/components/app/AdminView";
+import { OrientationGate } from "@/components/app/OrientationGate";
 import { useStudioStore } from "@/lib/studio-store";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -576,6 +577,10 @@ export default function WeildBuildApp() {
 
   return (
     <div className={`${view === 'create' || playingGame ? 'h-screen' : 'min-h-screen'} flex flex-col ${view === 'create' || playingGame ? '' : 'wb-app-bg'}`} style={{ background: view === 'create' ? '#020617' : undefined }}>
+      {/* v7.1 pass 8: force LANDSCAPE on touch devices inside the app
+          (home, studio, games). Landing + auth are NOT gated (portrait is
+          permitted there). Clears the moment the user rotates sideways. */}
+      <OrientationGate expected="landscape" />
       {/* v1.1: INSTANT loading overlay shown the moment the user clicks
           "Play Game" in the lobby / inventory. The fetch to load the full
           game data takes ~0.5-2s, during which nothing visible happened
@@ -921,23 +926,23 @@ export default function WeildBuildApp() {
             </AnimatePresence>
           )}
         </main>
-        {/* Mobile Bottom Navigation */}
+        {/* Mobile Bottom Navigation (v7.1 pass 8: derives from the SAME
+            sidebarItems list as the desktop rail, so every button the
+            desktop shows - Avatar, Settings, Admin, etc. - is reachable
+            on phones too. The row scrolls horizontally when it can't all
+            fit, and the scrollbar is hidden so it stays a clean rail). */}
         {!playingGame && view !== "create" && (
           <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 pb-[env(safe-area-inset-bottom,0px)] wb-chrome" style={{ borderTop: "3px solid #241e63", boxShadow: "0 -3px 0 rgba(36,30,99,0.25)" }}>
-            <div className="flex items-center justify-around h-14">
-              {[
-                { key: "lobby" as View, icon: Home, label: "Home" },
-                // SIMPLE MODE: Shop dropped from the mobile nav too.
-                ...(SIMPLE_MODE ? [] : [{ key: "shop" as View, icon: ShoppingBag, label: "Shop" }]),
-                { key: "create" as View, icon: Hammer, label: "Create" },
-                { key: "friends" as View, icon: Users, label: "Friends" },
-                { key: "profile" as View, icon: User, label: "Profile" },
-              ].map(({ key, icon: Icon, label }) => (
+            <div className="flex items-center gap-1 h-14 px-1 overflow-x-auto flex-nowrap [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+              {sidebarItems.map(({ key, icon: Icon, label, badge }) => (
                 <button key={key} onClick={() => { playClickSound(); if (key === "create") enterCreate(null); else setView(key); }}
-                  className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-colors ${
+                  className={`relative flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 shrink-0 transition-colors ${
                     view === key ? "text-[#ffd75e]" : "text-white/70"}`}>
                   <Icon className="w-5 h-5" />
-                  <span className="text-[10px] font-bold">{label}</span>
+                  <span className="text-[10px] font-bold whitespace-nowrap">{label}</span>
+                  {!!badge && (
+                    <span className="absolute top-0 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#ff5e5e] text-white text-[9px] font-bold flex items-center justify-center">{badge}</span>
+                  )}
                 </button>
               ))}
             </div>
