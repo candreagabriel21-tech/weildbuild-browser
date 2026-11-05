@@ -213,7 +213,14 @@ function TouchJoystick() {
         transition: "border-color 0.15s, background 0.15s",
       }}
       onTouchStart={(e) => {
-        e.stopPropagation(); e.preventDefault();
+        // v7.1 pass 9 (multi-touch): do NOT preventDefault here. touch-action:
+        // none on the base already stops panning/zoom for the joystick, and
+        // preventDefault on a touchstart suppresses click synthesis for the
+        // WHOLE multi-touch sequence on several mobile browsers - which is
+        // why tool/action buttons stopped firing while the joystick was held.
+        // stopPropagation alone is enough to keep the canvas from also seeing
+        // this touch.
+        e.stopPropagation();
         if (touchIdRef.current === null) {
           const t = e.changedTouches[0];
           begin(t.clientX, t.clientY, t.identifier);

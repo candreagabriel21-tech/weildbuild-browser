@@ -926,20 +926,21 @@ export default function WeildBuildApp() {
             </AnimatePresence>
           )}
         </main>
-        {/* Mobile Bottom Navigation (v7.1 pass 8: derives from the SAME
+        {/* Mobile Bottom Navigation (v7.1 pass 9: derives from the SAME
             sidebarItems list as the desktop rail, so every button the
-            desktop shows - Avatar, Settings, Admin, etc. - is reachable
-            on phones too. The row scrolls horizontally when it can't all
-            fit, and the scrollbar is hidden so it stays a clean rail). */}
+            desktop shows - Avatar, Settings, Admin, etc. - is reachable on
+            phones too. Buttons now spread evenly across the FULL bar width
+            (flex-1 each) instead of clumping at the left with a scroll rail;
+            the app is landscape on phones, so there is room for all of them). */}
         {!playingGame && view !== "create" && (
           <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 pb-[env(safe-area-inset-bottom,0px)] wb-chrome" style={{ borderTop: "3px solid #241e63", boxShadow: "0 -3px 0 rgba(36,30,99,0.25)" }}>
-            <div className="flex items-center gap-1 h-14 px-1 overflow-x-auto flex-nowrap [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            <div className="flex items-stretch h-14 px-1">
               {sidebarItems.map(({ key, icon: Icon, label, badge }) => (
                 <button key={key} onClick={() => { playClickSound(); if (key === "create") enterCreate(null); else setView(key); }}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 shrink-0 transition-colors ${
+                  className={`relative flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 py-1 transition-colors ${
                     view === key ? "text-[#ffd75e]" : "text-white/70"}`}>
-                  <Icon className="w-5 h-5" />
-                  <span className="text-[10px] font-bold whitespace-nowrap">{label}</span>
+                  <Icon className="w-5 h-5 shrink-0" />
+                  <span className="text-[10px] font-bold whitespace-nowrap truncate w-full text-center">{label}</span>
                   {!!badge && (
                     <span className="absolute top-0 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#ff5e5e] text-white text-[9px] font-bold flex items-center justify-center">{badge}</span>
                   )}

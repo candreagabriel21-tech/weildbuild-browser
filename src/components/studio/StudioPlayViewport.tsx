@@ -1018,6 +1018,17 @@ function GamePlayerCharacter({
     }
   }, [scene]);
 
+  // v7.1 pass 9 (owner's spec): "Reset Character" button in the in-game
+  // Settings menu kills the player instantly (die + respawn at spawn).
+  // GamePlayer's Settings card dispatches this event; we listen here, where
+  // startDeath lives, so no prop threading through StudioPlayViewport is
+  // needed. Idempotent - startDeath no-ops if a death is already playing.
+  useEffect(() => {
+    const onReset = () => startDeath();
+    window.addEventListener("wb:reset-character", onReset);
+    return () => window.removeEventListener("wb:reset-character", onReset);
+  }, [startDeath]);
+
   // v13.8: clear any leftover debris when the character unmounts (exit play)
   useEffect(() => {
     return () => {

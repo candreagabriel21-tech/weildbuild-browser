@@ -132,12 +132,18 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
           clamp), and only the list INSIDE it scrolls - both cards line up
           perfectly on every screen, and the preview itself got a bit
           taller. */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        <div className="lg:col-span-2">
+      {/* v7.1 pass 9 (owner's spec): the avatar tab now lays out the same
+          on mobile as on desktop - the 3D preview sits BESIDE the items
+          list, not stacked on top of it. The app forces landscape on
+          phones, so there is enough width for the two-column split at
+          every size. grid-cols-1 (single column) is gone; col-span-2/3
+          apply unconditionally instead of only at lg. */}
+      <div className="grid grid-cols-5 gap-4">
+        <div className="col-span-2">
           <Avatar3DEditor avatar={user.avatar} previewAvatar={localAvatar} />
         </div>
         <Card
-          className={`wb-card lg:col-span-3 flex flex-col overflow-hidden ${isGuest ? "opacity-60 pointer-events-none" : ""}`}
+          className={`wb-card col-span-3 flex flex-col overflow-hidden ${isGuest ? "opacity-60 pointer-events-none" : ""}`}
           style={{ height: AVATAR_PREVIEW_HEIGHT }}
           data-testid="wb-avatar-items-card"
         >

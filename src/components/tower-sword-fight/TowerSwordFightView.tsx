@@ -765,9 +765,17 @@ export function TowerSwordFightHotbar({
           <button
             key={tool.id}
             onClick={() => onSelectTool(tool.id)}
-            className={`wb-btn w-16 h-20 flex flex-col items-center justify-center relative overflow-hidden ${isSel ? 'wb-btn-yellow' : ''}`}
+            // v7.1 pass 9 (multi-touch): fire on touchstart directly so the
+            // tool selects even while the joystick finger is held down. The
+            // joystick used to call preventDefault on its touchstart, which
+            // suppresses click synthesis for the whole multi-touch sequence
+            // on several mobile browsers - so an onClick-only button never
+            // fired mid-move. preventDefault here stops the synthesized
+            // click so onSelectTool runs exactly once per tap.
+            onTouchStart={(e) => { e.preventDefault(); e.stopPropagation(); onSelectTool(tool.id); }}
+            className={`wb-btn w-16 h-20 flex flex-col items-center justify-center relative overflow-hidden select-none ${isSel ? 'wb-btn-yellow' : ''}`}
             title={`${tool.label} (${tool.hotkey})`}
-            style={{ opacity: isSel ? 1 : 0.85 }}
+            style={{ opacity: isSel ? 1 : 0.85, touchAction: 'none', WebkitTapHighlightColor: 'transparent' }}
           >
             <span className="absolute top-0.5 left-1 text-[9px] text-[var(--wb-text-muted)] font-bold">{tool.hotkey}</span>
             {/* Live 3D preview of the REAL model. */}

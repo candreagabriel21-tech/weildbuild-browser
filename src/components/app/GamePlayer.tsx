@@ -42,7 +42,7 @@ import { setActiveDmChat } from "@/lib/notifications";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
   Eye, UserPlus, Menu, Smartphone, Keyboard, Shield,
-  Ban, TriangleAlert, SquareTerminal, X,
+  Ban, TriangleAlert, SquareTerminal, X, RotateCcw,
 } from "lucide-react";
 
 
@@ -1439,57 +1439,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         </div>
       </button>
 
-      {/* ==================== ZOOM BAR (mobile controls only) ==================== */}
-      {/* 1.0.2: back to being a mobile-only feature (user request). Desktop
-          players zoom with the mouse wheel / trackpad scroll; the bottom
-          slider only appears together with the on-screen controls. */}
-      <AnimatePresence>
-        {controlsEnabled && (
-          <motion.div
-            initial={{ y: 120, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 120, opacity: 0 }}
-            transition={{ type: "spring", damping: 22, stiffness: 260 }}
-            className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 pointer-events-auto z-30"
-          >
-            {/* 1.0.1: the bottom bar is a ZOOM-ONLY slider (user request:
-                "a better slider and only a slider for zooming - no other
-                buttons"). The old WASD/Arrows toggle was dead UI (arrow keys
-                ALWAYS work alongside WASD in the play engine), and the green
-                jump button duplicated Space / the mobile JUMP button. */}
-            <div className="rounded-full pl-4 pr-5 py-2.5 flex items-center gap-3" style={{ background: 'rgba(30, 25, 82, 0.95)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}>
-              {/* zoom-out glyph (label, not a button) */}
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                <circle cx="11" cy="11" r="7" /><path d="M8 11h6" /><path d="M21 21l-4.35-4.35" />
-              </svg>
+      {/* v7.1 pass 9 (owner's spec): the bottom ZOOM SLIDER is gone. Pinch-
+          to-zoom (two fingers on the canvas, added pass 8) now handles
+          camera distance on touch devices, and the mouse wheel still zooms
+          on desktop, so the slider was redundant. cameraZoom state is still
+          driven by onCameraZoomChange (pinch / wheel) so the HUD stays in
+          sync - there is just no slider UI anymore. */}
 
-              <div className="flex flex-col items-center gap-1 w-[190px]">
-                <input
-                  data-testid="wb-zoom-slider"
-                  type="range"
-                  min={4}
-                  max={30}
-                  step={0.5}
-                  value={cameraZoom}
-                  onChange={(e) => setCameraZoom(Number(e.target.value))}
-                  className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
-                  style={{
-                    background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((cameraZoom - 4) / 26) * 100}%, #362f8c ${((cameraZoom - 4) / 26) * 100}%, #362f8c 100%)`,
-                  }}
-                />
-                <span className="text-[9px] font-bold text-[#ffd75e] uppercase tracking-wider leading-none" style={{ fontFamily: 'var(--font-display)' }}>
-                  Zoom {Math.round(cameraZoom)}
-                </span>
-              </div>
-
-              {/* zoom-in glyph (label, not a button) */}
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                <circle cx="11" cy="11" r="7" /><path d="M8 11h6" /><path d="M11 8v6" /><path d="M21 21l-4.35-4.35" />
-              </svg>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* v13.7: the desktop controls hint ("WASD: Move • Space: Jump…") was
           removed - the user found it noisy. The mobile controls panel and its
@@ -1819,7 +1775,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} onClick={(e) => e.stopPropagation()}>
               <Card className="w-[300px] text-[#f4f1ff]" style={{ background: '#2a246e', border: '2.5px solid #0a0724', borderRadius: 14, boxShadow: '0 5px 0 #060417' }}>
                 <CardHeader className="pb-2"><CardTitle className="text-lg text-[#ffd75e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><Settings className="w-5 h-5 text-[#9ba4ff]" /> Game Settings</CardTitle></CardHeader>
-                <CardContent className="space-y-4">
+                {/* v7.1 pass 9: cap the card height and scroll the content so the
+                    panel stays small (it grew with the Look Sensitivity + Reset
+                    sections) and never overflows a landscape phone's short height. */}
+                <CardContent className="space-y-4 max-h-[78vh] overflow-y-auto pr-1 wb-scroll">
                   <div>
                     <div className="flex items-center justify-between mb-1"><span className="text-sm text-[#cfc8f7] font-semibold">Volume</span><span className="text-xs text-[#9a90db]">{gameVolume}%</span></div>
                     {/* v1.9.4: the in-game slider now ALSO saves the volume to the
@@ -1891,6 +1850,16 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     </div>
                     <p className="text-[10px] text-[#7a73b5] mt-1">Show the small health bar above other players' heads. Your own health stays in the corner HUD.</p>
                   </div>
+                  {/* v7.1 pass 9 (owner's spec): instant self-kill + respawn.
+                      Dispatches wb:reset-character, which GamePlayerCharacter
+                      listens for and turns into startDeath() (idempotent - a
+                      no-op if already dying). Handy when stuck or to jump back
+                      to spawn. Intentionally no confirm - the owner wanted it
+                      instant; it just respawns you, no progress lost beyond
+                      the current life. */}
+                  <Button className="w-full bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] hover:bg-[#5a1f44] hover:text-white font-bold" onClick={() => { setShowInGameSettings(false); window.dispatchEvent(new CustomEvent("wb:reset-character")); }}>
+                    <RotateCcw className="w-4 h-4 mr-1" /> Reset Character
+                  </Button>
                   <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white font-bold" onClick={() => setShowInGameSettings(false)}>Close</Button>
                 </CardContent>
               </Card>

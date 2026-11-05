@@ -65,6 +65,20 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
     } catch {} finally { setSearchLoading(false); }
   };
 
+  // v7.1 pass 9 (owner's bug): the search-results list is a CACHED snapshot
+  // from handleSearch - it is never re-fetched when a friend action happens.
+  // The search card's isSent check reads the target's public friend_requests
+  // array from that snapshot, so after a cancel the "Cancel" button lingered
+  // on the card (until a refresh / re-search). Patching the cached entry
+  // locally on send/cancel keeps the card in sync instantly, no re-search.
+  const patchSearchResultFriendRequests = (username: string, mutator: (arr: string[]) => string[]) => {
+    setSearchResults(prev => prev.map(u => {
+      if (u.username !== username) return u;
+      const arr = Array.isArray(u.friend_requests) ? [...u.friend_requests] : [];
+      return { ...u, friend_requests: mutator(arr) };
+    }));
+  };
+
   // 1.0.1: every friend action surfaces failures. The old code swallowed
   // ALL errors (empty catch) - when the session had silently expired, the
   // buttons just did nothing, which looked like "the friend system is
@@ -92,6 +106,8 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
           await onUpdate({});
         } else {
           setSentRequests(prev => new Set(prev).add(to));
+          // pass 9: reflect the outgoing request on the cached search card.
+          patchSearchResultFriendRequests(to, arr => arr.includes(user.username) ? arr : [...arr, user.username]);
           if (socket) socket.emit("friend:request", { from: user.username, to });
           toast({ title: "Friend request sent!" });
         }
@@ -110,6 +126,9 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
         body: JSON.stringify({ action: "cancel", from: user.username, to }) });
       if (data.success) {
         setSentRequests(prev => { const next = new Set(prev); next.delete(to); return next; });
+        // pass 9: clear the outgoing request from the cached search card so
+        // the "Cancel" button stops lingering after a cancel.
+        patchSearchResultFriendRequests(to, arr => arr.filter(x => x !== user.username));
         toast({ title: "Friend request cancelled" });
         // 1.0.1: refresh the user so the Sent list (sent_requests) updates
         // immediately instead of waiting for the next full reload.
