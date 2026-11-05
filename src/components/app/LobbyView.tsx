@@ -156,10 +156,14 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   // pre-added games, so this is the only "uploaded" date they can show).
   // Pass 6: `plays` is the LIVE session count (base + entries), so the
   // card and the info popup show a count that changes as you play.
+  // v7.1 pass 7: `thumbnail` MUST be carried through, or the info popup
+  // (which renders `infoGame.thumbnail`) shows the fallback icon instead
+  // of the game's photo even though the card itself has it.
   const buildPreAddedGameData = (game: PreAddedGame): GameData => ({
     id: game.id,
     name: game.name,
     description: game.description,
+    thumbnail: game.thumbnail,
     creator: 'WeildBuild',
     plays: preAddedPlays(game.id, game.basePlays ?? 0),
     created: '2026-10-31',

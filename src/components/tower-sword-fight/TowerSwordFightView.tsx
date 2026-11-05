@@ -855,8 +855,11 @@ function MiniPreview({ tool, cam, look }: { tool: TSFToolId; cam: [number, numbe
 // ─── Aiming crosshair (DOM) ───
 
 /**
- * Shown while the bazooka OR the grappling hook is held: both tools fire
- * along the view direction (the crosshair IS the direction).
+ * v7.1 pass 7 (owner's spec): the bazooka + grappling hook no longer
+ * require the crosshair - they fire toward the world point under the
+ * cursor instead of the screen center. TSF_CROSSHAIR_TOOLS is now empty,
+ * so this component always early-returns and no center-screen reticle is
+ * shown. The symbol + component are kept so existing imports stay valid.
  */
 export function TowerSwordFightCrosshair({ active, snap }: { active: boolean; snap: TSFSnapshot | null }) {
   if (!active || !snap) return null;

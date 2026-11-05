@@ -73,6 +73,8 @@ import {
   TowerSwordFightManager,
   TSF_PLAYER_BRIDGE,
   TSF_ARM_OVERRIDE,
+  TSF_AIM,
+  setTsfAimCamera,
   type TSFSnapshot,
   type TSFToolId,
 } from '@/lib/tower-sword-fight';
@@ -2396,6 +2398,25 @@ function RemotePlayerCharacter({
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// v7.1 pass 7: TSF click-aim bridge.
+// The bazooka + grappling hook fire toward the world point under the
+// cursor (not the screen-center crosshair). Converting a screen click to
+// a world aim needs the live R3F camera + the canvas DOM element, both of
+// which only exist INSIDE the Canvas (useThree). This component runs in
+// the Canvas, grabs them once on mount, and hands them to the manager via
+// the TSF_AIM singleton so the OUT-of-Canvas mousedown listener (which
+// calls playerUseTool) can build the click NDC and raycast through it.
+// ═══════════════════════════════════════════════════════════════════
+function TsfAimSync() {
+  const { camera, gl } = useThree();
+  useEffect(() => {
+    setTsfAimCamera(camera, gl.domElement);
+    return () => setTsfAimCamera(null, null);
+  }, [camera, gl]);
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // Play Scene
 // ═══════════════════════════════════════════════════════════════════
 
@@ -2495,7 +2516,10 @@ function PlayScene({
           the player's held sword. Inert (null) when gameMode is off so
           normal user-built games are completely unaffected. */}
       {gameMode === 'tower-sword-fight' && tsfManager && (
-        <TowerSwordFightScene active manager={tsfManager} />
+        <>
+          <TsfAimSync />
+          <TowerSwordFightScene active manager={tsfManager} />
+        </>
       )}
 
       <JointVisualizer />
@@ -2707,7 +2731,10 @@ export function StudioPlayViewport({
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTyping(e) || e.repeat) return;
       if (e.key === 'e' || e.key === 'E') {
-        tsfManager.playerUseTool();
+        // v7.1 pass 7: the E key has no click position, so the bazooka +
+        // hook fall back to the camera view direction (playerUseTool's
+        // null default). Clicks pass a real NDC below.
+        tsfManager.playerUseTool(null);
         return;
       }
       // Number keys select tools (1-5).
@@ -2722,7 +2749,22 @@ export function StudioPlayViewport({
       if (e.button !== 0) return;
       const t = e.target as HTMLElement;
       if (t.closest('button') || t.closest('input') || t.closest('a')) return;
-      tsfManager.playerUseTool();
+      // v7.1 pass 7: the bazooka + grappling hook fire toward the world
+      // point under the cursor. Hand the manager the click's NDC on the
+      // canvas; it raycasts through the live camera (TSF_AIM) and aims at
+      // the clicked spot. Non-aiming tools ignore the NDC.
+      let clickNdc: { x: number; y: number } | null = null;
+      const dom = TSF_AIM.dom;
+      if (dom) {
+        const rect = dom.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          clickNdc = {
+            x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
+          };
+        }
+      }
+      tsfManager.playerUseTool(clickNdc);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('mousedown', onMouseDown);
