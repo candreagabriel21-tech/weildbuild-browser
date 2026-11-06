@@ -24,6 +24,15 @@ import {
   TOWER_SWORD_FIGHT_BASE_PLAYS,
   TOWER_SWORD_FIGHT_THUMB,
 } from "@/data/towerSwordFightArena";
+import {
+  BUILD_TO_SURVIVE_ARENA,
+  BUILD_TO_SURVIVE_NAME,
+  BUILD_TO_SURVIVE_DESC,
+  BUILD_TO_SURVIVE_SPAWN,
+  BUILD_TO_SURVIVE_MAX_PLAYERS,
+  BUILD_TO_SURVIVE_BASE_PLAYS,
+  BUILD_TO_SURVIVE_THUMB,
+} from "@/data/buildToSurviveArena";
 
 // ═══════════════════════════════════════════════════════════
 // v7.1: PRE-ADDED GAMES
@@ -50,8 +59,9 @@ type PreAddedGame = {
   studioState: any | null;
   // The in-game mode this pre-added game runs. 'tower-sword-fight'
   // activates the embedded combat / NPC / inventory systems in
-  // StudioPlayViewport. Undefined = a plain world with no special mode.
-  gameMode?: 'tower-sword-fight';
+  // StudioPlayViewport; 'build-to-survive' activates the building +
+  // disaster-survival system. Undefined = a plain world.
+  gameMode?: 'tower-sword-fight' | 'build-to-survive';
   // The world's spawn point (passed through to GamePlayer as spawn_point).
   spawnPoint?: [number, number, number];
   // Pass 6: the starting play count for this game's LIVE counter (the
@@ -74,6 +84,18 @@ const PRE_ADDED_GAMES: PreAddedGame[] = [
     gameMode: 'tower-sword-fight',
     spawnPoint: TOWER_SWORD_FIGHT_SPAWN,
     basePlays: TOWER_SWORD_FIGHT_BASE_PLAYS,
+  },
+  {
+    id: 'preadded-build-to-survive',
+    name: BUILD_TO_SURVIVE_NAME,
+    description: BUILD_TO_SURVIVE_DESC,
+    thumbnail: BUILD_TO_SURVIVE_THUMB,
+    multiplayer: false,
+    maxPlayers: BUILD_TO_SURVIVE_MAX_PLAYERS,
+    studioState: BUILD_TO_SURVIVE_ARENA,
+    gameMode: 'build-to-survive',
+    spawnPoint: BUILD_TO_SURVIVE_SPAWN,
+    basePlays: BUILD_TO_SURVIVE_BASE_PLAYS,
   },
   {
     id: 'preadded-2',

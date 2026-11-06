@@ -78,6 +78,16 @@ import {
   type TSFSnapshot,
   type TSFToolId,
 } from '@/lib/tower-sword-fight';
+// v7.1 pass 10: Build to Survive pre-added game.
+import {
+  BuildToSurviveScene,
+  BuildToSurviveHud,
+  useBtsSnapshot,
+} from '@/components/build-to-survive/BuildToSurviveView';
+import {
+  BuildToSurviveManager,
+  BTS_PLAYER_BRIDGE,
+} from '@/lib/build-to-survive';
 import {
   mobileInputRef,
   type RemotePlayerData,
@@ -216,6 +226,9 @@ const DEBRIS_LIFE = 1.15;   // seconds a debris bit flies before fading out
 // v7.1 pass 3: scratch vector for the TSF bridge's camera-direction read
 // (allocated once; getWorldDirection fills it every frame).
 const _tsfCamDir = new THREE.Vector3();
+// v7.1 pass 10: scratch vector for the Build to Survive bridge's camera
+// direction read (same one-allocation pattern).
+const _btsCamDir = new THREE.Vector3();
 
 // ─── v6.2.6: ROBLOX-STYLE NETWORK OWNERSHIP for your own character ───
 // The server-side character simulation is DISABLED (saved at
@@ -579,7 +592,7 @@ function GamePlayerCharacter({
   showCharacterHitboxes?: boolean;
   /** v7.1: in-game mode tag (Pre-added Games). Activates the embedded
    * combat / NPC / inventory systems for 'tower-sword-fight'. */
-  gameMode?: 'tower-sword-fight';
+  gameMode?: 'tower-sword-fight' | 'build-to-survive';
   /** v7.1: the shared Tower Sword Fight manager (owned by the parent).
    * Unused inside the character controller for now; reserved so future
    * tool animations (arm swing on use) can read/write it. */
@@ -1778,6 +1791,17 @@ function GamePlayerCharacter({
         TSF_PLAYER_BRIDGE.camYaw = Math.atan2(_tsfCamDir.x, _tsfCamDir.z); // +Z at 0
         TSF_PLAYER_BRIDGE.grounded = isGrounded.current;
       }
+      // v7.1 pass 10: Build to Survive player bridge - same per-frame
+      // transform + camera-direction write, read by the BTS manager.
+      if (gameMode === 'build-to-survive') {
+        camera.getWorldDirection(_btsCamDir);
+        BTS_PLAYER_BRIDGE.x = playerPos.current[0];
+        BTS_PLAYER_BRIDGE.y = playerPos.current[1];
+        BTS_PLAYER_BRIDGE.z = playerPos.current[2];
+        BTS_PLAYER_BRIDGE.bodyYaw = playerRot.current;
+        BTS_PLAYER_BRIDGE.camDir = [_btsCamDir.x, _btsCamDir.y, _btsCamDir.z];
+        BTS_PLAYER_BRIDGE.grounded = isGrounded.current;
+      }
 
       // v13.8: death = explode into bits. The body is HIDDEN instantly (no
       // tip-over animation at all - everything is cancelled), the debris
@@ -2532,7 +2556,7 @@ function PlayScene({
   showRemoteHpBars?: boolean;
   /** v7.1: in-game mode tag (Pre-added Games). 'tower-sword-fight'
    * activates the embedded combat / NPC / inventory systems. */
-  gameMode?: 'tower-sword-fight';
+  gameMode?: 'tower-sword-fight' | 'build-to-survive';
   /** v7.1: the shared Tower Sword Fight manager instance (owned by the
    * parent so the in-Canvas scene + out-of-Canvas HUD share it). */
   tsfManager?: TowerSwordFightManager;
@@ -2606,6 +2630,16 @@ function PlayScene({
         </>
       )}
 
+      {/* v7.1 pass 10: Build to Survive embedded game mode. Renders the
+          zombies, the 7 disaster visuals, and the placement ghost. The
+          manager instance is stashed on window.__btsManager by the parent
+          export, read here so it doesn't need prop threading through
+          PlayScene. Inert when gameMode is off. */}
+      {gameMode === 'build-to-survive' && (() => {
+        const m = (window as any).__btsManager as BuildToSurviveManager | null;
+        return m ? <BuildToSurviveScene active manager={m} /> : null;
+      })()}
+
       <JointVisualizer />
       <ExplosionVisuals />
       <NameLabels />
@@ -2663,7 +2697,7 @@ export interface StudioPlayViewportProps {
    * viewport activates the matching embedded game system. Currently only
    * 'tower-sword-fight' is supported (combat + NPCs + inventory + teams).
    * Undefined = plain world, no special behavior. */
-  gameMode?: 'tower-sword-fight';
+  gameMode?: 'tower-sword-fight' | 'build-to-survive';
 }
 
 export function StudioPlayViewport({
@@ -2716,6 +2750,20 @@ export function StudioPlayViewport({
     // Debug/live-test handle (matches __weildPhysicsWorld's pattern).
     (window as any).__tsfManager = tsfManagerRef.current;
   }
+
+  // v7.1 pass 10: Build to Survive. Same ownership pattern as TSF: the
+  // manager is created here and stashed on window.__btsManager so the
+  // in-Canvas scene (PlayScene) + this HUD share one instance without
+  // threading it through PlayScene's props.
+  const btsActive = gameMode === 'build-to-survive';
+  const btsManagerRef = useRef<BuildToSurviveManager | null>(null);
+  if (btsActive && btsManagerRef.current === null) {
+    btsManagerRef.current = new BuildToSurviveManager();
+    (window as any).__btsManager = btsManagerRef.current;
+  }
+  // Snapshot for the out-of-Canvas HUD (polled at 10 Hz inside the hook).
+  const btsSnap = useBtsSnapshot(btsActive, btsManagerRef.current);
+
   // Snapshot for the HUD (mirrors the in-Canvas hook's rev-bumped state).
   const [tsfSnap, setTsfSnap] = useState<TSFSnapshot | null>(null);
   useEffect(() => {
@@ -2804,6 +2852,33 @@ export function StudioPlayViewport({
     }, 100);
     return () => clearInterval(iv);
   }, [tsfActive, tsfManager]);
+
+  // v7.1 pass 10: Build to Survive player callbacks (hurt + die) + sim
+  // start. Mirrors the TSF effect above: damage writes characterHealth so
+  // the existing death animation fires; on death, revive inside the
+  // manager + point the respawn flow at the player's plot (or map spawn).
+  useEffect(() => {
+    if (!btsActive || !btsManagerRef.current) return;
+    const m = btsManagerRef.current;
+    m.onPlayerHurt((hp, _max) => {
+      useStudioStore.getState().setPlayState({ characterHealth: Math.max(0, hp) });
+    });
+    m.onPlayerDie(() => {
+      if (!m.active) return;
+      m.revivePlayer();
+      const s = m.getRespawnPoint();
+      useStudioStore.getState().setPlayState({
+        characterHealth: 0,
+        spawnPointOverride: { x: s[0], y: s[1], z: s[2] },
+      });
+    });
+    // Wire the sound sink (the manager calls playSoundCb for place/break/
+    // zombie/disaster cues) + start the build phase now callbacks are live.
+    m.setPlaySound((name, vol) => { void playSound(name, vol); });
+    m.tryStart();
+    return () => { m.stop(); delete (window as any).__btsManager; };
+  }, [btsActive]);
+
   // Use-tool input: E key + left mouse click in the world (pass 4: the
   // rope-slide hold is GONE - the button always fires the tool).
   useEffect(() => {
@@ -2974,6 +3049,13 @@ export function StudioPlayViewport({
           />
           <TowerSwordFightMusic active={tsfActive} />
         </>
+      )}
+
+      {/* v7.1 pass 10: Build to Survive HUD (hammer hotbar + part-menu
+          popup + place/break controls + plot claim + build timer +
+          disaster banner). Out-of-Canvas DOM; returns null when inactive. */}
+      {btsActive && (
+        <BuildToSurviveHud active={btsActive} manager={btsManagerRef.current} snap={btsSnap} />
       )}
 
       {/* 1.0.1: the classic game loading curtain - the ONLY loading screen
