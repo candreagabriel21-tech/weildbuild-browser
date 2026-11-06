@@ -91,13 +91,15 @@ export const BTS_HAMMER: BtsItemModel = {
 // anchored at the origin so the held-tool renderer puts the grip in the
 // fist, plus a recognizable head). Sizes are FULL extents, rot is Euler XYZ
 // degrees, colors are hex - same conventions as BTS_HAMMER. ───
+// pass 13 (bug 8): the pickaxe head is rotated 90° about Y so it points the
+// correct way in the hand (the owner authored it pointing the wrong way).
 export const BTS_PICKAXE: BtsItemModel = {
   "anchor": "handle",
   "handScale": 1.5,
   "parts": [
     { "name": "handle", "type": "Block", "pos": [0, 0, 0], "size": [0.1, 1, 0.1], "rot": [0, 0, 0], "color": "#7A4A1E" },
     { "name": "ferrule", "type": "Block", "pos": [0, 0.3, 0], "size": [0.14, 0.1, 0.14], "rot": [0, 0, 0], "color": "#5a5a5a" },
-    { "name": "head", "type": "Block", "pos": [0, 0.38, 0], "size": [0.62, 0.13, 0.13], "rot": [0, 0, 0], "color": "#C0C0C0" }
+    { "name": "head", "type": "Block", "pos": [0, 0.38, 0], "size": [0.62, 0.13, 0.13], "rot": [0, 90, 0], "color": "#C0C0C0" }
   ],
   "previewCam": [0.9, 0.6, 1.1],
   "previewLook": [0, 0.15, 0]

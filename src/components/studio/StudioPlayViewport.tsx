@@ -85,6 +85,13 @@ import {
   useBtsSnapshot,
 } from '@/components/build-to-survive/BuildToSurviveView';
 import { BuildToSurviveMusic } from '@/components/build-to-survive/BuildToSurviveMusic';
+
+// pass 13 (bug 2): render other players' held BTS tools on their fist. The
+// model + rig constants live in the BTS view; we mirror the bare minimum
+// here so remote players (rendered in this file) can show the tool without
+// pulling the whole BTS scene graph.
+import { BTS_TOOL_MODELS, type BtsToolId } from '@/data/buildToSurviveItems';
+import { ARM_HEIGHT, ARM_WIDTH, ARM_GAP, TORSO_WIDTH, LEG_HEIGHT, TORSO_HEIGHT } from '@/components/shared/WeildBuildCharacter';
 import {
   BuildToSurviveManager,
   BTS_PLAYER_BRIDGE,
@@ -1080,16 +1087,23 @@ function GamePlayerCharacter({
     }
   }, [scene]);
 
-  // v7.1 pass 9 (owner's spec): "Reset Character" button in the in-game
-  // Settings menu kills the player instantly (die + respawn at spawn).
-  // GamePlayer's Settings card dispatches this event; we listen here, where
-  // startDeath lives, so no prop threading through StudioPlayViewport is
-  // needed. Idempotent - startDeath no-ops if a death is already playing.
+  // pass 13 (bug 11): "Reset Character" (now in the main menu, under Settings)
+  // ACTUALLY kills the player - it drops health to 0 so the full death flow
+  // fires (the BTS/TSF manager's onPlayerDie, the WeildCode on_player_died
+  // event, the death animation + scream, and the respawn at spawn). The old
+  // handler only called startDeath(), which played the anim/sound but did not
+  // run the kill rules, so it "wasn't a real kill". Idempotent - startDeath
+  // no-ops if a death is already playing.
   useEffect(() => {
-    const onReset = () => startDeath();
+    const onReset = () => {
+      useStudioStore.getState().setPlayState({ characterHealth: 0 });
+      startDeath();
+      shakeAmount.current = animationsEnabled ? 0.9 : 0;
+      try { weildCodeEngine.handlePlayerDied(weildCodeEngine.getLocalUsername()); } catch { /* rules must never break play */ }
+    };
     window.addEventListener("wb:reset-character", onReset);
     return () => window.removeEventListener("wb:reset-character", onReset);
-  }, [startDeath]);
+  }, [startDeath, animationsEnabled]);
 
   // v13.8: clear any leftover debris when the character unmounts (exit play)
   useEffect(() => {
@@ -2291,6 +2305,44 @@ interface RemoteDeathBit {
   baseScale: THREE.Vector3;
 }
 
+// pass 13 (bug 2): the BTS tool a REMOTE player holds, glued to their right
+// fist (the same Roblox-style raised-arm hold the local player uses). The
+// parent group already carries the remote's position + yaw, so this just
+// mounts the model at the right-shoulder and tilts it forward (ARM_HOLD).
+const REMOTE_ARM_HOLD = -Math.PI / 2;
+// A stable ref whose value is the raised-arm hold angle; passed to
+// WeildBuildCharacter so a remote holding a BTS tool raises its right arm.
+const REMOTE_TOOL_ARM_REF = { current: REMOTE_ARM_HOLD as number | null };
+function RemoteBtsHeldTool({ tool }: { tool: BtsToolId }) {
+  const fistRef = useRef<THREE.Group>(null);
+  const model = BTS_TOOL_MODELS[tool];
+  const scale = model.handScale ?? 1;
+  // Right-arm shoulder pivot matches WeildBuildCharacter's right arm (right = -X).
+  const shoulderX = -(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP);
+  const shoulderY = LEG_HEIGHT + TORSO_HEIGHT;
+  const handLen = ARM_HEIGHT - 0.08;
+  const theta = REMOTE_ARM_HOLD;
+  useFrame(() => {
+    const fg = fistRef.current;
+    if (!fg) return;
+    // Fist position for the raised-arm hold (mirrors tsfFistLocal).
+    fg.position.set(shoulderX, shoulderY - handLen * Math.cos(theta), -handLen * Math.sin(theta));
+    fg.rotation.x = theta + Math.PI / 2;
+  });
+  return (
+    <group ref={fistRef}>
+      <group scale={[scale, scale, scale]}>
+        {model.parts.map((part) => (
+          <mesh key={part.name} position={part.pos} castShadow>
+            <boxGeometry args={part.size} />
+            <meshStandardMaterial color={part.color} roughness={0.55} metalness={0.15} />
+          </mesh>
+        ))}
+      </group>
+    </group>
+  );
+}
+
 function RemotePlayerCharacter({
   player,
   chatBubble,
@@ -2355,8 +2407,9 @@ function RemotePlayerCharacter({
   // ~15Hz movement path) or through the player prop (join / full players
   // snapshot / late mount). Both funnel into the same refs.
   const animRef = useRef(player.anim);
+  const btsToolRef = useRef<'hammer' | 'pickaxe' | 'wrench' | null | undefined>(player.btsTool);
   const applyRemoteUpdate = useCallback((d: {
-    position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean;
+    position: [number, number, number] | number[]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean; btsTool?: 'hammer' | 'pickaxe' | 'wrench' | null;
   }) => {
     // v6.2.6: append to the interpolation buffer. A time gap larger than
     // the cap (the player went idle - delta snapshots skip unchanged
@@ -2387,6 +2440,9 @@ function RemotePlayerCharacter({
     targetRotY.current = d.rotation?.[1] || 0;
     if (d.anim) animRef.current = d.anim;
     if (typeof d.hp === 'number') hpRef.current = d.hp;
+    // pass 13 (bug 2): the held BTS tool rides the snapshot so we render it on
+    // this remote player's fist (null = none, undefined = unchanged).
+    if (d.btsTool !== undefined) btsToolRef.current = d.btsTool;
 
     // ── Remote death transitions (moved here from the old prop effect):
     // explode into bits when anim.dying turns on, snap-clean on respawn ──
@@ -2408,10 +2464,22 @@ function RemotePlayerCharacter({
     return subscribeRemoteUpdates(player.socketId, applyRemoteUpdate);
   }, [subscribeRemoteUpdates, player.socketId, applyRemoteUpdate]);
 
+  // pass 13 (bug 2): the held BTS tool, polled from the ref into React state
+  // so the held-tool mount swaps when it changes. Only Build to Survive sends
+  // btsTool; everywhere else it stays undefined and nothing renders.
+  const [btsTool, setBtsTool] = useState<'hammer' | 'pickaxe' | 'wrench' | null | undefined>(player.btsTool);
+  useEffect(() => {
+    let last = btsToolRef.current;
+    const iv = setInterval(() => {
+      if (btsToolRef.current !== last) { last = btsToolRef.current; setBtsTool(last); }
+    }, 120);
+    return () => clearInterval(iv);
+  }, []);
+
   // Prop-driven updates (join snapshot / late mount) go through the same path
   useEffect(() => {
-    applyRemoteUpdate({ position: player.position, rotation: player.rotation, anim: player.anim });
-  }, [player.position[0], player.position[1], player.position[2], player.rotation[1], player.anim, applyRemoteUpdate]);
+    applyRemoteUpdate({ position: player.position, rotation: player.rotation, anim: player.anim, btsTool: player.btsTool });
+  }, [player.position[0], player.position[1], player.position[2], player.rotation[1], player.anim, player.btsTool, applyRemoteUpdate]);
 
   // ── Remote death: explode into bits when anim.dying turns on ──
   // Uses the avatar's own colors (skin / shirt / pants) so the debris
@@ -2602,7 +2670,12 @@ function RemotePlayerCharacter({
         animate
         walkPhaseRef={walkPhaseRef}
         isJumpingRef={isJumpingRef}
+        // pass 13 (bug 2): raise the right arm to hold the tool when this
+        // remote is holding a BTS tool (mirrors the local player's hold).
+        rightArmRotationRef={btsTool ? REMOTE_TOOL_ARM_REF : undefined}
       />
+      {/* pass 13 (bug 2): the held BTS tool on a remote player's fist. */}
+      {btsTool && <RemoteBtsHeldTool tool={btsTool} />}
       {/* Round 7 /show char-hitbox: the remote collider (cyan), a child of
           the feet-positioned group, so it inherits position + yaw. The pill
           spans the full default hitbox height, centered at its middle. */}

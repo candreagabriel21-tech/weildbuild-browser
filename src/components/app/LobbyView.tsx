@@ -99,30 +99,8 @@ const PRE_ADDED_GAMES: PreAddedGame[] = [
     spawnPoint: BUILD_TO_SURVIVE_SPAWN,
     basePlays: BUILD_TO_SURVIVE_BASE_PLAYS,
   },
-  {
-    id: 'preadded-2',
-    name: 'Game 2',
-    description: 'Coming soon - an official WeildBuild game.',
-    multiplayer: false,
-    maxPlayers: 1,
-    studioState: null,
-  },
-  {
-    id: 'preadded-3',
-    name: 'Game 3',
-    description: 'Coming soon - an official WeildBuild game.',
-    multiplayer: true,
-    maxPlayers: 8,
-    studioState: null,
-  },
-  {
-    id: 'preadded-4',
-    name: 'Game 4',
-    description: 'Coming soon - an official WeildBuild game.',
-    multiplayer: true,
-    maxPlayers: 8,
-    studioState: null,
-  },
+  // pass 13 (bug 12): the placeholder "Coming Soon" cards (preadded-2/3/4)
+  // are removed - only real, playable pre-added games are shown now.
 ];
 
 // ─── Pass 6: LIVE pre-added play counters ───

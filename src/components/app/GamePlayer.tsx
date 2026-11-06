@@ -586,10 +586,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // registry straight into the remote characters' refs - ZERO React
   // re-renders. The remotePlayers LIST state only changes on join/leave.
   const remoteUpdateSubsRef = useRef<Map<string, (d: {
-    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean;
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean; btsTool?: 'hammer' | 'pickaxe' | 'wrench' | null;
   }) => void>>(new Map());
   const subscribeRemoteUpdates = useCallback((socketId: string, cb: (d: {
-    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean;
+    position: [number, number, number]; rotation: number[]; anim?: RemotePlayerData["anim"]; hp?: number; tp?: boolean; btsTool?: 'hammer' | 'pickaxe' | 'wrench' | null;
   }) => void) => {
     remoteUpdateSubsRef.current.set(socketId, cb);
     return () => { remoteUpdateSubsRef.current.delete(socketId); };
@@ -938,6 +938,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             avatar: p.avatar || prevMap.get(p.socketId)?.avatar || DEFAULT_AVATAR,
             anim: p.anim,
             hp: prevMap.get(p.socketId)?.hp,
+            btsTool: p.btsTool ?? prevMap.get(p.socketId)?.btsTool,
           });
         }
       }
@@ -959,6 +960,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         avatar: data.avatar || DEFAULT_AVATAR,
         anim: data.anim,
         hp: map.get(data.socketId)?.hp,
+        btsTool: data.btsTool ?? map.get(data.socketId)?.btsTool,
       });
       remotePlayersRef.current = map;
       setRemotePlayers(Array.from(map.values()));
@@ -1064,6 +1066,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             rotation: p.rotation ?? existing?.rotation ?? [0, 0, 0],
             anim: p.anim ?? existing?.anim,
             hp: typeof p.hp === 'number' ? p.hp : existing?.hp,
+            btsTool: p.btsTool !== undefined ? p.btsTool : existing?.btsTool,
           });
           if (!existing) rosterChanged = true; // first time we see this player
           remoteUpdateSubsRef.current.get(p.socketId)?.({
@@ -1072,6 +1075,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             anim: p.anim ?? existing?.anim,
             hp: typeof p.hp === 'number' ? p.hp : undefined,
             tp: !!p.tp,
+            btsTool: p.btsTool !== undefined ? p.btsTool : undefined,
           });
         }
         // Safety net: drop players the snapshots have not mentioned for a
@@ -1562,6 +1566,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
                     <Settings className="w-4 h-4 mr-2" /> Settings
                   </Button>
+                  {/* pass 13 (bug 11): Reset Character lives in the main menu
+                      (under Settings) and ACTUALLY kills the player - it
+                      drops health to 0 so the death flow + on_player_died
+                      fire, instead of only playing the death anim/scream. */}
+                  <Button className="w-full bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] hover:bg-[#5a1f44] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); window.dispatchEvent(new CustomEvent("wb:reset-character")); }}>
+                    <RotateCcw className="w-4 h-4 mr-2" /> Reset Character
+                  </Button>
                   <Separator className="bg-[#4a4288]" />
                   <Button className="w-full text-white font-bold" style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 #060417' }} onClick={() => { playClickSound(); onExit(); }}>
                     <ArrowLeft className="w-4 h-4 mr-2" /> Leave Game
@@ -1863,16 +1874,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     </div>
                     <p className="text-[10px] text-[#7a73b5] mt-1">Show the small health bar above other players' heads. Your own health stays in the corner HUD.</p>
                   </div>
-                  {/* v7.1 pass 9 (owner's spec): instant self-kill + respawn.
-                      Dispatches wb:reset-character, which GamePlayerCharacter
-                      listens for and turns into startDeath() (idempotent - a
-                      no-op if already dying). Handy when stuck or to jump back
-                      to spawn. Intentionally no confirm - the owner wanted it
-                      instant; it just respawns you, no progress lost beyond
-                      the current life. */}
-                  <Button className="w-full bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] hover:bg-[#5a1f44] hover:text-white font-bold" onClick={() => { setShowInGameSettings(false); window.dispatchEvent(new CustomEvent("wb:reset-character")); }}>
-                    <RotateCcw className="w-4 h-4 mr-1" /> Reset Character
-                  </Button>
+                  {/* pass 13 (bug 11): "Reset Character" moved to the main menu
+                      (under Settings) so it's reachable in one tap; the kill
+                      logic now drops health to 0 for a real death. */}
                   <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white font-bold" onClick={() => setShowInGameSettings(false)}>Close</Button>
                 </CardContent>
               </Card>

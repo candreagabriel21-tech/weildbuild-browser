@@ -510,13 +510,17 @@ export function BuildToSurviveHud({
     if (!active) setMenuOpen(false);
   }, [active]);
 
-  // Keyboard hotkeys 1/2/3 -> hammer/pickaxe/wrench.
+  // Keyboard hotkeys 1/2/3 -> hammer/pickaxe/wrench; B toggles the build menu.
+  // pass 13 (bug 4): the build menu is opened by its OWN button / the B key,
+  // NOT by tapping a tool - so on mobile the tool-selection tap and the
+  // menu-open tap are two different gestures and no longer conflict.
   useEffect(() => {
     if (!active || !manager) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '1') { manager.selectTool('hammer'); if (!manager.selectedPartId) setMenuOpen(true); }
+      if (e.key === '1') { manager.selectTool('hammer'); }
       else if (e.key === '2') { manager.selectTool('pickaxe'); setMenuOpen(false); }
       else if (e.key === '3') { manager.selectTool('wrench'); setMenuOpen(false); }
+      else if (e.key === 'b' || e.key === 'B') { setMenuOpen(o => !o); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -529,10 +533,11 @@ export function BuildToSurviveHud({
   const tool = snap.tool;
   const disasterName = snap.disaster.id ? BTS_DISASTER_NAMES[snap.disaster.id as BtsDisasterId] : '';
 
+  // pass 13 (bug 4): tapping a tool ONLY selects it (no menu side-effect).
+  // The build menu opens via its dedicated "Build Menu" button / the B key.
   const onToolClick = (t: BtsToolId) => {
     manager.selectTool(t);
-    if (t === 'hammer' && !snap.selectedPartId) setMenuOpen(true);
-    else setMenuOpen(false);
+    if (t !== 'hammer') setMenuOpen(false);
   };
 
   return (
@@ -561,8 +566,8 @@ export function BuildToSurviveHud({
         )}
       </div>
 
-      {/* ── Claim plot pop-up: only when standing in a plot + no plot yet ── */}
-      {phase === 'build' && !claimed && snap.currentPlotId && (
+      {/* ── Claim plot pop-up: only when standing in an UNCLAIMED plot + no plot yet ── */}
+      {phase === 'build' && !claimed && snap.currentPlotId && !snap.claims[snap.currentPlotId] && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-auto wb-chrome rounded-xl px-5 py-4 text-center" style={{ border: '3px solid #ffd75e', background: 'rgba(28,24,72,0.96)' }}>
           <div className="text-base font-bold text-[#ffd75e] mb-1" style={{ fontFamily: 'var(--font-display)' }}>Claim this Plot?</div>
           <div className="text-[11px] text-[#cfc8f7] mb-3">You're standing on a plot. Claim it to start building.</div>
@@ -579,6 +584,16 @@ export function BuildToSurviveHud({
       {phase === 'build' && claimed && (
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center gap-2">
           {/* contextual action row */}
+          {/* pass 13 (bug 4): a DEDICATED "Build Menu" button (separate from the
+              tool hotbar) opens the part picker. Tapping a tool only selects it,
+              so on mobile the two gestures never collide. */}
+          <button
+            onClick={() => setMenuOpen(o => !o)}
+            className={`px-4 py-1.5 rounded-lg font-bold border-2 ${menuOpen ? 'bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-[#241e63]' : 'bg-[#241e63] text-[#ffd75e] border-[#4a4288]'}`}
+            title="Open the build menu (B)"
+          >
+            🧱 Build Menu{snap.selectedPartId ? '' : ''}
+          </button>
           {tool === 'hammer' && snap.selectedPartId && (
             <button onClick={() => manager.triggerAction()}
               className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#6ff09a] to-[#3ecf6a] text-[#0c2a16] font-bold border-2 border-[#1c5a36]">
@@ -619,7 +634,6 @@ export function BuildToSurviveHud({
                 <button
                   key={t.id}
                   onClick={() => onToolClick(t.id)}
-                  onTouchStart={(e) => { e.preventDefault(); e.stopPropagation(); onToolClick(t.id); }}
                   className={`wb-btn w-16 h-20 flex flex-col items-center justify-center relative overflow-hidden select-none ${isSel ? 'wb-btn-yellow' : ''}`}
                   title={`${t.label} (${t.hotkey})`}
                   style={{ touchAction: 'none', WebkitTapHighlightColor: 'transparent' }}

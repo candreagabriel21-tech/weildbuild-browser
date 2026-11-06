@@ -44,7 +44,14 @@ for (const o of BUILD_TO_SURVIVE_ARENA.objects) {
 // pants colors never applied in play mode, and the ids no longer matched
 // the world file. All 7 parts are anchored + non-colliding, so they're
 // purely visual (the player spawns above at y=3 and the parts don't block
-// movement or placement). isCharacterPart forces them visible. ───
+// movement or placement). isCharacterPart forces them visible.
+//
+// pass 13 (bug 3): the owner swapped LeftArm/RightArm + LeftLeg/RightLeg
+// X by accident in the source world (LeftArm was at -X, RightArm at +X).
+// The platform's character convention is LEFT = +X, RIGHT = -X (see the
+// "PASS-4 FIX" in WeildBuildCharacter.tsx), so the limbs rendered swapped
+// (your left arm appeared on your right). The four limb X positions are
+// negated here to match the convention. ───
 const BTS_CHARACTER_PARTS: any[] = [
   {
     id: 'obj_1793470611033_9jlu4ht', name: 'Head', type: 'Block',
@@ -69,28 +76,28 @@ const BTS_CHARACTER_PARTS: any[] = [
   },
   {
     id: 'obj_1793470611033_mqdw2jq', name: 'LeftArm', type: 'Block',
-    position: { x: -0.5303921568627452, y: 1.0686274509803924, z: 0 },
+    position: { x: 0.5303921568627452, y: 1.0686274509803924, z: 0 },
     size: { x: 0.34313725490196084, y: 0.7647058823529412, z: 0.3921568627450981 },
     rotation: { x: 0, y: 0, z: 0 }, color: '#f5f0e6',
     characterPartType: 'leftArm', modifyColorToAvatar: true, modifyFaceToAvatar: false,
   },
   {
     id: 'obj_1793470611033_h55rnou', name: 'RightArm', type: 'Block',
-    position: { x: 0.5303921568627452, y: 1.0686274509803924, z: 0 },
+    position: { x: -0.5303921568627452, y: 1.0686274509803924, z: 0 },
     size: { x: 0.34313725490196084, y: 0.7647058823529412, z: 0.3921568627450981 },
     rotation: { x: 0, y: 0, z: 0 }, color: '#f5f0e6',
     characterPartType: 'rightArm', modifyColorToAvatar: true, modifyFaceToAvatar: false,
   },
   {
     id: 'obj_1793470611033_rhfvdwd', name: 'LeftLeg', type: 'Block',
-    position: { x: -0.19117647058823534, y: 0.34313725490196084, z: 0 },
+    position: { x: 0.19117647058823534, y: 0.34313725490196084, z: 0 },
     size: { x: 0.34313725490196084, y: 0.6862745098039217, z: 0.3921568627450981 },
     rotation: { x: 0, y: 0, z: 0 }, color: '#2196F3',
     characterPartType: 'leftLeg', modifyColorToAvatar: true, modifyFaceToAvatar: false,
   },
   {
     id: 'obj_1793470611033_z347vlz', name: 'RightLeg', type: 'Block',
-    position: { x: 0.19117647058823534, y: 0.34313725490196084, z: 0 },
+    position: { x: -0.19117647058823534, y: 0.34313725490196084, z: 0 },
     size: { x: 0.34313725490196084, y: 0.6862745098039217, z: 0.3921568627450981 },
     rotation: { x: 0, y: 0, z: 0 }, color: '#2196F3',
     characterPartType: 'rightLeg', modifyColorToAvatar: true, modifyFaceToAvatar: false,

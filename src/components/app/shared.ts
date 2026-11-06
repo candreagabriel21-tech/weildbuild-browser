@@ -263,4 +263,7 @@ export interface RemotePlayerData {
   /** v6.2.2: server-known health (for the HP bar above their head).
    * Undefined until the first snapshot that mentions this player. */
   hp?: number;
+  /** pass 13 (bug 2): the BTS tool this player holds, so others see it on
+   *  their fist. Only set inside Build to Survive; undefined elsewhere. */
+  btsTool?: 'hammer' | 'pickaxe' | 'wrench' | null;
 }
