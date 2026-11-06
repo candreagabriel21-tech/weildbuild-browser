@@ -91,6 +91,9 @@ import {
   BTS_ARM_OVERRIDE,
 } from '@/lib/build-to-survive';
 import {
+  onBtsServerState, onBtsLink, sendBtsAction, isBtsLinked,
+} from '@/lib/bts-net';
+import {
   mobileInputRef,
   type RemotePlayerData,
   type PlayerAnimState,
@@ -454,36 +457,60 @@ function rayVsAABB(
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// v13.10 CAMERA SOLIDITY - the camera may not pass through the ground
+// v13.11 CAMERA SOLIDITY - rebuild (fix 5: "can't look through solid
+// objects breaks when boxed in / in wall corners")
 // ═══════════════════════════════════════════════════════════════════
 //
-// THE BUG this fixes: the camera raycast SKIPS the part the player stands
-// on (so low camera angles stay possible). That skip is harmless for a
-// 1x1x1 block, but the BASEPLATE is 512x512 - its "am I under the player"
-// check passes from everywhere on the map, so any downward camera angle
-// drove the camera straight through the plate. Once inside the plate's
-// 1-unit-thick box every face is back-facing (culled) -> you could see
-// straight through the baseplate into the void, while solid walls and
-// props correctly blocked the camera.
+// THE BUG (v13.10): three defects compounded.
+//   1. The pull-in raycast skipped ANY part whose top was below chest
+//      height + 0.5 within a 1-unit radius of the player - not just the
+//      part being stood on, but every wall the player walked up to. The
+//      raycast stopped seeing that wall, the desired camera position
+//      sailed through it, and inside-push then EXPELLED the camera out
+//      the far side of the wall - the character was then seen THROUGH
+//      the wall, and because the raycast never saw the wall again the
+//      camera stayed locked outside until you walked away ("boxed in").
+//   2. Ray hits with t <= 0.5 were discarded "to keep low camera angles
+//      possible" - a wall touching the player is invisible to the camera
+//      exactly when the player is pressed against it (corners!). Same
+//      through-wall expulsion as (1), oscillating between two walls in a
+//      corner because each frame a different wall won the push.
+//   3. The spring converged at one fixed rate in both directions, so the
+//      pull-in lagged behind the player's movement into the wall (camera
+//      spent frames INSIDE the wall = see-through flicker), then
+//      overshot back out (the "goes crazy" shake in corners).
 //
-// THE FIX has two layers (both applied to the spring TARGET and the
-// spring STATE - the exponential lerp can jump a whole 1-unit band in a
-// single frame, so checking only the final position is not enough):
+// THE REBUILD:
+//   - The stood-on skip now only applies to genuine FLOOR parts: top at
+//     or below feetY + 0.35 AND horizontally under the player. Walls
+//     (tops above the knees) are never skipped, so the ray always sees
+//     them and the camera is always pulled in FRONT of them.
+//   - Origin-inside guard: a part that contains the camera ray's origin
+//     (the chest) is ignored for pull-in this frame (there is no "in
+//     front of it" to clamp to); ray hits closer than 0.15 are treated
+//     the same way. The old t > 0.5 discard is gone.
+//   - Inside-push only ever pops the camera UP to a surface top for
+//     genuine floor parts. For everything else (walls, ceilings, props)
+//     it pushes along the axis of least penetration - i.e. back out the
+//     face it came in through, never through to the far side.
+//   - The spring is ASYMMETRIC: it snaps in fast when the desired
+//     position is closer than the current one (obstruction pulling the
+//     camera toward the player) and relaxes gently when extending back
+//     out, so the camera never lingers inside geometry and never
+//     overshoots.
+//   - Last-resort guarantee: if the spring state still ends up inside a
+//     solid part after inside-push (deep corner convergence failure),
+//     it snaps back along the chest->camera ray to the raycast-verified
+//     safe distance (the segment chest..hitDist is provably unobstructed,
+//     so that point is outside every part).
 //
-//   1. GROUND-RIDE: the camera may not dive BELOW the highest surface
-//      that is (a) at or under the player's feet and (b) horizontally
-//      under the camera itself (+0.5 slack). Pitched fully down, the
-//      camera now "rides" the ground surface behind the character
-//      instead of sinking under the map. Standing on a small block, the
-//      camera only rides that block while it is actually OVER the block
-//      - swing past the edge and it drops freely (over the baseplate it
-//      then rides the plate instead). Falling into the void releases
-//      the clamp entirely (no surface under the feet anymore).
+//   1. GROUND-RIDE (kept from v13.10): the camera may not dive BELOW the
+//      highest surface that is (a) at or under the player's feet and
+//      (b) horizontally under the camera itself (+0.5 slack).
 //
-//   2. INSIDE-PUSH: if a point still ends up INSIDE a solid part's box
-//      (walls, ceilings, the plate band during a fast swing), push it
-//      out: toward the surface top when the character is above the part
-//      (the stood-on case), else along the axis of least penetration.
+//   2. INSIDE-PUSH: if a point still ends up INSIDE a solid part's box,
+//      push it out: toward the surface top ONLY for floor parts the
+//      player stands on, else along the axis of least penetration.
 
 const CAM_SURFACE_MARGIN = 0.2; // keep this much clearance above a surface
 // (head bob adds up to ~0.05 and camera shake up to ~0.15 on top of the
@@ -527,8 +554,14 @@ function cameraSolidify(
 
       // Inside this part's AABB.
       const topY = part.py + part.hh;
-      if (charY > topY) {
-        // The character stands above this part (baseplate / platform):
+      // v13.11: pop-to-top ONLY for genuine floor parts (horizontally
+      // under the character, top at foot level). Everything else uses
+      // least-penetration so the camera comes back out the SAME face it
+      // entered - never expelled through to the far side of a wall.
+      const underChar = Math.abs(part.px - charX) < part.hw + 0.75 &&
+                        Math.abs(part.pz - charZ) < part.hd + 0.75;
+      if (underChar && topY <= feetY + 0.35 && charY > topY) {
+        // The character stands on this part (baseplate / platform):
         // pop the camera up to just above the surface.
         cy = topY + CAM_SURFACE_MARGIN;
       } else if (penY <= penX && penY <= penZ) {
@@ -545,6 +578,20 @@ function cameraSolidify(
     if (!moved) break;
   }
   return { x: cx, y: cy, z: cz };
+}
+
+/** v13.11: is this point inside any solid part's AABB? (last-resort
+ *  validity check for the spring state - see the header above). */
+function pointInAnySolidPart(
+  x: number, y: number, z: number,
+  parts: CollisionPart[],
+): boolean {
+  for (const part of parts) {
+    if (Math.abs(x - part.px) < part.hw &&
+        Math.abs(y - part.py) < part.hh &&
+        Math.abs(z - part.pz) < part.hd) return true;
+  }
+  return false;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1924,31 +1971,65 @@ function GamePlayerCharacter({
     _desiredCamPos.current.set(desiredX, desiredY, desiredZ);
 
     // ─── Camera collision (raycast from character to desired cam pos) ───
+    // v13.11 (fix 5): rebuilt - see the v13.11 header at cameraSolidify.
+    // The ray now only skips genuine FLOOR parts (top at foot level,
+    // horizontally under the player), so walls next to the player are
+    // always seen and the camera is always clamped in FRONT of them.
     if (blend < 0.5) { // only in third person
       const fromX = charX, fromY = charY, fromZ = charZ;
-      const dx = desiredX - fromX;
-      const dy = desiredY - fromY;
-      const dz = desiredZ - fromZ;
-      const distToDesired = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (distToDesired > 0.01) {
-        const ndx = dx / distToDesired;
-        const ndy = dy / distToDesired;
-        const ndz = dz / distToDesired;
-        let hitDist = distToDesired;
+      const feetY = playerPos.current[1];
+
+      /** v13.11: nearest unobstructed distance along a ray from the chest
+       *  (Infinity-clear up to maxDist). Shared by the desired-position
+       *  pull-in and the post-spring clamp below, so both obey the same
+       *  skip/obstruction rules. */
+      const castFromChest = (ndx: number, ndy: number, ndz: number, maxDist: number): number => {
+        let hitDist = maxDist;
         for (const part of collisionParts) {
           const { px, py, pz, hw, hh, hd } = part;
-          // Skip the part the player is standing on (otherwise camera snaps to ground)
-          if (Math.abs(px - charX) < hw + 1 && Math.abs(pz - charZ) < hd + 1 &&
-              py + hh <= charY + 0.5) continue;
+          // Skip only parts that genuinely support the player: the top
+          // must sit at foot level (<= feetY + 0.35) AND the part must be
+          // horizontally under the player. (The old check skipped any part
+          // whose top was below chest + 0.5 within a 1-unit radius - a
+          // wall the player walked up to was skipped too, and the camera
+          // sailed through it. That was the boxed-in see-through bug.)
+          if (Math.abs(px - charX) < hw + 0.75 && Math.abs(pz - charZ) < hd + 0.75 &&
+              py + hh <= feetY + 0.35) continue;
+          // The chest itself is inside this part (head poked into a too-low
+          // ceiling, a block placed on the player): FULL obstruction - the
+          // camera may not extend past the body at all this frame.
+          // (Skipping it made the ray sail out the far side and the camera
+          // watched the player THROUGH the ceiling - the acid-shelter bug.)
+          if (Math.abs(charX - px) < hw && Math.abs(charY - py) < hh && Math.abs(charZ - pz) < hd) {
+            hitDist = Math.min(hitDist, 0.15);
+            continue;
+          }
           const t = rayVsAABB(
             fromX, fromY, fromZ, ndx, ndy, ndz,
             px - hw, py - hh, pz - hd,
             px + hw, py + hh, pz + hd,
           );
-          if (t !== null && t < hitDist && t > 0.5) hitDist = t;
+          // v13.11: hits at t <= 0.15 mean the surface is basically at
+          // the chest (pressed against a wall) - still a REAL hit. The
+          // old `t > 0.5` discard is what made corner walls invisible.
+          if (t !== null && t < hitDist && t > 0.15) hitDist = t;
         }
+        return hitDist;
+      };
+
+      const dx = desiredX - fromX;
+      const dy = desiredY - fromY;
+      const dz = desiredZ - fromZ;
+      const distToDesired = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      let raySafeDist = distToDesired;
+      if (distToDesired > 0.01) {
+        const ndx = dx / distToDesired;
+        const ndy = dy / distToDesired;
+        const ndz = dz / distToDesired;
+        const hitDist = castFromChest(ndx, ndy, ndz, distToDesired);
         // Pull camera in if something blocks it (with 0.3 padding)
         const safeDist = Math.max(0.5, hitDist - 0.3);
+        raySafeDist = safeDist;
         if (safeDist < distToDesired) {
           _desiredCamPos.current.set(
             fromX + ndx * safeDist,
@@ -1967,24 +2048,129 @@ function GamePlayerCharacter({
       // cameraSolidify above for how each layer works).
       const pushedDesired = cameraSolidify(
         _desiredCamPos.current.x, _desiredCamPos.current.y, _desiredCamPos.current.z,
-        charX, charY, charZ, playerPos.current[1], collisionParts,
+        charX, charY, charZ, feetY, collisionParts,
       );
       _desiredCamPos.current.set(pushedDesired.x, pushedDesired.y, pushedDesired.z);
+
+      // v13.11: last-resort guarantee. If the solidified DESIRED position
+      // is still inside a solid part (deep-corner convergence failure),
+      // fall back to the raycast-verified safe point on the chest->camera
+      // ray: the segment from the chest up to hitDist provably intersects
+      // no part, so that point is outside everything.
+      if (distToDesired > 0.01 &&
+          pointInAnySolidPart(_desiredCamPos.current.x, _desiredCamPos.current.y, _desiredCamPos.current.z, collisionParts)) {
+        const inv = 1 / distToDesired;
+        const ndx = dx * inv, ndy = dy * inv, ndz = dz * inv;
+        _desiredCamPos.current.set(
+          fromX + ndx * raySafeDist,
+          fromY + ndy * raySafeDist,
+          fromZ + ndz * raySafeDist,
+        );
+      }
     }
 
     // ─── Spring-damper toward desired position (smooth, no jitter) ───
-    const springT = 1 - Math.exp(-18 * dt);
-    camPosRef.current.lerp(_desiredCamPos.current, springT);
+    // v13.11: ASYMMETRIC spring. When the desired position is closer to
+    // the character than the camera currently is (an obstruction pulling
+    // the camera in), converge FAST so the camera never spends frames
+    // inside a wall; when extending back out, keep the gentle rate so
+    // the view glides back instead of whipping. The old single-rate
+    // spring is what made corners "go crazy": it lagged into the wall,
+    // then overshot out of it, over and over.
+    {
+      const curDistToChar = Math.hypot(
+        camPosRef.current.x - charX,
+        camPosRef.current.y - charY,
+        camPosRef.current.z - charZ,
+      );
+      const desDistToChar = Math.hypot(
+        _desiredCamPos.current.x - charX,
+        _desiredCamPos.current.y - charY,
+        _desiredCamPos.current.z - charZ,
+      );
+      const pulling = desDistToChar < curDistToChar - 0.001;
+      const springT = pulling ? 1 - Math.exp(-40 * dt) : 1 - Math.exp(-18 * dt);
+      camPosRef.current.lerp(_desiredCamPos.current, springT);
+    }
 
-    // v13.10: same solid guarantee for the spring state itself - the
-    // exponential lerp can jump a whole 1-unit band in one frame, so the
-    // state is re-solidified every frame too.
     if (blend < 0.5) {
+      const feetY = playerPos.current[1];
+
+      // v13.11: THE CAMERA MAY NEVER END A FRAME BEYOND AN OBSTRUCTION
+      // ALONG ITS OWN DIRECTION FROM THE CHEST. The vector spring above
+      // can jump a whole wall in a single frame (the fast pull-in rate
+      // covers about half the remaining gap); inside-push would then
+      // expel the camera out the FAR side of that wall and it sticks
+      // there, looking at the player THROUGH the wall (the "boxed in"
+      // lockout). Re-cast from the chest toward the spring position and
+      // clamp it back to the unobstructed distance - the segment
+      // chest..hitDist is provably clear, so the camera can never sit on
+      // the wrong side of a wall when the frame ends.
+      {
+        const cdx = camPosRef.current.x - charX;
+        const cdy = camPosRef.current.y - charY;
+        const cdz = camPosRef.current.z - charZ;
+        const camDist = Math.sqrt(cdx * cdx + cdy * cdy + cdz * cdz);
+        if (camDist > 0.6) {
+          const ndx = cdx / camDist, ndy = cdy / camDist, ndz = cdz / camDist;
+          let hitDist = camDist;
+          for (const part of collisionParts) {
+            const { px, py, pz, hw, hh, hd } = part;
+            if (Math.abs(px - charX) < hw + 0.75 && Math.abs(pz - charZ) < hd + 0.75 &&
+                py + hh <= feetY + 0.35) continue;
+            if (Math.abs(charX - px) < hw && Math.abs(charY - py) < hh && Math.abs(charZ - pz) < hd) {
+              hitDist = Math.min(hitDist, 0.15);
+              continue;
+            }
+            const t = rayVsAABB(
+              charX, charY, charZ, ndx, ndy, ndz,
+              px - hw, py - hh, pz - hd,
+              px + hw, py + hh, pz + hd,
+            );
+            if (t !== null && t < hitDist && t > 0.15) hitDist = t;
+          }
+          if (hitDist < camDist) {
+            const d = Math.max(0.5, hitDist - 0.3);
+            camPosRef.current.set(
+              charX + ndx * d,
+              charY + ndy * d,
+              charZ + ndz * d,
+            );
+          }
+        }
+      }
+
+      // v13.10: same solid guarantee for the spring state itself - the
+      // exponential lerp can jump a whole 1-unit band in one frame, so the
+      // state is re-solidified every frame too.
       const pushedSpring = cameraSolidify(
         camPosRef.current.x, camPosRef.current.y, camPosRef.current.z,
-        charX, charY, charZ, playerPos.current[1], collisionParts,
+        charX, charY, charZ, feetY, collisionParts,
       );
       camPosRef.current.set(pushedSpring.x, pushedSpring.y, pushedSpring.z);
+      // v13.11: and if the spring state is STILL inside something (the
+      // corner case no number of pushes can converge), snap it back along
+      // the chest->camera ray. Provably outside every part (see the
+      // last-resort note above).
+      if (pointInAnySolidPart(camPosRef.current.x, camPosRef.current.y, camPosRef.current.z, collisionParts)) {
+        const dx = camPosRef.current.x - charX;
+        const dy = camPosRef.current.y - charY;
+        const dz = camPosRef.current.z - charZ;
+        const len = Math.hypot(dx, dy, dz);
+        if (len > 0.01) {
+          // Walk back along the ray until we're outside (few steps cover
+          // any realistic wall thickness; step 0.25, floor at 0.5).
+          for (let d = Math.max(0.5, len - 0.25); d > 0.4; d -= 0.25) {
+            const px2 = charX + (dx / len) * d;
+            const py2 = charY + (dy / len) * d;
+            const pz2 = charZ + (dz / len) * d;
+            if (!pointInAnySolidPart(px2, py2, pz2, collisionParts)) {
+              camPosRef.current.set(px2, py2, pz2);
+              break;
+            }
+          }
+        }
+      }
     }
 
     // ─── Look target (blend third-person look at char, first-person look forward) ───
@@ -2879,8 +3065,21 @@ export function StudioPlayViewport({
     // Wire the sound sink (the manager calls playSoundCb for place/break/
     // zombie/disaster cues) + start the build phase now callbacks are live.
     m.setPlaySound((name, vol) => { void playSound(name, vol); });
+    // pass 12 (fix 3): multiplayer. While a gamehost session is live the
+    // manager runs from the server's bts:state snapshots and forwards
+    // place/break/rotate/claim requests (see lib/bts-net). Test Play and
+    // offline sessions stay on the full local simulation.
+    const unsubState = onBtsServerState((s) => m.applyServerState(s));
+    const unsubLink = onBtsLink((linked) => m.setNetwork(linked ? sendBtsAction : null));
+    m.setNetwork(isBtsLinked() ? sendBtsAction : null);
     m.tryStart();
-    return () => { m.stop(); delete (window as any).__btsManager; };
+    return () => {
+      unsubState();
+      unsubLink();
+      m.setNetwork(null);
+      m.stop();
+      delete (window as any).__btsManager;
+    };
   }, [btsActive]);
 
   // Use-tool input: E key + left mouse click in the world (pass 4: the

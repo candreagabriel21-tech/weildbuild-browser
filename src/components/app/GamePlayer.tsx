@@ -30,6 +30,7 @@ import { weildCodeEngine } from "@/lib/weildcode-engine";
 import {
   setStateSender, setClickSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
+import { attachBtsSocket, detachBtsSocket } from "@/lib/bts-net";
 import { playSound, playClickSound } from "@/lib/sounds";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -279,8 +280,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // are also 100% local - they have no DB row, so no instance can ever be
   // placed for them; the join POST would 404 and the player would hang on
   // the loading curtain. They run the full local engine path instead.
-  // Normal published games are completely unaffected.
-  const isEmbeddedGame = !!game.game_mode || (game.id || "").startsWith("preadded-");
+  // v7.1 pass 12 (fix 3): BUILD TO SURVIVE is the exception - it is now a
+  // REAL multiplayer game. The Main Server places instances for its
+  // preadded id and the gamehost runs the BTS room sim (phases, disasters,
+  // zombies, hp, claims); this client connects exactly like a published
+  // game and the BTS manager switches to network mode (see lib/bts-net).
+  const isBtsMultiplayer = !isTestPlay && game.id === "preadded-build-to-survive";
+  const isEmbeddedGame = (!!game.game_mode || (game.id || "").startsWith("preadded-")) && !isBtsMultiplayer;
   const isMultiplayerSession = !isTestPlay && !isEmbeddedGame;
   useEffect(() => {
     if (!isMultiplayerSession) return;
@@ -1214,6 +1220,12 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     gameSocket.on("game:message", handleGameMessage);
     gameSocket.on("game:worldState", handleWorldState);
 
+    // v7.1 pass 12 (fix 3): Build to Survive multiplayer - hand the live
+    // socket to the BTS net bridge. The manager (via StudioPlayViewport)
+    // picks it up, switches to network mode and starts consuming
+    // bts:state snapshots. No-op for every other game.
+    attachBtsSocket(gameSocket, instanceId ?? null);
+
     // Route the local character's 0.25 s state reports to the authority
     // (v6.2.6: the client owns its character's movement; the server
     // relays this to everyone else after its light checks).
@@ -1243,6 +1255,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       gameSocket.emit("game:leave", { instanceId, gameId: game.id });
       setStateSender(null);
       setClickSender(null);
+      detachBtsSocket();
       gameSocket.off("connect", doJoin);
       gameSocket.off("game:players", handlePlayers);
       gameSocket.off("game:playerJoined", handlePlayerJoined);

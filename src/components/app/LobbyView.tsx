@@ -90,7 +90,9 @@ const PRE_ADDED_GAMES: PreAddedGame[] = [
     name: BUILD_TO_SURVIVE_NAME,
     description: BUILD_TO_SURVIVE_DESC,
     thumbnail: BUILD_TO_SURVIVE_THUMB,
-    multiplayer: false,
+    // pass 12 (fix 3): real multiplayer - up to 4 players share one
+    // server-run arena (phases/disasters/zombies are server-authoritative).
+    multiplayer: true,
     maxPlayers: BUILD_TO_SURVIVE_MAX_PLAYERS,
     studioState: BUILD_TO_SURVIVE_ARENA,
     gameMode: 'build-to-survive',

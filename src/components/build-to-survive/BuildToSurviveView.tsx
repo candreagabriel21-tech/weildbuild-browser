@@ -5,8 +5,9 @@
 //  - BuildToSurviveScene (in-Canvas): ticks the manager each frame, renders
 //    the zombies, the 7 disaster visuals, the placement ghost, the LIVE
 //    held tool (hammer/pickaxe/wrench glued to the player's raised fist),
-//    the plot-claim labels above the 4 marker blocks, and a canvas tap
-//    router (Minecraft-style click-to-place/break/select on any face).
+//    the plot-claim labels above the 4 marker blocks, and a canvas pointer
+//    router (Minecraft-style click-anywhere-to-place/break/select: the
+//    action ray goes through the actual click position, not the crosshair).
 //  - BuildToSurviveHud (DOM): the 3-tool hotbar with LIVE 3D previews,
 //    the part-menu popup, the wrench rotate controls, the proximity
 //    claim pop-up, the build timer + disaster banner.
@@ -169,30 +170,51 @@ function BtsAimSync() {
   return null;
 }
 
-/** Canvas tap router (pass 11): a tap (pointerdown+up with < 12px move and
- *  < 400ms) on the 3D viewport fires manager.triggerAction() - Minecraft-
- *  style click-to-place/break/select anywhere. Drags (camera look) don't. */
+/** Canvas pointer router (pass 12, fix 4): the aim ray goes through the
+ *  POINTER position - "click anywhere to place, delete and select".
+ *  Pointer moves update the manager's aim point (so the ghost preview
+ *  always sits under the cursor/finger), and a tap (pointerdown+up with
+ *  < 12px move and < 400ms) fires manager.triggerAction(nx, ny) with the
+ *  tap's canvas NDC. Drags (camera look) don't trigger anything. */
 function BtsClickRouter({ manager }: { manager: BuildToSurviveManager }) {
   const { gl } = useThree();
   useEffect(() => {
     const el = gl.domElement;
+    const toNdc = (clientX: number, clientY: number) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+        y: -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+      };
+    };
     let down: { x: number; y: number; t: number } | null = null;
     const onDown = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
       if (e.button !== 0 && e.pointerType === 'mouse') return; // left mouse only
+      const ndc = toNdc(e.clientX, e.clientY);
+      manager.setPointerNdc(ndc.x, ndc.y); // ghost snaps to the press point
       down = { x: e.clientX, y: e.clientY, t: Date.now() };
     };
+    const onMove = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
+      const ndc = toNdc(e.clientX, e.clientY);
+      manager.setPointerNdc(ndc.x, ndc.y);
+    };
     const onUp = (e: PointerEvent) => {
-      if (!down) return;
+      if (!down || !e.isPrimary) return;
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       const dt = Date.now() - down.t;
       down = null;
       if (Math.hypot(dx, dy) > 12 || dt > 400) return; // a drag, not a tap
-      manager.triggerAction();
+      const ndc = toNdc(e.clientX, e.clientY);
+      manager.triggerAction(ndc.x, ndc.y);
     };
     el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => {
       el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
   }, [gl, manager]);
@@ -391,20 +413,29 @@ const BTS_CLAIM_MARKERS: { plotId: string; pos: [number, number, number] }[] = [
   { plotId: 'plot2', pos: [3, 1, 3] },   // green
 ];
 function PlotClaimLabels({ manager }: { manager: BuildToSurviveManager }) {
-  const [info, setInfo] = useState<{ claimedPlotId: string | null; claimerName: string }>({ claimedPlotId: null, claimerName: '' });
+  // pass 12 (fix 3): the labels show EVERY plot's claim state from the
+  // server-synced claims map (plotId -> username) - in multiplayer you
+  // see who claimed which plot, not just your own.
+  const [info, setInfo] = useState<{ claims: Record<string, string> }>({ claims: {} });
   useEffect(() => {
     const iv = setInterval(() => {
       const s = manager.getSnapshot();
-      setInfo(prev => (prev.claimedPlotId === s.claimedPlotId && prev.claimerName === s.claimerName)
-        ? prev : { claimedPlotId: s.claimedPlotId, claimerName: s.claimerName });
+      const claims = s.claims || {};
+      setInfo(prev => {
+        const prevKeys = Object.keys(prev.claims);
+        const same = prevKeys.length === Object.keys(claims).length &&
+          prevKeys.every(k => prev.claims[k] === claims[k]);
+        return same ? prev : { claims };
+      });
     }, 150);
     return () => clearInterval(iv);
   }, [manager]);
   return (
     <>
       {BTS_CLAIM_MARKERS.map(m => {
-        const claimed = info.claimedPlotId === m.plotId;
-        const text = claimed ? `Plot claimed by: ${info.claimerName || 'You'}` : 'Plot not claimed';
+        const claimer = info.claims[m.plotId];
+        const claimed = !!claimer;
+        const text = claimed ? `Plot claimed by: ${claimer}` : 'Plot not claimed';
         return (
           <Html key={m.plotId} position={[m.pos[0], m.pos[1] + 1.4, m.pos[2]]} center distanceFactor={9} zIndexRange={[20, 0]}>
             <div style={{
@@ -509,10 +540,16 @@ export function BuildToSurviveHud({
       {/* ── Top-center: phase timer / disaster banner (NO start-disaster button) ── */}
       <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1">
         {phase === 'build' && (
-          <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto" style={{ border: '2px solid #241e63' }}>
+          <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto flex items-center gap-2" style={{ border: '2px solid #241e63' }}>
             <span className="text-sm font-bold text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>
               Build · {fmtTime(snap.buildTimer)}
             </span>
+            {/* pass 12 (fix 3): who's in the room (server-synced). */}
+            {snap.onlineCount > 1 && (
+              <span className="text-[10px] font-bold text-[#9fd0ff]">
+                {snap.onlineCount} players
+              </span>
+            )}
           </div>
         )}
         {phase === 'disaster' && (
@@ -663,23 +700,35 @@ function BtsToolPreview({ tool }: { tool: BtsToolId }) {
     const model = BTS_TOOL_MODELS[tool];
     const scene = new THREE.Scene();
     scene.background = null;
-    const cam = model.previewCam;
-    const look = model.previewLook;
-    const key = new THREE.DirectionalLight(0xffffff, 1.6);
-    key.position.set(cam[0] * 2, cam[1] * 2 + 1, cam[2] * 2);
-    scene.add(key);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    // pass 12 (fix 2): handScale sizes the tool IN THE HAND only - the
+    // inventory preview renders the model at its authored proportions and
+    // AUTO-FITS the camera to the model's bounding box, so every tool
+    // fills a consistent ~80% of the 96px canvas. The old code applied
+    // handScale (1.4-1.6x) inside a fixed close-up camera, which made the
+    // tools blow up gigantic and crop out of the frame.
     const holder = new THREE.Group();
-    holder.position.set(look[0], look[1], look[2]);
-    const scale = model.handScale ?? 1;
-    holder.scale.setScalar(scale);
     btsBuildPartMeshes(holder, model.parts);
     scene.add(holder);
+    // Measure the real model and frame it (works for any tool size).
+    const box = new THREE.Box3().setFromObject(holder);
+    const center = box.getCenter(new THREE.Vector3());
+    const sizeV = box.getSize(new THREE.Vector3());
+    const radius = Math.max(sizeV.x, sizeV.y, sizeV.z) / 2 || 0.5;
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+    const fovRad = THREE.MathUtils.degToRad(35);
+    // Distance at which a sphere of `radius` fills the 35-degree frame;
+    // x1.25 padding leaves a comfortable margin (=> ~80% fill).
+    const dist = (radius / Math.sin(fovRad / 2)) * 1.25;
+    // Keep the classic 3/4 studio view direction, reframed on the model.
+    const viewDir = new THREE.Vector3(0.9, 0.6, 1.1).normalize();
+    camera.position.copy(center).addScaledVector(viewDir, dist);
+    camera.lookAt(center);
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.copy(camera.position).add(new THREE.Vector3(0, 1, 0));
+    scene.add(key);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setSize(96, 96);
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
-    camera.position.set(cam[0], cam[1], cam[2]);
-    camera.lookAt(look[0], look[1], look[2]);
     renderer.render(scene, camera);
     const url = renderer.domElement.toDataURL('image/png');
     // Free GPU resources immediately (the image is cached as a data URL).

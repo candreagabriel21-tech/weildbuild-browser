@@ -36,29 +36,73 @@ for (const o of BUILD_TO_SURVIVE_ARENA.objects) {
   if (isClaimMarker) (o as any).rules = [];
 }
 
-// ─── pass 11: restore the decorative character statue at spawn (Head /
-// Face / Torso / LeftArm / RightArm / LeftLeg / RightLeg). The arena
-// generation had stripped it "so the spawn pad is clean", but the owner's
-// original world file includes it - that was the "character components
-// missing in world file" report. All 7 parts are anchored + non-colliding,
-// so they're purely visual (the player spawns above at y=3 and the parts
-// don't block movement or placement). isCharacterPart forces them visible. ───
-const BTS_STATUE_PARTS: any[] = [
-  { id: 'bts_statue_head',  name: 'Head',     position: { x: 0, y: 1.7549, z: 0 },            size: { x: 0.4902, y: 0.4902, z: 0.4706 }, color: '#f5f0e6' },
-  { id: 'bts_statue_face',  name: 'Face',     position: { x: 0, y: 1.7549, z: 0.2373 },       size: { x: 0.4657, y: 0.4657, z: 0.05 },    color: '#f5f0e6' },
-  { id: 'bts_statue_torso', name: 'Torso',    position: { x: 0, y: 1.0784, z: 0 },            size: { x: 0.6863, y: 0.7843, z: 0.4706 }, color: '#CC0000' },
-  { id: 'bts_statue_larm',  name: 'LeftArm',  position: { x: -0.5304, y: 1.0686, z: 0 },      size: { x: 0.3431, y: 0.7647, z: 0.3922 }, color: '#f5f0e6' },
-  { id: 'bts_statue_rarm',  name: 'RightArm', position: { x: 0.5304, y: 1.0686, z: 0 },       size: { x: 0.3431, y: 0.7647, z: 0.3922 }, color: '#f5f0e6' },
-  { id: 'bts_statue_lleg',  name: 'LeftLeg',  position: { x: -0.1912, y: 0.3431, z: 0 },      size: { x: 0.3431, y: 0.6863, z: 0.3922 }, color: '#2196F3' },
-  { id: 'bts_statue_rleg',  name: 'RightLeg', position: { x: 0.1912, y: 0.3431, z: 0 },       size: { x: 0.3431, y: 0.6863, z: 0.3922 }, color: '#2196F3' },
+// ─── pass 12 (fix 1): the ACTUAL character parts from the owner's updated
+// Start.wbworld, verbatim (ids, positions, sizes, colors and flags). The
+// previous pass re-created them as hardcoded "statue" parts WITHOUT
+// characterPartType / modifyColorToAvatar / modifyFaceToAvatar, so the Face
+// part rendered as a plain box instead of the face decal, avatar shirt /
+// pants colors never applied in play mode, and the ids no longer matched
+// the world file. All 7 parts are anchored + non-colliding, so they're
+// purely visual (the player spawns above at y=3 and the parts don't block
+// movement or placement). isCharacterPart forces them visible. ───
+const BTS_CHARACTER_PARTS: any[] = [
+  {
+    id: 'obj_1793470611033_9jlu4ht', name: 'Head', type: 'Block',
+    position: { x: 0, y: 1.754901960784314, z: 0 },
+    size: { x: 0.4901960784313726, y: 0.4901960784313726, z: 0.4705882352941177 },
+    rotation: { x: 0, y: 0, z: 0 }, color: '#f5f0e6',
+    characterPartType: 'head', modifyColorToAvatar: true, modifyFaceToAvatar: false,
+  },
+  {
+    id: 'obj_1793470611033_0ok5xx3', name: 'Face', type: 'Block',
+    position: { x: 0, y: 1.754901960784314, z: 0.23729411764705885 },
+    size: { x: 0.46568627450980393, y: 0.46568627450980393, z: 0.05 },
+    rotation: { x: 0, y: 0, z: 0 }, color: '#f5f0e6',
+    characterPartType: 'face', modifyColorToAvatar: true, modifyFaceToAvatar: true,
+  },
+  {
+    id: 'obj_1793470611033_eglfx2i', name: 'Torso', type: 'Block',
+    position: { x: 0, y: 1.0784313725490198, z: 0 },
+    size: { x: 0.6862745098039217, y: 0.7843137254901962, z: 0.4705882352941177 },
+    rotation: { x: 0, y: 0, z: 0 }, color: '#CC0000',
+    characterPartType: 'torso', modifyColorToAvatar: true, modifyFaceToAvatar: false,
+  },
+  {
+    id: 'obj_1793470611033_mqdw2jq', name: 'LeftArm', type: 'Block',
+    position: { x: -0.5303921568627452, y: 1.0686274509803924, z: 0 },
+    size: { x: 0.34313725490196084, y: 0.7647058823529412, z: 0.3921568627450981 },
+    rotation: { x: 0, y: 0, z: 0 }, color: '#f5f0e6',
+    characterPartType: 'leftArm', modifyColorToAvatar: true, modifyFaceToAvatar: false,
+  },
+  {
+    id: 'obj_1793470611033_h55rnou', name: 'RightArm', type: 'Block',
+    position: { x: 0.5303921568627452, y: 1.0686274509803924, z: 0 },
+    size: { x: 0.34313725490196084, y: 0.7647058823529412, z: 0.3921568627450981 },
+    rotation: { x: 0, y: 0, z: 0 }, color: '#f5f0e6',
+    characterPartType: 'rightArm', modifyColorToAvatar: true, modifyFaceToAvatar: false,
+  },
+  {
+    id: 'obj_1793470611033_rhfvdwd', name: 'LeftLeg', type: 'Block',
+    position: { x: -0.19117647058823534, y: 0.34313725490196084, z: 0 },
+    size: { x: 0.34313725490196084, y: 0.6862745098039217, z: 0.3921568627450981 },
+    rotation: { x: 0, y: 0, z: 0 }, color: '#2196F3',
+    characterPartType: 'leftLeg', modifyColorToAvatar: true, modifyFaceToAvatar: false,
+  },
+  {
+    id: 'obj_1793470611033_z347vlz', name: 'RightLeg', type: 'Block',
+    position: { x: 0.19117647058823534, y: 0.34313725490196084, z: 0 },
+    size: { x: 0.34313725490196084, y: 0.6862745098039217, z: 0.3921568627450981 },
+    rotation: { x: 0, y: 0, z: 0 }, color: '#2196F3',
+    characterPartType: 'rightLeg', modifyColorToAvatar: true, modifyFaceToAvatar: false,
+  },
 ].map(p => ({
-  ...p, type: 'Block', rotation: { x: 0, y: 0, z: 0 }, material: 'Plastic',
+  ...p, material: 'Plastic',
   transparency: 0, reflectance: 0, anchored: true, canCollide: false,
   friction: 0.5, elasticity: 0.2, density: 1, bodyMovers: [], effects: [],
   isSpawnPoint: false, isBaseplate: false, children: [], parentId: null,
   isCharacterPart: true, showInWorld: true,
 }));
-for (const p of BTS_STATUE_PARTS) BUILD_TO_SURVIVE_ARENA.objects.push(p);
+for (const p of BTS_CHARACTER_PARTS) BUILD_TO_SURVIVE_ARENA.objects.push(p);
 
 // ─── Catalog metadata ───
 export const BUILD_TO_SURVIVE_NAME = 'Build to Survive';
