@@ -87,6 +87,50 @@ export const BTS_HAMMER: BtsItemModel = {
   ]
 };
 
+// ─── pass 11: the Pickaxe + Wrench tools (modeled on the hammer: a handle
+// anchored at the origin so the held-tool renderer puts the grip in the
+// fist, plus a recognizable head). Sizes are FULL extents, rot is Euler XYZ
+// degrees, colors are hex - same conventions as BTS_HAMMER. ───
+export const BTS_PICKAXE: BtsItemModel = {
+  "anchor": "handle",
+  "handScale": 1.5,
+  "parts": [
+    { "name": "handle", "type": "Block", "pos": [0, 0, 0], "size": [0.1, 1, 0.1], "rot": [0, 0, 0], "color": "#7A4A1E" },
+    { "name": "ferrule", "type": "Block", "pos": [0, 0.3, 0], "size": [0.14, 0.1, 0.14], "rot": [0, 0, 0], "color": "#5a5a5a" },
+    { "name": "head", "type": "Block", "pos": [0, 0.38, 0], "size": [0.62, 0.13, 0.13], "rot": [0, 0, 0], "color": "#C0C0C0" }
+  ],
+  "previewCam": [0.9, 0.6, 1.1],
+  "previewLook": [0, 0.15, 0]
+};
+
+export const BTS_WRENCH: BtsItemModel = {
+  "anchor": "handle",
+  "handScale": 1.4,
+  "parts": [
+    { "name": "handle", "type": "Block", "pos": [0, 0, 0], "size": [0.1, 1, 0.1], "rot": [0, 0, 0], "color": "#9a9a9a" },
+    { "name": "ferrule", "type": "Block", "pos": [0, 0.3, 0], "size": [0.14, 0.1, 0.14], "rot": [0, 0, 0], "color": "#6a6a6a" },
+    { "name": "jaw_left", "type": "Block", "pos": [-0.11, 0.43, 0], "size": [0.1, 0.28, 0.12], "rot": [0, 0, 0], "color": "#9a9a9a" },
+    { "name": "jaw_right", "type": "Block", "pos": [0.11, 0.43, 0], "size": [0.1, 0.28, 0.12], "rot": [0, 0, 0], "color": "#9a9a9a" },
+    { "name": "jaw_top", "type": "Block", "pos": [0, 0.55, 0], "size": [0.32, 0.08, 0.12], "rot": [0, 0, 0], "color": "#9a9a9a" }
+  ],
+  "previewCam": [0.9, 0.6, 1.1],
+  "previewLook": [0, 0.2, 0]
+};
+
+// ─── Tool catalog (the hotbar iterates this). The held-tool renderer looks
+// up the model by id via BTS_TOOL_MODELS. ───
+export type BtsToolId = 'hammer' | 'pickaxe' | 'wrench';
+export const BTS_TOOL_MODELS: Record<BtsToolId, BtsItemModel> = {
+  hammer: BTS_HAMMER,
+  pickaxe: BTS_PICKAXE,
+  wrench: BTS_WRENCH,
+};
+export const BTS_TOOLS: { id: BtsToolId; label: string; hotkey: string }[] = [
+  { id: 'hammer', label: 'Hammer', hotkey: '1' },
+  { id: 'pickaxe', label: 'Pickaxe', hotkey: '2' },
+  { id: 'wrench', label: 'Wrench', hotkey: '3' },
+];
+
 // ─── Buildable part catalog: 10 colors x 3 shapes = 30 parts ───
 export type BtsPartShape = 'Block' | 'Sphere' | 'Wedge';
 export interface BtsPartDef {

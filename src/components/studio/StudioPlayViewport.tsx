@@ -84,9 +84,11 @@ import {
   BuildToSurviveHud,
   useBtsSnapshot,
 } from '@/components/build-to-survive/BuildToSurviveView';
+import { BuildToSurviveMusic } from '@/components/build-to-survive/BuildToSurviveMusic';
 import {
   BuildToSurviveManager,
   BTS_PLAYER_BRIDGE,
+  BTS_ARM_OVERRIDE,
 } from '@/lib/build-to-survive';
 import {
   mobileInputRef,
@@ -2045,7 +2047,7 @@ function GamePlayerCharacter({
         walkPhaseRef={walkPhase}
         isJumpingRef={isJumping}
         playMode={true}
-        rightArmRotationRef={gameMode === 'tower-sword-fight' ? TSF_ARM_OVERRIDE : undefined}
+        rightArmRotationRef={gameMode === 'tower-sword-fight' ? TSF_ARM_OVERRIDE : gameMode === 'build-to-survive' ? BTS_ARM_OVERRIDE : undefined}
       />
     </group>
   );
@@ -2733,6 +2735,8 @@ export function StudioPlayViewport({
   const { user: authUser } = useAuth();
   useEffect(() => {
     try { weildCodeEngine.setLocalUsername(authUser?.username); } catch { /* ignore */ }
+    // pass 11: the BTS manager uses the same username for the plot-claim labels.
+    try { btsManagerRef.current?.setLocalUsername(authUser?.username || 'You'); } catch { /* ignore */ }
   }, [authUser?.username]);
   useEffect(() => {
     if (onHPChange) onHPChange(characterHealth, characterMaxHealth);
@@ -3053,9 +3057,13 @@ export function StudioPlayViewport({
 
       {/* v7.1 pass 10: Build to Survive HUD (hammer hotbar + part-menu
           popup + place/break controls + plot claim + build timer +
-          disaster banner). Out-of-Canvas DOM; returns null when inactive. */}
+          disaster banner). Out-of-Canvas DOM; returns null when inactive.
+          pass 11: + background music player (mirrors TowerSwordFightMusic). */}
       {btsActive && (
-        <BuildToSurviveHud active={btsActive} manager={btsManagerRef.current} snap={btsSnap} />
+        <>
+          <BuildToSurviveHud active={btsActive} manager={btsManagerRef.current} snap={btsSnap} />
+          <BuildToSurviveMusic active={btsActive} />
+        </>
       )}
 
       {/* 1.0.1: the classic game loading curtain - the ONLY loading screen

@@ -3,12 +3,17 @@
 // ═══════════════════════════════════════════════════════════════════
 // Mirrors the Tower Sword Fight view split:
 //  - BuildToSurviveScene (in-Canvas): ticks the manager each frame, renders
-//    the zombies, the 7 disaster visuals, and the placement ghost.
-//  - BuildToSurviveHud (DOM): the hammer hotbar + part-menu popup, place /
-//    break controls, plot claim, build timer, disaster banner, stats.
+//    the zombies, the 7 disaster visuals, the placement ghost, the LIVE
+//    held tool (hammer/pickaxe/wrench glued to the player's raised fist),
+//    the plot-claim labels above the 4 marker blocks, and a canvas tap
+//    router (Minecraft-style click-to-place/break/select on any face).
+//  - BuildToSurviveHud (DOM): the 3-tool hotbar with LIVE 3D previews,
+//    the part-menu popup, the wrench rotate controls, the proximity
+//    claim pop-up, the build timer + disaster banner.
 //
 // Placed blocks are studio objects (addObject) so PartMesh renders them -
-// this file only renders the GHOST preview of the next placement.
+// this file only renders the GHOST preview of the next placement + the
+// floating claim labels.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -17,10 +22,13 @@ import * as THREE from 'three';
 import { WeildBuildCharacter } from '@/components/shared/WeildBuildCharacter';
 import type { AvatarData } from '@/lib/store';
 import {
-  BuildToSurviveManager, BTS_PLAYER_BRIDGE, BTS_AIM, setBtsAimCamera, BTS_ZOMBIE_AVATAR,
+  BuildToSurviveManager, BTS_PLAYER_BRIDGE, BTS_AIM, setBtsAimCamera, BTS_ZOMBIE_AVATAR, BTS_ARM_OVERRIDE,
   type BtsSnapshot,
 } from '@/lib/build-to-survive';
-import { BTS_PARTS, BTS_COLORS, BTS_SHAPES, BTS_HAMMER, type BtsPartShape } from '@/data/buildToSurviveItems';
+import {
+  BTS_PARTS, BTS_SHAPES, BTS_TOOLS, BTS_TOOL_MODELS,
+  type BtsPartShape, type BtsItemPart, type BtsItemModel, type BtsToolId,
+} from '@/data/buildToSurviveItems';
 import { BTS_PLOTS, BTS_DISASTER_NAMES, type BtsDisasterId } from '@/data/buildToSurviveArena';
 
 // ─── Geometry helpers (Block / Sphere / Wedge; sizes are FULL extents) ───
@@ -34,18 +42,13 @@ function partGeo(shape: BtsPartShape, sx = 1, sy = 1, sz = 1): THREE.BufferGeome
     const g = new THREE.BufferGeometry();
     const hx = sx / 2, hy = sy / 2, hz = sz / 2;
     const verts = new Float32Array([
-      // back face (full square, at -hz)
       -hx,-hy,-hz,  hx,-hy,-hz,  hx, hy,-hz,
       -hx,-hy,-hz,  hx, hy,-hz,  -hx, hy,-hz,
-      // slope (from top-back to bottom-front)
       -hx, hy,-hz,  hx, hy,-hz,  -hx,-hy, hz,
       -hx,-hy, hz,  hx, hy,-hz,   hx,-hy, hz,
-      // bottom
       -hx,-hy,-hz,  -hx,-hy, hz,  hx,-hy,-hz,
-      -hx,-hy, hz,   hx,-hy, hz,  hx,-hy,-hz,
-      // right side
+      -hx,-hy, hz,  hx,-hy, hz,  hx,-hy,-hz,
       hx,-hy,-hz,   hx,-hy, hz,   hx, hy,-hz,
-      // left side
       -hx, hy,-hz,  -hx,-hy, hz,  -hx,-hy,-hz,
     ]);
     g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
@@ -55,23 +58,144 @@ function partGeo(shape: BtsPartShape, sx = 1, sy = 1, sz = 1): THREE.BufferGeome
   return new THREE.BoxGeometry(sx, sy, sz);
 }
 
-// Arm-override angles for the zombie's reaching + swing (mirror TSF).
-const ARM_HOLD = -Math.PI / 2;     // arm forward (reaching)
-const CHOP_FROM = -2.2, CHOP_TO = -0.6;
+// ─── Character rig constants (mirror WeildBuildCharacter exactly, so the
+// fist position computed here matches the rendered arm - same as TSF) ───
+const S = 2.0 / 2.55;
+const LEG_HEIGHT = 0.875 * S;
+const TORSO_HEIGHT = 1.0 * S;
+const TORSO_WIDTH = 0.875 * S;
+const ARM_WIDTH = 0.4375 * S;
+const ARM_HEIGHT = 0.975 * S;
+const ARM_GAP = 0.02 * S;
+const SHOULDER_X = -(TORSO_WIDTH / 2 + ARM_WIDTH / 2 + ARM_GAP);
+const SHOULDER_Y = LEG_HEIGHT + TORSO_HEIGHT; // arm pivot (top of arm)
+const HAND_LEN = ARM_HEIGHT - 0.08;
+
+/** FIST position in character-local space for a given right-arm theta. */
+function tsfFistLocal(theta: number): [number, number, number] {
+  return [SHOULDER_X, SHOULDER_Y - HAND_LEN * Math.cos(theta), -HAND_LEN * Math.sin(theta)];
+}
+/** Tool orientation for a given arm theta (perpendicular to the forearm). */
+function tsfToolAngleFor(theta: number): number {
+  return theta + Math.PI / 2;
+}
+const ARM_HOLD = -Math.PI / 2;          // Roblox-style: arm forward, 90° up
+const CHOP_FROM = -2.2, CHOP_TO = -0.6; // (zombie swing only)
+
+// ─── Tool model renderer (mirrors TSFToolModel; BtsItemPart ≡ TSFItemPart) ───
+
+/** Geometry for one item part (Block/Sphere/Cylinder/Wedge; full extents). */
+function itemPartGeometry(part: BtsItemPart): THREE.BufferGeometry {
+  const x = part.size[0], y = part.size[1], z = part.size[2];
+  switch (part.type) {
+    case 'Sphere': return new THREE.SphereGeometry(Math.max(x, y, z) / 2, 18, 14);
+    case 'Cylinder': return new THREE.CylinderGeometry(x / 2, z / 2, y, 14);
+    case 'Wedge': return partGeo('Wedge', x, y, z);
+    default: return new THREE.BoxGeometry(x, y, z);
+  }
+}
+
+function BtsItemPartMesh({ part }: { part: BtsItemPart }) {
+  const geometry = useMemo(() => itemPartGeometry(part), [part]);
+  useEffect(() => { return () => { geometry.dispose(); }; }, [geometry]);
+  return (
+    <mesh
+      position={part.pos}
+      rotation={[part.rot[0] * Math.PI / 180, part.rot[1] * Math.PI / 180, part.rot[2] * Math.PI / 180]}
+      castShadow
+    >
+      <primitive object={geometry} attach="geometry" />
+      <meshStandardMaterial color={part.color} roughness={0.55} metalness={0.15} />
+    </mesh>
+  );
+}
+
+/** Renders one of the owner's tool models (hammer/pickaxe/wrench) at the
+ *  group origin, scaled by the model's handScale (like TSFToolModel). */
+function BtsToolModel({ tool }: { tool: BtsToolId }) {
+  const model: BtsItemModel = BTS_TOOL_MODELS[tool];
+  const scale = model.handScale ?? 1;
+  return (
+    <group scale={[scale, scale, scale]}>
+      {model.parts.map((part) => <BtsItemPartMesh key={part.name} part={part} />)}
+    </group>
+  );
+}
+
+/**
+ * The player's held tool (pass 11): the REAL model glued to the raised
+ * right fist, Roblox-style - mirrors TSF's PlayerHeldTool. The group
+ * follows BTS_PLAYER_BRIDGE's live transform; the right-arm override is
+ * published via BTS_ARM_OVERRIDE (read by WeildBuildCharacter); the camera
+ * pitch layers onto the fist so the tool points where you look.
+ */
+function BtsPlayerHeldTool({ tool }: { tool: BtsToolId }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const fistRef = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const g = groupRef.current, fg = fistRef.current;
+    if (!g || !fg) return;
+    g.position.set(BTS_PLAYER_BRIDGE.x, BTS_PLAYER_BRIDGE.y, BTS_PLAYER_BRIDGE.z);
+    g.rotation.y = BTS_PLAYER_BRIDGE.bodyYaw;
+    const theta = ARM_HOLD;
+    BTS_ARM_OVERRIDE.current = theta;
+    fg.position.set(...tsfFistLocal(theta));
+    // Derive pitch from the bridge camDir (BTS bridge has no separate cam vec).
+    const d = BTS_PLAYER_BRIDGE.camDir;
+    const horiz = Math.hypot(d[0], d[2]) || 1e-6;
+    const pitch = Math.atan2(d[1], horiz); // + looking up
+    fg.rotation.x = tsfToolAngleFor(theta) - pitch;
+  });
+  useEffect(() => { return () => { BTS_ARM_OVERRIDE.current = null; }; }, [tool]);
+  return (
+    <group ref={groupRef}>
+      <group ref={fistRef}>
+        <BtsToolModel tool={tool} />
+      </group>
+    </group>
+  );
+}
 
 // ═══════════════════════════════════════════════════════════════════
 // In-Canvas
 // ═══════════════════════════════════════════════════════════════════
 
-/** Stashes the live R3F camera so the out-of-Canvas HUD can raycast (unused
- *  for placement now - the ghost uses the player bridge - but kept for parity
- *  with TSF and future mouse-pick). */
 function BtsAimSync() {
   const { camera, gl } = useThree();
   useEffect(() => {
     setBtsAimCamera(camera, gl.domElement);
     return () => setBtsAimCamera(null, null);
   }, [camera, gl]);
+  return null;
+}
+
+/** Canvas tap router (pass 11): a tap (pointerdown+up with < 12px move and
+ *  < 400ms) on the 3D viewport fires manager.triggerAction() - Minecraft-
+ *  style click-to-place/break/select anywhere. Drags (camera look) don't. */
+function BtsClickRouter({ manager }: { manager: BuildToSurviveManager }) {
+  const { gl } = useThree();
+  useEffect(() => {
+    const el = gl.domElement;
+    let down: { x: number; y: number; t: number } | null = null;
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return; // left mouse only
+      down = { x: e.clientX, y: e.clientY, t: Date.now() };
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!down) return;
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      const dt = Date.now() - down.t;
+      down = null;
+      if (Math.hypot(dx, dy) > 12 || dt > 400) return; // a drag, not a tap
+      manager.triggerAction();
+    };
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [gl, manager]);
   return null;
 }
 
@@ -91,9 +215,7 @@ function ZombieAvatar({ id, manager }: { id: number; manager: BuildToSurviveMana
     g.visible = true;
     g.position.set(z.x, z.y, z.z);
     g.rotation.y = z.yaw;
-    // walk shimmy while chasing
     walkPhaseRef.current = (Math.sin(Date.now() / 120 + id) + 1) / 2;
-    // arm: reaching forward, chops on swing
     if (z.swingT > 0) {
       const t = 1 - z.swingT;
       armBox.current = CHOP_FROM + (CHOP_TO - CHOP_FROM) * t;
@@ -120,7 +242,6 @@ function DisasterVisuals({ manager }: { manager: BuildToSurviveManager }) {
   const metsRef = useRef<THREE.Group>(null);
   const explRef = useRef<THREE.Group>(null);
 
-  // Rain points (static positions, recycled as the disaster runs).
   const rainGeo = useMemo(() => {
     const n = 600;
     const arr = new Float32Array(n * 3);
@@ -161,7 +282,6 @@ function DisasterVisuals({ manager }: { manager: BuildToSurviveManager }) {
       tornadoRef.current.visible = on;
       if (on && d.tornado) tornadoRef.current.position.set(d.tornado.x, 0, d.tornado.z);
     }
-    // meteorites + explosions: rebuild children each frame (small counts).
     if (metsRef.current) {
       metsRef.current.clear();
       const geo = new THREE.SphereGeometry(1.2, 10, 8);
@@ -189,26 +309,21 @@ function DisasterVisuals({ manager }: { manager: BuildToSurviveManager }) {
 
   return (
     <group>
-      {/* tsunami wall */}
       <mesh ref={tsunamiRef} visible={false}>
         <boxGeometry args={[120, 50, 8]} />
         <meshStandardMaterial color="#4a90d9" transparent opacity={0.55} />
       </mesh>
-      {/* flood water (a 1-tall unit box scaled up to floodY) */}
       <mesh ref={floodRef} visible={false}>
         <boxGeometry args={[120, 1, 120]} />
         <meshStandardMaterial color="#2c7be0" transparent opacity={0.5} />
       </mesh>
-      {/* lava tint over the baseplate */}
       <mesh ref={lavaRef} visible={false} position={[0, 0.55, 0]}>
         <boxGeometry args={[100, 1.1, 100]} />
         <meshStandardMaterial color="#ff3a00" transparent opacity={0.6} emissive="#ff5a1a" emissiveIntensity={0.5} />
       </mesh>
-      {/* rain */}
       <points ref={rainRef} geometry={rainGeo} visible={false}>
         <pointsMaterial color="#9fd0ff" size={0.35} transparent opacity={0.8} />
       </points>
-      {/* tornado funnel */}
       <group ref={tornadoRef} visible={false}>
         {[0, 1, 2, 3, 4].map(i => (
           <mesh key={i} position={[0, i * 4, 0]} rotation={[0, i * 0.4, 0]}>
@@ -224,7 +339,8 @@ function DisasterVisuals({ manager }: { manager: BuildToSurviveManager }) {
 }
 const BTS_DISASTER_RADIUS_LIKE = 5;
 
-/** The placement ghost (place mode) or break highlight (break mode). */
+/** The placement ghost (place mode) / break highlight (pickaxe) / wrench
+ *  selection highlight. Driven by the manager's raycast snapshot. */
 function PlacementGhost({ manager }: { manager: BuildToSurviveManager }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const [geo] = useState(() => partGeo('Block', 1, 1, 1));
@@ -238,17 +354,72 @@ function PlacementGhost({ manager }: { manager: BuildToSurviveManager }) {
     m.position.set(g.x, g.y, g.z);
     const mat = m.material as THREE.MeshStandardMaterial;
     if (g.mode === 'break') {
-      mat.color.set('#ff2a2a'); mat.opacity = 0.35 + g.breakProgress * 0.4;
-      m.scale.setScalar(1.02 + g.breakProgress * 0.05);
+      mat.color.set('#ff2a2a'); mat.opacity = 0.4; m.scale.setScalar(1.03);
+    } else if (g.mode === 'wrench') {
+      mat.color.set('#5fd0ff'); mat.opacity = 0.4; m.scale.setScalar(1.04);
     } else {
-      mat.color.set(g.valid ? '#5fff8a' : '#ff5a5a'); mat.opacity = g.valid ? 0.45 : 0.3;
-      m.scale.setScalar(1);
+      mat.color.set(g.valid ? '#5fff8a' : '#ff5a5a'); mat.opacity = g.valid ? 0.45 : 0.3; m.scale.setScalar(1);
     }
   });
   return (
     <mesh ref={meshRef} visible={false} geometry={geo}>
       <meshStandardMaterial color="#5fff8a" transparent opacity={0.45} depthWrite={false} />
     </mesh>
+  );
+}
+
+/** Mounts the held tool when a tool is selected in the build phase. Polls
+ *  the snapshot in useFrame and swaps the model only when it changes. */
+function BtsHeldToolMount({ manager }: { manager: BuildToSurviveManager }) {
+  const [tool, setTool] = useState<BtsToolId | null>(null);
+  useFrame(() => {
+    const s = manager.getSnapshot();
+    const want = (s.phase === 'build' && s.player.alive) ? s.tool : null;
+    setTool(prev => (prev === want ? prev : want));
+  });
+  if (!tool) return null;
+  return <BtsPlayerHeldTool tool={tool} />;
+}
+
+/** The 4 marker blocks at spawn (Block9-12) each map to a plot. Renders a
+ *  floating Html label above each showing "Plot not claimed" or "Plot
+ *  claimed by: USER" - no character limit, fully dynamic (pass 11). */
+const BTS_CLAIM_MARKERS: { plotId: string; pos: [number, number, number] }[] = [
+  { plotId: 'plot4', pos: [-3, 1, -3] }, // red
+  { plotId: 'plot1', pos: [3, 1, -3] },  // yellow
+  { plotId: 'plot3', pos: [-3, 1, 3] },  // blue
+  { plotId: 'plot2', pos: [3, 1, 3] },   // green
+];
+function PlotClaimLabels({ manager }: { manager: BuildToSurviveManager }) {
+  const [info, setInfo] = useState<{ claimedPlotId: string | null; claimerName: string }>({ claimedPlotId: null, claimerName: '' });
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const s = manager.getSnapshot();
+      setInfo(prev => (prev.claimedPlotId === s.claimedPlotId && prev.claimerName === s.claimerName)
+        ? prev : { claimedPlotId: s.claimedPlotId, claimerName: s.claimerName });
+    }, 150);
+    return () => clearInterval(iv);
+  }, [manager]);
+  return (
+    <>
+      {BTS_CLAIM_MARKERS.map(m => {
+        const claimed = info.claimedPlotId === m.plotId;
+        const text = claimed ? `Plot claimed by: ${info.claimerName || 'You'}` : 'Plot not claimed';
+        return (
+          <Html key={m.plotId} position={[m.pos[0], m.pos[1] + 1.4, m.pos[2]]} center distanceFactor={9} zIndexRange={[20, 0]}>
+            <div style={{
+              whiteSpace: 'nowrap', fontWeight: 700, fontSize: 13, padding: '2px 8px', borderRadius: 8,
+              color: claimed ? '#0c2a16' : '#241e63',
+              background: claimed ? 'rgba(95,255,138,0.92)' : 'rgba(207,200,247,0.92)',
+              border: claimed ? '2px solid #2fae57' : '2px solid #4a4288',
+              pointerEvents: 'none', userSelect: 'none', boxShadow: '0 2px 6px rgba(0,0,0,0.4)',
+            }}>
+              {text}
+            </div>
+          </Html>
+        );
+      })}
+    </>
   );
 }
 
@@ -263,8 +434,11 @@ export function BuildToSurviveScene({ active, manager }: { active: boolean; mana
   return (
     <>
       <BtsAimSync />
+      <BtsClickRouter manager={manager} />
       <DisasterVisuals manager={manager} />
       <PlacementGhost manager={manager} />
+      <BtsHeldToolMount manager={manager} />
+      <PlotClaimLabels manager={manager} />
       {manager.zombies.map(z => <ZombieAvatar key={z.id} id={z.id} manager={manager} />)}
     </>
   );
@@ -295,47 +469,51 @@ function fmtTime(s: number): string {
   return `${m}:${sec.toString().padStart(2, '0')}`;
 }
 
-/** The hammer hotbar + part-menu popup + place/break controls. */
+/** The 3-tool hotbar + part-menu popup + wrench controls + claim pop-up. */
 export function BuildToSurviveHud({
   active, manager, snap,
 }: { active: boolean; manager: BuildToSurviveManager | null; snap: BtsSnapshot | null }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // keep a local trigger to re-render on rev
   useEffect(() => {
     if (!active) setMenuOpen(false);
   }, [active]);
+
+  // Keyboard hotkeys 1/2/3 -> hammer/pickaxe/wrench.
+  useEffect(() => {
+    if (!active || !manager) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '1') { manager.selectTool('hammer'); if (!manager.selectedPartId) setMenuOpen(true); }
+      else if (e.key === '2') { manager.selectTool('pickaxe'); setMenuOpen(false); }
+      else if (e.key === '3') { manager.selectTool('wrench'); setMenuOpen(false); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, manager]);
 
   if (!active || !manager || !snap) return null;
 
   const claimed = snap.claimedPlotId;
   const phase = snap.phase;
-  const mode = snap.mode;
+  const tool = snap.tool;
   const disasterName = snap.disaster.id ? BTS_DISASTER_NAMES[snap.disaster.id as BtsDisasterId] : '';
 
-  const choosePart = (id: string) => {
-    manager.selectPart(id);
-    setMenuOpen(false);
+  const onToolClick = (t: BtsToolId) => {
+    manager.selectTool(t);
+    if (t === 'hammer' && !snap.selectedPartId) setMenuOpen(true);
+    else setMenuOpen(false);
   };
 
   return (
     <>
-      {/* ── Top-center: phase timer / disaster banner ── */}
+      {/* ── Top-center: phase timer / disaster banner (NO start-disaster button) ── */}
       <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1">
         {phase === 'build' && (
-          <>
-            <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto" style={{ border: '2px solid #241e63' }}>
-              <span className="text-sm font-bold text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>
-                Build · {fmtTime(snap.buildTimer)}
-              </span>
-            </div>
-            <button
-              onClick={() => manager.startDisasterNow()}
-              className="pointer-events-auto px-3 py-0.5 rounded-full bg-[#ff6b5e] text-white text-[11px] font-bold border-2 border-[#7a1f1a] hover:bg-[#ff8a7e]"
-            >
-              Start Disaster ▶
-            </button>
-          </>
+          <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto" style={{ border: '2px solid #241e63' }}>
+            <span className="text-sm font-bold text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>
+              Build · {fmtTime(snap.buildTimer)}
+            </span>
+          </div>
         )}
         {phase === 'disaster' && (
           <div className="px-4 py-1.5 rounded-full pointer-events-auto" style={{ background: '#3a0e0e', border: '2px solid #ff5a3c' }}>
@@ -346,21 +524,13 @@ export function BuildToSurviveHud({
         )}
       </div>
 
-      {/* ── Top-left: stats ── */}
-      <div className="absolute top-2 left-2 z-30 pointer-events-none wb-chrome px-2 py-1 rounded-lg" style={{ border: '2px solid #241e63' }}>
-        <div className="text-[10px] text-[#9a90db] font-bold">Round {snap.round}</div>
-        <div className="text-[10px] text-[#7fd6ff] font-bold">Survived {snap.player.survived}</div>
-        <div className="text-[10px] text-[#ff8a8a] font-bold">Deaths {snap.player.deaths}</div>
-        <div className="text-[10px] text-[#9a90db]">HP {snap.player.hp}/{snap.player.max}</div>
-      </div>
-
-      {/* ── Plot claim (only in build phase, no plot yet) ── */}
-      {phase === 'build' && !claimed && (
+      {/* ── Claim plot pop-up: only when standing in a plot + no plot yet ── */}
+      {phase === 'build' && !claimed && snap.currentPlotId && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-auto wb-chrome rounded-xl px-5 py-4 text-center" style={{ border: '3px solid #ffd75e', background: 'rgba(28,24,72,0.96)' }}>
-          <div className="text-base font-bold text-[#ffd75e] mb-1" style={{ fontFamily: 'var(--font-display)' }}>Claim a Plot</div>
-          <div className="text-[11px] text-[#cfc8f7] mb-3">Walk onto a colored plot slab, then claim it.</div>
+          <div className="text-base font-bold text-[#ffd75e] mb-1" style={{ fontFamily: 'var(--font-display)' }}>Claim this Plot?</div>
+          <div className="text-[11px] text-[#cfc8f7] mb-3">You're standing on a plot. Claim it to start building.</div>
           <button
-            onClick={() => { const r = manager.claimPlot(); if (!r.ok) { /* toast-ish: flash */ } }}
+            onClick={() => { manager.claimPlot(); }}
             className="px-4 py-1.5 rounded-lg bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] font-bold border-2 border-[#241e63]"
           >
             Claim This Plot
@@ -368,59 +538,69 @@ export function BuildToSurviveHud({
         </div>
       )}
 
-      {/* ── Bottom-center: hammer hotbar + place/break controls ── */}
+      {/* ── Bottom-center: tool hotbar + contextual action ── */}
       {phase === 'build' && claimed && (
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center gap-2">
-          {/* place / break action bar */}
-          {mode === 'place' && (
-            <div className="flex gap-2">
-              <button onClick={() => manager.triggerAction()}
-                className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#6ff09a] to-[#3ecf6a] text-[#0c2a16] font-bold border-2 border-[#1c5a36]">
-                Place Block
-              </button>
-              <button onClick={() => manager.setMode(null)}
-                className="px-4 py-2 rounded-lg bg-[#241e63] text-white font-bold border-2 border-[#4a4288]">
-                Cancel
-              </button>
+          {/* contextual action row */}
+          {tool === 'hammer' && snap.selectedPartId && (
+            <button onClick={() => manager.triggerAction()}
+              className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#6ff09a] to-[#3ecf6a] text-[#0c2a16] font-bold border-2 border-[#1c5a36]">
+              Place Block
+            </button>
+          )}
+          {tool === 'hammer' && !snap.selectedPartId && (
+            <div className="px-3 py-1.5 rounded-lg bg-[#241e63] border-2 border-[#4a4288] text-[#cfc8f7] text-xs font-bold">
+              Pick a part from the menu
             </div>
           )}
-          {mode === 'break' && (
+          {tool === 'pickaxe' && (
+            <div className="px-3 py-1.5 rounded-lg bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] text-xs font-bold">
+              Tap a block to break it
+            </div>
+          )}
+          {tool === 'wrench' && snap.wrenchSelectedId && (
             <div className="flex gap-2 items-center">
-              <div className="px-3 py-2 rounded-lg bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] text-xs font-bold">
-                Hold aim on a block to break ({Math.round((snap.ghost.breakProgress ?? 0) * 100)}%)
-              </div>
-              <button onClick={() => manager.setMode(null)}
-                className="px-4 py-2 rounded-lg bg-[#241e63] text-white font-bold border-2 border-[#4a4288]">
-                Stop
-              </button>
+              <span className="text-[10px] text-[#9fd0ff] font-bold">Rotate:</span>
+              <button onClick={() => manager.rotateSelected('x')}
+                className="px-3 py-1.5 rounded-lg bg-[#241e63] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">X</button>
+              <button onClick={() => manager.rotateSelected('y')}
+                className="px-3 py-1.5 rounded-lg bg-[#241e63] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">Y</button>
+              <button onClick={() => manager.rotateSelected('z')}
+                className="px-3 py-1.5 rounded-lg bg-[#241e63] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">Z</button>
             </div>
           )}
-          {/* the hammer button (opens the part menu) */}
-          <button
-            onClick={() => setMenuOpen(v => !v)}
-            className="wb-btn w-16 h-20 flex flex-col items-center justify-center relative overflow-hidden select-none"
-            style={{ touchAction: 'none', background: menuOpen ? 'linear-gradient(#ffe08a,#ffc93c)' : undefined, border: '2px solid #241e63' }}
-            title="Hammer (build menu)"
-          >
-            <span className="absolute top-0.5 left-1 text-[9px] text-[#7a73b5] font-bold">1</span>
-            <HammerIcon />
-            <span className="text-[9px] mt-0.5 font-bold">Hammer</span>
-          </button>
+          {tool === 'wrench' && !snap.wrenchSelectedId && (
+            <div className="px-3 py-1.5 rounded-lg bg-[#241e63] border-2 border-[#3a6a99] text-[#9fd0ff] text-xs font-bold">
+              Tap a block to select it
+            </div>
+          )}
+          {/* the 3 tool buttons with LIVE 3D previews */}
+          <div className="flex gap-2">
+            {BTS_TOOLS.map(t => {
+              const isSel = tool === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => onToolClick(t.id)}
+                  onTouchStart={(e) => { e.preventDefault(); e.stopPropagation(); onToolClick(t.id); }}
+                  className={`wb-btn w-16 h-20 flex flex-col items-center justify-center relative overflow-hidden select-none ${isSel ? 'wb-btn-yellow' : ''}`}
+                  title={`${t.label} (${t.hotkey})`}
+                  style={{ touchAction: 'none', WebkitTapHighlightColor: 'transparent' }}
+                >
+                  <span className="absolute top-0.5 left-1 text-[9px] text-[var(--wb-text-muted)] font-bold">{t.hotkey}</span>
+                  <span className="w-12 h-12 mt-1" style={{ display: 'block' }}>
+                    <BtsToolPreview tool={t.id} />
+                  </span>
+                  <span className="text-[9px] mt-0.5 font-bold">{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* ── Bottom-left: place/break mode toggles (when a part is selected or breaking) ── */}
-      {phase === 'build' && claimed && (
-        <div className="absolute bottom-3 right-3 z-30 pointer-events-auto flex flex-col gap-2">
-          <button onClick={() => manager.setMode('break')}
-            className={`px-3 py-2 rounded-lg text-xs font-bold border-2 ${mode === 'break' ? 'bg-[#ff6b5e] text-white border-[#7a1f1a]' : 'bg-[#241e63] text-[#cfc8f7] border-[#4a4288]'}`}>
-            Break
-          </button>
-        </div>
-      )}
-
-      {/* ── Part-menu popup ── */}
-      {menuOpen && phase === 'build' && (
+      {/* ── Part-menu popup (opened by the Hammer) ── */}
+      {menuOpen && phase === 'build' && claimed && (
         <div className="absolute inset-0 z-40 bg-black/40 flex items-center justify-center" onClick={() => setMenuOpen(false)}>
           <div className="wb-chrome rounded-xl p-3 max-w-[92vw] max-h-[80vh] overflow-y-auto wb-scroll" style={{ border: '3px solid #241e63', background: 'rgba(28,24,72,0.98)' }} onClick={e => e.stopPropagation()}>
             <div className="text-sm font-bold text-[#ffd75e] mb-2 text-center" style={{ fontFamily: 'var(--font-display)' }}>Build Menu</div>
@@ -429,7 +609,7 @@ export function BuildToSurviveHud({
                 <div className="text-[10px] text-[#9a90db] font-bold mb-1 uppercase tracking-wider">{shape}s</div>
                 <div className="grid grid-cols-5 gap-1.5">
                   {BTS_PARTS.filter(p => p.shape === shape).map(p => (
-                    <button key={p.id} onClick={() => choosePart(p.id)}
+                    <button key={p.id} onClick={() => { manager.selectPart(p.id); setMenuOpen(false); }}
                       className="flex flex-col items-center p-1.5 rounded-lg border-2 transition-all"
                       style={{ borderColor: snap.selectedPartId === p.id ? '#ffd75e' : 'transparent', background: 'rgba(36,30,99,0.6)' }}>
                       <div className="w-7 h-7 rounded" style={{ background: p.color, border: '1px solid #0a0724' }} />
@@ -439,12 +619,8 @@ export function BuildToSurviveHud({
                 </div>
               </div>
             ))}
-            <div className="flex gap-2 mt-2">
-              <button onClick={() => { manager.setMode('break'); setMenuOpen(false); }}
-                className="flex-1 py-1.5 rounded-lg bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] text-xs font-bold">Break Mode</button>
-              <button onClick={() => setMenuOpen(false)}
-                className="flex-1 py-1.5 rounded-lg bg-[#241e63] border-2 border-[#4a4288] text-white text-xs font-bold">Close</button>
-            </div>
+            <button onClick={() => setMenuOpen(false)}
+              className="w-full mt-2 py-1.5 rounded-lg bg-[#241e63] border-2 border-[#4a4288] text-white text-xs font-bold">Close</button>
           </div>
         </div>
       )}
@@ -452,13 +628,67 @@ export function BuildToSurviveHud({
   );
 }
 
-/** A tiny SVG hammer glyph for the hotbar (the real 3D model is BTS_HAMMER,
- *  kept for a future held-tool render; the hotbar uses a flat icon for size). */
-function HammerIcon() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#CCCCCC" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 4l5 5" /><path d="M3 21l9-9" />
-      <rect x="13" y="2" width="9" height="6" rx="1" transform="rotate(45 17.5 5)" fill="#888" stroke="#CCCCCC" />
-    </svg>
-  );
+// ═══════════════════════════════════════════════════════════════════
+// Hotbar 3D preview (mirrors TSF's MiniPreview: render the REAL tool model
+// once to a small offscreen canvas, cache the data URL, show as an image).
+// ═══════════════════════════════════════════════════════════════════
+
+function btsItemGeometry(part: BtsItemPart): THREE.BufferGeometry {
+  return itemPartGeometry(part);
+}
+
+/** Build a mesh list imperatively for the offscreen preview render. */
+function btsBuildPartMeshes(holder: THREE.Group, parts: BtsItemPart[]): THREE.Mesh[] {
+  const meshes: THREE.Mesh[] = [];
+  for (const part of parts) {
+    const geo = btsItemGeometry(part);
+    const mat = new THREE.MeshStandardMaterial({ color: part.color, roughness: 0.55, metalness: 0.15 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(part.pos[0], part.pos[1], part.pos[2]);
+    mesh.rotation.set(part.rot[0] * Math.PI / 180, part.rot[1] * Math.PI / 180, part.rot[2] * Math.PI / 180);
+    holder.add(mesh);
+    meshes.push(mesh);
+  }
+  return meshes;
+}
+
+const _btsPreviewCache = new Map<BtsToolId, string>();
+function BtsToolPreview({ tool }: { tool: BtsToolId }) {
+  const [src, setSrc] = useState<string | null>(() => _btsPreviewCache.get(tool) ?? null);
+
+  useEffect(() => {
+    const cached = _btsPreviewCache.get(tool);
+    if (cached) { setSrc(cached); return; }
+    let cancelled = false;
+    const model = BTS_TOOL_MODELS[tool];
+    const scene = new THREE.Scene();
+    scene.background = null;
+    const cam = model.previewCam;
+    const look = model.previewLook;
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(cam[0] * 2, cam[1] * 2 + 1, cam[2] * 2);
+    scene.add(key);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const holder = new THREE.Group();
+    holder.position.set(look[0], look[1], look[2]);
+    const scale = model.handScale ?? 1;
+    holder.scale.setScalar(scale);
+    btsBuildPartMeshes(holder, model.parts);
+    scene.add(holder);
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setSize(96, 96);
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+    camera.position.set(cam[0], cam[1], cam[2]);
+    camera.lookAt(look[0], look[1], look[2]);
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/png');
+    // Free GPU resources immediately (the image is cached as a data URL).
+    scene.traverse(o => { const mesh = o as THREE.Mesh; if (mesh.geometry) mesh.geometry.dispose(); });
+    renderer.dispose();
+    if (!cancelled) { _btsPreviewCache.set(tool, url); setSrc(url); }
+    return () => { cancelled = true; };
+  }, [tool]);
+
+  if (!src) return <span />;
+  return <img src={src} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none' }} />;
 }
