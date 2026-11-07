@@ -103,7 +103,9 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   const setActiveTool = useStudioStore((s) => s.setActiveTool);
   const activeTool = useStudioStore((s) => s.activeTool);
   const isPlaying = useStudioStore((s) => s.playState.isPlaying);
-  const showGrid = useStudioStore((s) => s.showGrid);
+  // (showGrid was consumed by the pass-14 grid shader; removed in pass 15
+  //  when the Wireframe material was deleted. The editor's ground-grid
+  //  overlay still reads showGrid from the store directly in Scene.)
 
   // Subscribe directly to the part data from the store for instant reactivity.
   // Using a targeted selector ensures PartMesh re-renders immediately when
@@ -326,106 +328,12 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     );
   }
 
-  // Baseplate: a real part where the grid is drawn by the material shader.
-  // ─── pass 14: the "Wireframe" material (the old baseplate grid, generalized) ───
-  // The owner asked for the baseplate's checker/stud look as a MATERIAL that
-  // applies to all sides of any object. The baseplate itself is now a plain
-  // Block using this material (see addBaseplate), so the whole isBaseplate
-  // render special-case is gone. The grid is injected into the standard
-  // material's shader exactly like the old baseplate code did (one pass, full
-  // PBR + shadows), but now it draws on EVERY face: each face's grid is
-  // computed from its own world-space axis extents, so a rotated cube shows
-  // consistent studs everywhere and a 100×1×100 plate shows the classic
-  // top-face checker grid.
-  if (materialDef.grid) {
-    const gridMat = useMemo(() => {
-      const mat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(part.color),
-        roughness: materialDef.roughness,
-        metalness: materialDef.metalness,
-        transparent: part.transparency > 0,
-        opacity: 1 - part.transparency,
-      });
-
-      // Same injection technique as the old baseplate shader: custom
-      // varyings (vWB*) appended to existing shader chunks - never replace.
-      mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uWBSize = { value: new THREE.Vector3(part.size.x, part.size.y, part.size.z) };
-        shader.uniforms.uWBShowGrid = { value: showGrid ? 1.0 : 0.0 };
-
-        shader.vertexShader = shader.vertexShader.replace(
-          '#include <common>',
-          `#include <common>
-           varying vec3 vWBWorldNormal;
-           varying vec3 vWBWorldPos;`
-        );
-        shader.vertexShader = shader.vertexShader.replace(
-          '#include <project_vertex>',
-          `#include <project_vertex>
-           vWBWorldNormal = normalize(mat3(modelMatrix) * normal);
-           vWBWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;`
-        );
-
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <common>',
-          `#include <common>
-           uniform vec3 uWBSize;
-           uniform float uWBShowGrid;
-           varying vec3 vWBWorldNormal;
-           varying vec3 vWBWorldPos;`
-        );
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-           if (uWBShowGrid > 0.5) {
-             // Per-face stud grid: pick the two world axes the face spans
-             // (the axis its normal is steepest along is the face normal),
-             // then draw the classic minor (2-stud) + major (10-stud) lines
-             // in those two coordinates.
-             vec3 an = abs(vWBWorldNormal);
-             vec2 coord;
-             float cellMinor;
-             if (an.y >= an.x && an.y >= an.z) {
-               coord = vWBWorldPos.xz; cellMinor = 2.0;
-             } else if (an.x >= an.z) {
-               coord = vWBWorldPos.zy; cellMinor = 2.0;
-             } else {
-               coord = vWBWorldPos.xy; cellMinor = 2.0;
-             }
-             // Minor grid: every 2 studs (world-space, so tiles of a rotated
-             // or scaled part line up with their neighbours).
-             float minorX = abs(fract(coord.x / cellMinor + 0.5) - 0.5);
-             float minorY = abs(fract(coord.y / cellMinor + 0.5) - 0.5);
-             float minorLine = 1.0 - smoothstep(0.02, 0.06, min(minorX, minorY) * 2.0);
-             // Major grid: every 10 studs
-             float majorX = abs(fract(coord.x / 10.0 + 0.5) - 0.5);
-             float majorY = abs(fract(coord.y / 10.0 + 0.5) - 0.5);
-             float majorLine = 1.0 - smoothstep(0.01, 0.04, min(majorX, majorY) * 10.0);
-             float gridAlpha = max(minorLine * 0.05, majorLine * 0.14);
-             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), gridAlpha);
-           }`
-        );
-      };
-
-      return mat;
-    }, [part.color, part.size.x, part.size.y, part.size.z, part.transparency, materialDef.roughness, materialDef.metalness, showGrid]);
-
-    return (
-      <mesh
-        ref={setMeshRef}
-        position={[part.position.x, part.position.y, part.position.z]}
-        rotation={[part.rotation.x * Math.PI / 180, part.rotation.y * Math.PI / 180, part.rotation.z * Math.PI / 180]}
-        scale={visualScale}
-        geometry={geometry}
-        material={gridMat}
-        castShadow
-        receiveShadow
-        frustumCulled
-        onPointerDown={handlePointerDown}
-        onDoubleClick={handleDoubleClick}
-      />
-    );
-  }
+  // pass 15 (user request): the "Wireframe" material and its grid shader
+  // injection have been REMOVED - the onBeforeCompile patch caused the
+  // Vercel prerender build to fail ("page could not be loaded") whenever a
+  // part used it. The baseplate is back to a plain Block with the standard
+  // material; the classic stud-grid look now lives only in the editor's
+  // ground-grid overlay (GridLines), exactly like pre-pass-14.
 
   return (
     <mesh
@@ -4582,12 +4490,18 @@ export function VisibilityManager() {
 
     objects.forEach((obj) => {
       if (!isPart(obj)) return;
-      // pass 14 (render distance affects EVERYTHING): the baseplate and the
-      // character body parts are no longer exempt - they're ordinary parts
-      // now (the baseplate is a plain Block) and their registered meshes
-      // cull like everyone else's. The distance test is center-to-camera
-      // MINUS the part's bounding radius, so a huge plate stays visible from
-      // anywhere on top of it and only disappears when it's genuinely far.
+      // pass 15 (user request): the LOCAL player's character body parts are
+      // EXEMPT from distance + occlusion culling - they're glued to the
+      // camera and must always render. Remote players are NOT in the studio
+      // store (they ride the RemotePlayers component), so this exemption
+      // only ever fires for the local player's parts. The remote-player
+      // cull is a separate distance check inside RemotePlayerCharacter.
+      if (obj.isCharacterPart) {
+        const charMesh = getRegisteredMesh(obj.id);
+        if (charMesh) { charMesh.visible = true; charMesh.castShadow = shadowOn; }
+        return;
+      }
+
       const mesh = getRegisteredMesh(obj.id);
       if (!mesh) return;
 
@@ -4630,11 +4544,10 @@ export function VisibilityManager() {
         occlIdxRef.current = (occlIdxRef.current + 1) % ids.length;
         const id = ids[occlIdxRef.current];
         const obj = objects.get(id);
-        // pass 14: baseplate is a plain part - it participates in occlusion
-        // culling like everything else. Character parts stay excluded: their
-        // registered mesh is an invisible pick-proxy, but the VISIBLE rig is
-        // a separate group the registry never sees, so hiding the proxy
-        // would do nothing and occluding "through" the rig would be wrong.
+        // pass 15 (user request): the LOCAL player's character parts are
+        // never distance/occlusion culled (see the distance pass above) - the
+        // player's own body must always be visible. Remote players are not
+        // in the studio store, so they're culled inside RemotePlayerCharacter.
         if (!obj || !isPart(obj) || obj.isCharacterPart) continue;
         const mesh = getRegisteredMesh(id);
         if (!mesh) continue;

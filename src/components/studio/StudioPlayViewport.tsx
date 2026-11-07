@@ -108,7 +108,7 @@ import {
 } from '@/components/app/shared';
 import { lerpAngle } from '@/components/app/GameWorld';
 import { maxCanvasDpr } from '@/lib/mobile';
-import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled } from '@/lib/visual-settings';
+import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled, useRenderDistance } from '@/lib/visual-settings';
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
@@ -2365,10 +2365,16 @@ function RemotePlayerCharacter({
   /** v6.2.2: small HP bar above the head (fed by the live subscription). */
   showHpBar?: boolean;
 }) {
-  const { scene } = useThree();
+  const { scene, camera } = useThree();
   const groupRef = useRef<THREE.Group>(null);
   const walkPhaseRef = useRef(0);
   const isJumpingRef = useRef(false);
+  // pass 15 (user request): only OTHER players get distance-culled - the
+  // LOCAL player's body is exempt (handled in VisibilityManager). Subscribe
+  // to the live setting so a slider change applies without a remount.
+  const renderDistance = useRenderDistance();
+  const renderDistanceSqRef = useRef(renderDistance * renderDistance);
+  useEffect(() => { renderDistanceSqRef.current = renderDistance * renderDistance; }, [renderDistance]);
 
   // v6.2.5: TRUE buffered interpolation. Every network push lands in a
   // timestamped buffer; the frame loop samples it at now -
@@ -2623,16 +2629,26 @@ function RemotePlayerCharacter({
     }
 
     // ── Death: hide the body while the debris flies, respawn after ──
+    // ── pass 15: also hide the whole rig when the remote player is beyond
+    //    the render distance (only OTHER players cull - the local player's
+    //    body is exempt in VisibilityManager). A dying remote stays hidden
+    //    by the death branch; a living remote is hidden only by distance. ──
+    const feet = g.position;
+    const rdx = feet.x - camera.position.x;
+    const rdy = feet.y - camera.position.y;
+    const rdz = feet.z - camera.position.z;
+    const remoteFar = (rdx * rdx + rdy * rdy + rdz * rdz) > renderDistanceSqRef.current;
+
     if (dyingRef.current) {
       deathTimerRef.current -= delta;
       g.visible = false;
       if (deathTimerRef.current <= 0) {
         // Safety net: server stopped sending dying (or lagged) - restore
         clearRemoteDeath();
-        g.visible = true;
+        g.visible = !remoteFar;
       }
     } else {
-      g.visible = true;
+      g.visible = !remoteFar;
     }
 
     // ── v6.2.2: HP bar fill (direct DOM nudge, zero re-renders) ──

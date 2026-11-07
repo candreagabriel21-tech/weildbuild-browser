@@ -18,10 +18,10 @@
     "test:wbworld": "tsx scripts/test-wbworld.ts",
     "test:game-rules": "tsx scripts/test-game-rules.ts",
     "test:group-transforms": "tsx scripts/test-group-transforms.ts",
-    "test:all": "npm run test:wbworld && npm run test:code-editor && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms && npm run test:rules-v7 && npm run test:arena-json && npm run test:pass14-physics",
+    "test:all": "npm run test:wbworld && npm run test:code-editor && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms && npm run test:rules-v7 && npm run test:arena-json && npm run test:pass15-physics",
     "test:code-editor": "tsx scripts/test-code-editor.ts",
     "test:rules-v7": "tsx scripts/test-rules-v7.ts",
-    "test:pass14-physics": "tsx scripts/test-pass14-physics.ts",
+    "test:pass15-physics": "tsx scripts/test-pass15-physics.ts",
     "test:arena-json": "tsx scripts/test-arena-json.ts"
   },
   "dependencies": {

@@ -123,9 +123,10 @@ export function StudioLayout() {
   }, [activeTool, groupModeIds, setActiveTool, setGroupModeIds, groupSelected, selectObject, addConsoleMessage]);
 
   // Add clean starter map on first load - matches WeildBuild original.
-  // pass 14: the "Baseplate" is a plain Block part using the Wireframe
-  // material (the classic stud grid on all faces). It moves, rotates and
-  // deletes like any other part - no special cases anywhere.
+  // pass 15: the "Baseplate" is a plain Block part using the standard
+  // Plastic material (the pass-14 Wireframe material was removed - its
+  // shader injection broke the Vercel prerender build). It moves, rotates
+  // and deletes like any other part - no special cases anywhere.
   useEffect(() => {
     if (objects.size === 0) {
       addBaseplate();
