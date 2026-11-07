@@ -93,7 +93,7 @@ export interface Vector3 {
 }
 
 export type MaterialType =
-  | 'Plastic' | 'Wood' | 'WoodPlanks' | 'WoodBark' | 'Slate' | 'Concrete'
+  | 'Plastic' | 'RoughPlastic' | 'Wood' | 'WoodPlanks' | 'WoodBark' | 'Slate' | 'Concrete'
   | 'Metal' | 'CorrodedMetal' | 'DiamondPlate' | 'Foil' | 'Grass' | 'Ice'
   | 'Brick' | 'NormalBricks' | 'Sand' | 'Fabric' | 'Granite' | 'Marble'
   | 'Cobblestone' | 'SmallCobblestone' | 'Pebble' | 'Stone' | 'RoughStone'
@@ -2467,18 +2467,15 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   addBaseplate: () => {
     const state = get();
-    // pass 15 (user request): the baseplate is a PLAIN Block part - no
-    // isBaseplate flag, no special-case render/physics/drag guards anywhere.
-    // It uses the standard Plastic material. (pass 16 re-introduced a
-    // build-safe Wireframe material using the standard material's built-in
-    // `wireframe` flag - no onBeforeCompile / shader injection - but the
-    // baseplate stays Plastic by default; the classic green + the editor's
-    // ground-grid overlay (GridLines) give it its look. The pass-14
-    // GLSL-grid Wireframe that broke the Vercel prerender is gone for good.)
-    // Structurally it's a normal 100×1×100 block: it can be MOVED (the old
-    // gizmo guard that pinned it at 0,0,0 is gone - that was the "baseplate
-    // snaps back to the origin when the game runs" bug), rotated, recolored,
-    // even deleted. Old saves are migrated in loadProject.
+    // pass 20 (user request): the baseplate defaults to the Wireframe
+    // material (white) so a fresh studio shows the classic 1-stud grid
+    // baseplate. It's still a plain Block — movable, rotatable,
+    // recolorable, deletable — just with the wireframe-grid texture and a
+    // white base colour. The pass-14 GLSL-grid Wireframe that broke the
+    // Vercel prerender is gone for good (pass 16+ uses a baked static
+    // texture). Old saves keep whatever material they had. Structurally
+    // it's a normal 100×1×100 block: it can be MOVED (the old gizmo guard
+    // that pinned it at 0,0,0 is gone), rotated, recolored, even deleted.
     let exists = false;
     state.objects.forEach((obj) => {
       if (!isPart(obj)) return;
@@ -2499,9 +2496,9 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       position: { x: 0, y: 0, z: 0 },
       size: { x: bpSize, y: 1, z: bpSize },
       rotation: { x: 0, y: 0, z: 0 },
-      // The owner's requested classic green; standard Plastic material.
-      color: '#397941',
-      material: 'Plastic',
+      // pass 20: white Wireframe — the 1-stud grid baseplate the owner wants.
+      color: '#ffffff',
+      material: 'Wireframe',
       transparency: 0,
       reflectance: 0,
       anchored: true,

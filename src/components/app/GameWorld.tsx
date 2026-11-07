@@ -826,15 +826,16 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   const textureSet = MATERIAL_TEXTURE_SET[mat];
   const useAlbedo = !!MATERIAL_USE_ALBEDO[mat];
   // Tile size in world studs. Fixed override (e.g. wireframe = 10) wins;
-  // otherwise grow with the part's longest axis, capped at 2 studs so a
-  // huge wall shows ~2× bigger tiles than per-stud tiling (the "max 2:1
-  // stretch" cap) instead of one tiny tile per stud.
+  // otherwise grow with the part's longest axis. pass 20 doubled every
+  // surface tile (the owner: "textures too small, make them double") — the
+  // floor is now 2 studs/tile and the cap 4, so a small block shows 2× bigger
+  // tiles than pass 19's 1-stud floor and a huge wall caps at 4× instead of 2×.
   const tileStuds = useMemo(() => {
     if (!textureSet) return 1;
     const override = MATERIAL_TEXTURE_TILE_STUDS[mat];
     if (override && override > 0) return override;
     const longest = Math.max(w, h, d);
-    return Math.min(2, Math.max(1, longest / 8));
+    return Math.min(4, Math.max(2, longest / 4));
   }, [textureSet, mat, w, h, d]);
   // Box-like shapes rewrite per-face UVs so every face tiles in world
   // units (no stretching on a stretched block); their texture.repeat stays

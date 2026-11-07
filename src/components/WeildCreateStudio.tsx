@@ -73,6 +73,7 @@ const SHAPE_TYPE_MAP: Record<string, PartType> = {
  */
 const MATERIAL_TO_PLATFORM: Record<string, string> = {
   'Plastic': 'plastic',
+  'RoughPlastic': 'roughplastic',
   'Wood': 'wood',
   'WoodPlanks': 'woodplanks',
   'WoodBark': 'woodbark',
@@ -116,6 +117,7 @@ const MATERIAL_TO_PLATFORM: Record<string, string> = {
  */
 const MATERIAL_TO_STUDIO: Record<string, MaterialType> = {
   'plastic': 'Plastic',
+  'roughplastic': 'RoughPlastic',
   'neon': 'Neon',
   'glass': 'Plastic',
   'wood': 'Wood',

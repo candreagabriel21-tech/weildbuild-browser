@@ -415,12 +415,14 @@ function CharacterPartMesh({
   // box geometry gets per-face UVs so a stretched limb doesn't smear its
   // texture. Face parts keep the face-image texture and skip this path.
   const textureSet = isFace ? undefined : materialDef.textureSet;
+  // pass 20: doubled surface tiles (floor 2 studs/tile, cap 4) so body-part
+  // textures read 2× bigger than pass 19.
   const tileStuds = useMemo(() => {
     if (!textureSet) return 1;
     const override = materialDef.textureTileStuds;
     if (override && override > 0) return override;
     const longest = Math.max(part.size.x, part.size.y, part.size.z);
-    return Math.min(2, Math.max(1, longest / 8));
+    return Math.min(4, Math.max(2, longest / 4));
   }, [textureSet, materialDef.textureTileStuds, part.size.x, part.size.y, part.size.z]);
   // pass 19: every textured material binds the albedo (render the texture's
   // own colour over a white base instead of dropping it).

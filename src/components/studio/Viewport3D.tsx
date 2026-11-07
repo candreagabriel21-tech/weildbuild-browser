@@ -279,15 +279,16 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
 
   // pass 17: tile size in world studs. A fixed override (e.g. the wireframe
   // grid tiles at 10 studs so one tile shows the full 1-stud minor + 10-stud
-  // major grid) wins; otherwise grow with the part's longest axis, capped
-  // at 2 studs so a huge wall shows ~2× bigger tiles than per-stud tiling
-  // (the "max 2:1 stretch" cap) instead of one tiny tile per stud.
+  // major grid) wins; otherwise grow with the part's longest axis. pass 20
+  // doubled every surface tile (the owner: "textures too small, make them
+  // double") — floor 2 studs/tile, cap 4, so a small block shows 2× bigger
+  // tiles than pass 19 and a huge wall caps at 4× instead of 2×.
   const tileStuds = useMemo(() => {
     if (!materialDef.textureSet) return 1;
     const override = materialDef.textureTileStuds;
     if (override && override > 0) return override;
     const longest = Math.max(part.size.x, part.size.y, part.size.z);
-    return Math.min(2, Math.max(1, longest / 8));
+    return Math.min(4, Math.max(2, longest / 4));
   }, [materialDef.textureSet, materialDef.textureTileStuds, part.size.x, part.size.y, part.size.z]);
   // Box-like parts rewrite per-face UVs so every face tiles in world units
   // (no stretching on a stretched block); their texture.repeat stays (1,1).
