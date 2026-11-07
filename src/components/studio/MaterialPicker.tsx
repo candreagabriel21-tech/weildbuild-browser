@@ -3,6 +3,7 @@
 import type { CSSProperties } from 'react';
 import { useStudioStore, isPart, MaterialType } from '@/lib/studio-store';
 import { MATERIALS, getMaterialProps } from '@/lib/game-engine/materials';
+import { TEXTURE_EXT } from '@/components/app/shared';
 
 interface MaterialPickerProps {
   onClose: () => void;
@@ -45,7 +46,9 @@ export function MaterialPicker({ onClose }: MaterialPickerProps) {
             boxShadow: mat.emissive ? `0 0 8px ${mat.emissive}` : 'none',
           };
           if (mat.textureSet) {
-            swatchStyle.backgroundImage = `url(/textures/${mat.textureSet}/albedo.png)`;
+            // pass 19: .jpg for photographic PBR sets, .png for wireframe_grid.
+            const ext = TEXTURE_EXT[mat.textureSet] ?? 'jpg';
+            swatchStyle.backgroundImage = `url(/textures/${mat.textureSet}/albedo.${ext})`;
             swatchStyle.backgroundSize = 'cover';
           }
           return (

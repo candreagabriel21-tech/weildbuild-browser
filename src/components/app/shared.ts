@@ -201,29 +201,38 @@ export interface ScriptRule {
 }
 
 // ==================== MATERIAL CONSTANTS (used by WorldPrimitive) ====================
-export const MATERIAL_ROUGHNESS: Record<string, number> = { plastic: 0.5, neon: 0.1, glass: 0.05, wood: 0.8, woodplanks: 0.85, metal: 0.3, diamondplate: 0.4, grass: 0.9, sand: 0.95, ice: 0.02, slate: 0.7, concrete: 0.95, brick: 0.85, fabric: 0.95, granite: 0.85, marble: 0.3, smoothplastic: 0.2, corrodedmetal: 0.7, foil: 0.1, cobblestone: 0.9, pebble: 0.85, wireframe: 0.6 };
+// pass 19: values now mirror materials.ts exactly (studio and play mode
+// match). SmoothPlastic is removed. The 14 new materials added. Metalness
+// lowered for Metal/DiamondPlate/Foil/CorrodedMetal so the albedo shows
+// instead of rendering black (high metalness suppresses diffuse without an
+// env map). MATERIAL_COLOR_TINT is empty — pass 19 binds the albedo for
+// every textured material, so the texture's own colour shows through a
+// white base; the old tints would have over-darkened it.
+export const MATERIAL_ROUGHNESS: Record<string, number> = { plastic: 0.5, neon: 0.0, glass: 0.05, wood: 0.8, woodplanks: 0.85, woodbark: 0.9, metal: 0.3, diamondplate: 0.4, grass: 0.9, sand: 0.95, ice: 0.1, slate: 0.9, concrete: 0.95, brick: 0.85, normalbricks: 0.85, fabric: 0.95, granite: 0.85, marble: 0.3, corrodedmetal: 0.7, foil: 0.1, cobblestone: 0.9, smallcobblestone: 0.9, pebble: 0.85, stone: 0.85, roughstone: 0.95, rockyground: 0.9, dirt: 0.95, snow: 0.6, tiles: 0.3, geometrictiles: 0.4, cardboard: 0.9, leather: 0.7, lava: 0.5, magma: 0.6, wireframe: 0.6 };
 export const MATERIAL_EMISSIVE: Record<string, boolean> = { neon: true };
-export const MATERIAL_METALNESS: Record<string, number> = { plastic: 0, neon: 0, glass: 0.1, wood: 0, woodplanks: 0, metal: 0.9, diamondplate: 0.8, grass: 0, sand: 0, ice: 0, slate: 0.3, concrete: 0, brick: 0, fabric: 0, granite: 0.1, marble: 0.1, smoothplastic: 0, corrodedmetal: 0.5, foil: 1.0, cobblestone: 0, pebble: 0, wireframe: 0 };
-export const MATERIAL_COLOR_TINT: Record<string, string | null> = { wood: "#8B6914", grass: "#3A7D2C", sand: "#D4B96A", ice: "#B0E0E6", slate: "#4A4A5A" };
+export const MATERIAL_METALNESS: Record<string, number> = { plastic: 0, neon: 0, glass: 0.1, wood: 0, woodplanks: 0, woodbark: 0, metal: 0.3, diamondplate: 0.4, grass: 0, sand: 0, ice: 0.1, slate: 0.1, concrete: 0, brick: 0, normalbricks: 0, fabric: 0, granite: 0.1, marble: 0.1, corrodedmetal: 0.4, foil: 0.3, cobblestone: 0, smallcobblestone: 0, pebble: 0, stone: 0.1, roughstone: 0, rockyground: 0, dirt: 0, snow: 0, tiles: 0.1, geometrictiles: 0.1, cardboard: 0, leather: 0, lava: 0, magma: 0, wireframe: 0 };
+export const MATERIAL_COLOR_TINT: Record<string, string | null> = {};
 export const MATERIAL_OPACITY: Record<string, number> = { glass: 0.35, ice: 0.7 };
 
 /**
  * PBR texture set per platform material (lowercase key). Mirrors the
  * `textureSet` field on the studio MaterialDefinition. When set,
- * WorldPrimitive loads /textures/<textureSet>/{albedo,normal,roughness}.png
- * via useLoader (build-safe, lazy, CDN-cached). Omitted = flat colour.
+ * WorldPrimitive loads /textures/<textureSet>/{albedo,normal,roughness}.<ext>
+ * via useLoader (build-safe, lazy, CDN-cached). <ext> is .jpg for the
+ * photographic PBR sets and .png for the synthetic wireframe_grid (see
+ * TEXTURE_EXT below). Omitted = flat colour.
  *
- * pass 18: every material with a matching PBR set now binds it (the owner
- * shipped 32 new 2K texture sets). 'wireframe' maps to 'wireframe_grid' (a
- * baked 10×10 stud baseplate grid); 'corrodedmetal' maps to 'rust'. The
- * albedo is bound only for wireframe + corrodedmetal (see MATERIAL_USE_ALBEDO);
- * every other surface material drops it so the part's `color` tints the
- * surface (green grass on a red ball = red grass, not black).
+ * pass 19: all 32 of the owner's texture sets are mapped — the 14 that had
+ * no material in pass 18 (WoodBark, NormalBricks, SmallCobblestone, Stone,
+ * RoughStone, RockyGround, Dirt, Snow, Tiles, GeometricTiles, Cardboard,
+ * Leather, Lava, Magma) are now first-class materials. 'brick' pulls from
+ * square_bricks.zip; every other folder matches its source zip name.
  */
 export const MATERIAL_TEXTURE_SET: Record<string, string> = {
   plastic: 'plastic',
   wood: 'wood',
   woodplanks: 'wood_planks',
+  woodbark: 'wood_bark',
   slate: 'slate_roof_tiles',
   concrete: 'concrete',
   metal: 'metal',
@@ -233,26 +242,56 @@ export const MATERIAL_TEXTURE_SET: Record<string, string> = {
   grass: 'grass',
   ice: 'ice',
   brick: 'brick',
+  normalbricks: 'normal_bricks',
   sand: 'sand',
   fabric: 'carpet',
   granite: 'granite',
   marble: 'marble',
   cobblestone: 'cobblestone',
+  smallcobblestone: 'small_cobblestone',
   pebble: 'pebble',
+  stone: 'stone',
+  roughstone: 'rough_stone',
+  rockyground: 'rocky_ground',
+  dirt: 'dirt',
+  snow: 'snow',
+  tiles: 'tiles',
+  geometrictiles: 'geometric_tiles',
+  cardboard: 'cardboard',
+  leather: 'leather',
+  lava: 'lava',
+  magma: 'magma',
   wireframe: 'wireframe_grid',
 };
 
 /**
+ * File extension for a texture set's maps. Photographic PBR sets are JPG
+ * (1024², ~10× smaller than PNG); the synthetic wireframe_grid is PNG
+ * (lossless, sharp grid lines). The loaders and the MaterialPicker swatch
+ * both read this so a single source of truth decides .jpg vs .png.
+ */
+export const TEXTURE_EXT: Record<string, 'jpg' | 'png'> = {
+  wireframe_grid: 'png',
+};
+
+/**
  * Materials whose albedo map should be bound to the mesh (so the texture's
- * own colour shows). Wireframe (the grid IS the point) and corrodedmetal/
- * rust (the owner wants the rust's own red preserved — the albedo is
- * transparent so the part colour shows through the non-rust areas). Every
- * other textured material drops the albedo so the part's `color` tints the
- * surface. Keys are lowercase platform material names.
+ * own colour shows). pass 19: EVERY textured material binds the albedo —
+ * the owner's fix for "barely visible" textures was to render the
+ * albedo/color over a white base instead of dropping it (pass 18) and
+ * relying on normal/roughness bumps alone. The material's default colour is
+ * #ffffff so white × albedoRGB = albedoRGB (the natural texture colour);
+ * the part colour picker still tints if the user picks one. Every textured
+ * material is listed here explicitly.
  */
 export const MATERIAL_USE_ALBEDO: Record<string, boolean> = {
-  wireframe: true,
-  corrodedmetal: true,
+  plastic: true, wood: true, woodplanks: true, woodbark: true, slate: true,
+  concrete: true, metal: true, corrodedmetal: true, diamondplate: true,
+  foil: true, grass: true, ice: true, brick: true, normalbricks: true,
+  sand: true, fabric: true, granite: true, marble: true, cobblestone: true,
+  smallcobblestone: true, pebble: true, stone: true, roughstone: true,
+  rockyground: true, dirt: true, snow: true, tiles: true, geometrictiles: true,
+  cardboard: true, leather: true, lava: true, magma: true, wireframe: true,
 };
 
 /**
@@ -283,9 +322,12 @@ export const MATERIAL_EMISSIVE_MATCHES_COLOR: Record<string, boolean> = {
  * MATERIAL_TEXTURE_TILE_STUDS for fixed-size tiles like the wireframe grid).
  */
 export const MATERIAL_TEXTURE_REPEAT: Record<string, number> = {
-  plastic: 1, wood: 1, woodplanks: 1, slate: 1, concrete: 1, metal: 1,
-  corrodedmetal: 1, diamondplate: 1, foil: 1, grass: 1, ice: 1, brick: 1,
-  sand: 1, fabric: 1, granite: 1, marble: 1, cobblestone: 1, pebble: 1,
+  plastic: 1, wood: 1, woodplanks: 1, woodbark: 1, slate: 1, concrete: 1,
+  metal: 1, corrodedmetal: 1, diamondplate: 1, foil: 1, grass: 1, ice: 1,
+  brick: 1, normalbricks: 1, sand: 1, fabric: 1, granite: 1, marble: 1,
+  cobblestone: 1, smallcobblestone: 1, pebble: 1, stone: 1, roughstone: 1,
+  rockyground: 1, dirt: 1, snow: 1, tiles: 1, geometrictiles: 1,
+  cardboard: 1, leather: 1, lava: 1, magma: 1,
 };
 
 

@@ -17,6 +17,7 @@ import { useFrame, useThree, useLoader, ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStudioStore, isPart, type StudioPart } from '@/lib/studio-store';
 import { getMaterialProps } from '@/lib/game-engine/materials';
+import { TEXTURE_EXT } from '@/components/app/shared';
 import { applyBoxFaceUVs } from './Viewport3D';
 import {
   registerMeshRef,
@@ -37,10 +38,12 @@ import { weildCodeEngine } from '@/lib/weildcode-engine';
  */
 function useCharPartTextures(textureSet: string, repeatX: number, repeatY: number) {
   const base = `/textures/${textureSet}`;
+  // pass 19: .jpg for photographic PBR sets, .png for the wireframe_grid.
+  const ext = TEXTURE_EXT[textureSet] ?? 'jpg';
   const [albedoSrc, normalSrc, roughnessSrc] = useLoader(THREE.TextureLoader, [
-    `${base}/albedo.png`,
-    `${base}/normal.png`,
-    `${base}/roughness.png`,
+    `${base}/albedo.${ext}`,
+    `${base}/normal.${ext}`,
+    `${base}/roughness.${ext}`,
   ]);
   const { albedo, normal, roughness } = useMemo(() => {
     const a = albedoSrc.clone();
@@ -419,7 +422,9 @@ function CharacterPartMesh({
     const longest = Math.max(part.size.x, part.size.y, part.size.z);
     return Math.min(2, Math.max(1, longest / 8));
   }, [textureSet, materialDef.textureTileStuds, part.size.x, part.size.y, part.size.z]);
-  const useAlbedo = textureSet === 'wireframe_grid';
+  // pass 19: every textured material binds the albedo (render the texture's
+  // own colour over a white base instead of dropping it).
+  const useAlbedo = !!textureSet;
   const charGeo = useMemo(() => {
     if (isFace) return null;
     const g = new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
@@ -529,7 +534,9 @@ function CharacterPartMesh({
           ) : textureSet ? (
             <Suspense fallback={
               <meshStandardMaterial
-                color={partColor}
+                // pass 19: white fallback for textured materials so a body
+                // part never flashes black while its texture streams.
+                color={useAlbedo ? new THREE.Color('#ffffff') : partColor}
                 roughness={materialDef.roughness ?? 0.5}
                 metalness={materialDef.metalness ?? 0}
                 transparent={part.transparency > 0}

@@ -18,7 +18,7 @@ import {
   mobileInputRef, DPAD_BTN_SIZE, DPAD_GAP,
   MATERIAL_ROUGHNESS, MATERIAL_EMISSIVE, MATERIAL_METALNESS,
   MATERIAL_COLOR_TINT, MATERIAL_OPACITY,
-  MATERIAL_TEXTURE_SET, MATERIAL_USE_ALBEDO, MATERIAL_TEXTURE_TILE_STUDS, MATERIAL_TEXTURE_REPEAT, MATERIAL_EMISSIVE_MATCHES_COLOR,
+  MATERIAL_TEXTURE_SET, MATERIAL_USE_ALBEDO, MATERIAL_TEXTURE_TILE_STUDS, MATERIAL_TEXTURE_REPEAT, MATERIAL_EMISSIVE_MATCHES_COLOR, TEXTURE_EXT,
   rgbToHex,
   type RemotePlayerData, type ScriptRule,
   moderateText,
@@ -637,10 +637,12 @@ function TeleporterParticle({ offset, boxSize, color, isOutward }: { offset: num
  */
 function useWorldPartTextures(textureSet: string, repeatX: number, repeatY: number) {
   const base = `/textures/${textureSet}`;
+  // pass 19: .jpg for photographic PBR sets, .png for the wireframe_grid.
+  const ext = TEXTURE_EXT[textureSet] ?? 'jpg';
   const [albedoSrc, normalSrc, roughnessSrc] = useLoader(THREE.TextureLoader, [
-    `${base}/albedo.png`,
-    `${base}/normal.png`,
-    `${base}/roughness.png`,
+    `${base}/albedo.${ext}`,
+    `${base}/normal.${ext}`,
+    `${base}/roughness.${ext}`,
   ]);
   const { albedo, normal, roughness } = useMemo(() => {
     const a = albedoSrc.clone();
@@ -968,17 +970,17 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
 
   switch (merged.shape_type) {
     case "sphere":
-      return <mesh position={[x, y, z]} castShadow onClick={handleClick}><sphereGeometry args={[w / 2, 16, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow onClick={handleClick}><sphereGeometry args={[w / 2, 16, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={useAlbedo ? "#ffffff" : finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "cylinder":
-      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick}><cylinderGeometry args={[w / 2, w / 2, h, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick}><cylinderGeometry args={[w / 2, w / 2, h, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={useAlbedo ? "#ffffff" : finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "wedge":
       return (
         <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
-          <mesh castShadow geometry={wedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
+          <mesh castShadow geometry={wedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={useAlbedo ? "#ffffff" : finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
         </group>
       );
     case "corner_wedge":
-      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={useAlbedo ? "#ffffff" : finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "spawn_point":
       // Spawn points render only the SpawnMarker (a tiny custom glowing
       // object), NOT a square block — pass 17 briefly added a textured
@@ -1083,7 +1085,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
       </group>;
     case "ramp":
       return <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
-        <mesh castShadow receiveShadow geometry={rampGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
+        <mesh castShadow receiveShadow geometry={rampGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={useAlbedo ? "#ffffff" : finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
       </group>;
     case "door":
       return <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
@@ -1165,7 +1167,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     case "player":
       return null; // Player is rendered separately by GameWorld
     default:
-      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={blockGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={blockGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={useAlbedo ? "#ffffff" : finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
   }
 }
 

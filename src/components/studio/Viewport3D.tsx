@@ -8,6 +8,7 @@ import { OrbitControls, GizmoHelper, GizmoViewport, TransformControls, Html } fr
 import * as THREE from 'three';
 import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
+import { TEXTURE_EXT } from '@/components/app/shared';
 import { PhysicsWorld, CharacterController, CharacterInput, PhysicsBody, computeAABB, aabbOverlap } from '@/lib/game-engine/physics';
 import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
 import { SkySystem } from '@/components/studio/SkySystem';
@@ -104,10 +105,14 @@ export { registerMeshRef };
  */
 function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
   const base = `/textures/${textureSet}`;
+  // pass 19: photographic PBR sets are .jpg (1024², ~10× smaller than PNG);
+  // the synthetic wireframe_grid is .png (lossless grid lines). TEXTURE_EXT
+  // is the single source of truth for the extension.
+  const ext = TEXTURE_EXT[textureSet] ?? 'jpg';
   const [albedoSrc, normalSrc, roughnessSrc] = useLoader(THREE.TextureLoader, [
-    `${base}/albedo.png`,
-    `${base}/normal.png`,
-    `${base}/roughness.png`,
+    `${base}/albedo.${ext}`,
+    `${base}/normal.${ext}`,
+    `${base}/roughness.${ext}`,
   ]);
   // pass 17 (shared-texture-cache bug): useLoader returns the SAME cached
   // THREE.Texture instance for every part that shares a textureSet. The old
@@ -356,10 +361,11 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     const r = Math.max(1, longest / tileStuds);
     return { x: r, y: r };
   }, [materialDef.textureSet, isBoxLike, part.size.x, part.size.y, part.size.z, tileStuds]);
-  // Wireframe material binds the albedo (the grid IS the point); every other
-  // textured material drops it so `color` tints the surface (green grass on
-  // a red ball = red grass, not black).
-  const useAlbedo = materialDef.textureSet === 'wireframe_grid';
+  // pass 19: every textured material binds the albedo (the owner's fix for
+  // "barely visible" textures — render the albedo over a white base instead
+  // of dropping it). The material's default colour is #ffffff so white ×
+  // albedoRGB = the natural texture colour; the part colour picker tints.
+  const useAlbedo = !!materialDef.textureSet;
 
   // Memoize edgesGeometry for selection highlight
   const edgesGeometry = useMemo(() => (isSelected || isGroupModeHighlighted) ? new THREE.EdgesGeometry(geometry) : null, [isSelected, isGroupModeHighlighted, geometry]);
@@ -559,7 +565,12 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
         // always called unconditionally.
         <Suspense fallback={
           <meshStandardMaterial
-            color={partColor}
+            // pass 19: white fallback for textured materials so a part
+            // never flashes black while its texture streams — the albedo
+            // renders over a white base, so white is the closest flat
+            // approximation (the Wireframe grid is white-on-white; rust is
+            // red on light gray; etc.). partColor is used for non-textured.
+            color={useAlbedo ? new THREE.Color('#ffffff') : partColor}
             roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
             metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
             transparent={isTransparent}
