@@ -7,9 +7,6 @@ import { useShadowsEnabled, useRenderDistance, useShadowsMode } from '@/lib/visu
 import { OrbitControls, GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
-import { textureUrl } from '@/lib/texture-cdn';
-import { MATERIAL_MAPS } from '@/lib/material-maps';
-import type { MapType } from '@/lib/texture-cdn';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { PhysicsWorld, CharacterController, CharacterInput, PhysicsBody, computeAABB, aabbOverlap } from '@/lib/game-engine/physics';
 import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
@@ -91,76 +88,79 @@ export { registerMeshRef };
 // ─── Part Mesh (visual only) ───
 
 /**
- * Load the PBR texture set for a material from a CDN (or local /textures/
- * by default — see src/lib/texture-cdn.ts). Uses useLoader so THREE's
- * TextureLoader cache dedupes across every part that shares the same
- * material: one HTTP fetch per texture, then reused.
+ * Load the PBR texture set for a material (albedo / normal / roughness)
+ * from /textures/<textureSet>/. Uses useLoader so THREE's TextureLoader
+ * cache dedupes across every part that shares the same material - one
+ * HTTP fetch per texture, then reused.
  *
  * Build-safe: useLoader only resolves INSIDE the R3F tree (a Canvas child),
- * so it never runs during the Vercel prerender pass. The URLs are plain
- * strings; the textures only load when a part that uses the material is
- * rendered. Hosting is configurable via NEXT_PUBLIC_TEXTURE_CDN_URL.
+ * so it never runs during the Vercel prerender pass. The texture URLs are
+ * plain strings referencing static public/ assets served from Vercel's
+ * edge CDN - they do not touch the build, and they only load when a part
+ * that actually uses the material is rendered.
  *
- * Every material ships albedo + normal + roughness, so those three load
- * unconditionally. metalness / ao / emissive are material-specific; they
- * load via the optional-map child components below (one useLoader call
- * each, mounted only when MATERIAL_MAPS says the map exists — so the hook
- * count stays stable per component instance).
+ * Must be called unconditionally by a single component (Rules of Hooks),
+ * so the textured render path lives in its own component below.
  */
-function useBasePartTextures(textureSet: string, repeatX: number, repeatY: number) {
-  const urls = [textureUrl(textureSet, 'albedo'), textureUrl(textureSet, 'normal'), textureUrl(textureSet, 'roughness')];
-  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, urls);
-  useMemo(() => {
-    const set = (tex: THREE.Texture, srgb: boolean) => {
+function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
+  const base = `/textures/${textureSet}`;
+  const [albedoSrc, normalSrc, roughnessSrc] = useLoader(THREE.TextureLoader, [
+    `${base}/albedo.png`,
+    `${base}/normal.png`,
+    `${base}/roughness.png`,
+  ]);
+  // pass 17 (shared-texture-cache bug): useLoader returns the SAME cached
+  // THREE.Texture instance for every part that shares a textureSet. The old
+  // code mutated `.repeat.set(rx, ry)` on that shared texture, so the LAST
+  // part to render won — a 4-stud block reusing the baseplate's brick
+  // texture overwrote the baseplate's 100×100 repeat with 4×4, making the
+  // baseplate show one stretched 4×4 tile. Clone per-part inside useMemo so
+  // each part owns its own `.repeat` / `.offset`; the source image and the
+  // GPU upload stay shared (TextureLoader cache + WebGL backend source
+  // keying), so the cost is one extra Texture wrapper per part.
+  const { albedo, normal, roughness } = useMemo(() => {
+    const a = albedoSrc.clone();
+    const n = normalSrc.clone();
+    const r = roughnessSrc.clone();
+    a.colorSpace = THREE.SRGBColorSpace;
+    n.colorSpace = THREE.NoColorSpace;
+    r.colorSpace = THREE.NoColorSpace;
+    for (const tex of [a, n, r]) {
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.anisotropy = 4;
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.needsUpdate = true;
-    };
-    set(albedo, true); set(normal, false); set(roughness, false);
-    albedo.repeat.set(repeatX, repeatY);
-    normal.repeat.set(repeatX, repeatY);
-    roughness.repeat.set(repeatX, repeatY);
-  }, [albedo, normal, roughness, repeatX, repeatY]);
+    }
+    a.repeat.set(repeatX, repeatY);
+    n.repeat.set(repeatX, repeatY);
+    r.repeat.set(repeatX, repeatY);
+    return { albedo: a, normal: n, roughness: r };
+  }, [albedoSrc, normalSrc, roughnessSrc, repeatX, repeatY]);
+  // Dispose the per-part clones on unmount or repeat change. Each clone
+  // shares the source image, so disposing only frees the wrapper + its GPU
+  // binding, NOT the cached image or the shared GPU texture.
+  useEffect(() => () => { albedo.dispose(); normal.dispose(); roughness.dispose(); }, [albedo, normal, roughness]);
   return { albedo, normal, roughness };
-}
-
-/** Load ONE optional map (metalness / ao / emissive). Own component so the
- *  useLoader hook is always called unconditionally within it. */
-function OptionalMap({ textureSet, map, repeatX, repeatY, onReady }: {
-  textureSet: string;
-  map: MapType;
-  repeatX: number;
-  repeatY: number;
-  onReady: (tex: THREE.Texture) => void;
-}) {
-  const [tex] = useLoader(THREE.TextureLoader, [textureUrl(textureSet, map)]);
-  useMemo(() => {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
-    // metalness/ao/roughness/emissive-as-mask are linear; emissive as colour
-    // is sRGB. Three treats emissiveMap as sRGB by default, so match that.
-    tex.colorSpace = map === 'emissive' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    tex.repeat.set(repeatX, repeatY);
-    tex.needsUpdate = true;
-    onReady(tex);
-  }, [tex, map, repeatX, repeatY, onReady]);
-  return null;
 }
 
 /**
  * TexturedPartMaterial - the PBR-textured branch of a part's material.
  * Rendered inside <mesh> only when materialDef.textureSet is set, wrapped
  * in <Suspense> by the caller so the part pops in flat-coloured while its
- * textures stream (useLoader suspends). Mounts an OptionalMap child for
- * each extra map the material ships (metalness / ao / emissive).
+ * textures stream (useLoader suspends). Lives in its own component so the
+ * useLoader hook is always called unconditionally (Rules of Hooks).
+ *
+ * pass 17 (tint, not replace): surface materials (grass, brick, …) bind
+ * only the normal + roughness maps — NOT the albedo — so the mesh's `color`
+ * tints the surface (green grass on a red ball = red grass with grass
+ * bumps, not black). The Wireframe material passes useAlbedo=true because
+ * its albedo IS the grid texture; `color` tints the grid lines.
  */
 function TexturedPartMaterial({
   textureSet,
   repeatX,
   repeatY,
+  useAlbedo,
   color,
   roughness,
   metalness,
@@ -168,11 +168,11 @@ function TexturedPartMaterial({
   opacity,
   emissive,
   emissiveIntensity,
-  wireframe,
 }: {
   textureSet: string;
   repeatX: number;
   repeatY: number;
+  useAlbedo: boolean;
   color: THREE.Color;
   roughness: number;
   metalness: number;
@@ -180,41 +180,64 @@ function TexturedPartMaterial({
   opacity: number;
   emissive: THREE.Color;
   emissiveIntensity: number;
-  wireframe?: boolean;
 }) {
-  const { albedo, normal, roughness: roughMap } = useBasePartTextures(textureSet, repeatX, repeatY);
-  // Optional maps (metalness/ao/emissive) — only some materials ship them.
-  const maps = MATERIAL_MAPS[textureSet] ?? ['albedo', 'normal', 'roughness'];
-  const hasMetalness = maps.includes('metalness');
-  const hasAo = maps.includes('ao');
-  const hasEmissive = maps.includes('emissive');
-  const [metalnessMap, setMetalnessMap] = useState<THREE.Texture | null>(null);
-  const [aoMap, setAoMap] = useState<THREE.Texture | null>(null);
-  const [emissiveMap, setEmissiveMap] = useState<THREE.Texture | null>(null);
+  const { albedo, normal, roughness: roughMap } = usePartTextures(textureSet, repeatX, repeatY);
   return (
-    <>
-      <meshStandardMaterial
-        map={albedo}
-        normalMap={normal}
-        roughnessMap={roughMap}
-        metalnessMap={metalnessMap ?? undefined}
-        aoMap={aoMap ?? undefined}
-        emissiveMap={emissiveMap ?? undefined}
-        color={color}
-        roughness={roughness}
-        metalness={metalness}
-        transparent={transparent}
-        opacity={opacity}
-        emissive={emissive}
-        emissiveIntensity={emissiveIntensity}
-        wireframe={wireframe}
-      />
-      {hasMetalness && <OptionalMap textureSet={textureSet} map="metalness" repeatX={repeatX} repeatY={repeatY} onReady={setMetalnessMap} />}
-      {hasAo && <OptionalMap textureSet={textureSet} map="ao" repeatX={repeatX} repeatY={repeatY} onReady={setAoMap} />}
-      {hasEmissive && <OptionalMap textureSet={textureSet} map="emissive" repeatX={repeatX} repeatY={repeatY} onReady={setEmissiveMap} />}
-    </>
+    <meshStandardMaterial
+      map={useAlbedo ? albedo : undefined}
+      normalMap={normal}
+      roughnessMap={roughMap}
+      color={color}
+      roughness={roughness}
+      metalness={metalness}
+      transparent={transparent}
+      opacity={opacity}
+      emissive={emissive}
+      emissiveIntensity={emissiveIntensity}
+    />
   );
 }
+
+/**
+ * Rewrite a BoxGeometry's UV attribute so each of the 6 faces tiles the
+ * texture in WORLD units (faceWidth/tile × faceHeight/tile) instead of the
+ * default (0..1) per face. With uniform texture.repeat this is impossible —
+ * one repeat value stretches some face — so the UVs themselves carry the
+ * per-face tiling. Result: a 20×1×2 wall shows ~20 tiles along its long
+ * face and ~1 tile on the short face, all square in world space (no
+ * stretching). This is the "textures stretch uglily on stretched blocks"
+ * fix.
+ *
+ * three.js BoxGeometry lays out faces in this order with 4 UVs each
+ * (vertex 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right):
+ *   face 0: +X (right)   dims (z, y)
+ *   face 1: -X (left)    dims (z, y)
+ *   face 2: +Y (top)     dims (x, z)
+ *   face 3: -Y (bottom)  dims (x, z)
+ *   face 4: +Z (front)   dims (x, y)
+ *   face 5: -Z (back)    dims (x, y)
+ */
+function applyBoxFaceUVs(geom: THREE.BoxGeometry, sx: number, sy: number, sz: number, tile: number) {
+  const uv = geom.attributes.uv as THREE.BufferAttribute | undefined;
+  if (!uv) return;
+  const faces: Array<[number, number]> = [
+    [sz, sy], [sz, sy],
+    [sx, sz], [sx, sz],
+    [sx, sy], [sx, sy],
+  ];
+  for (let f = 0; f < 6; f++) {
+    const [fw, fh] = faces[f];
+    const uw = fw / tile;
+    const uh = fh / tile;
+    const base = f * 4;
+    uv.setXY(base + 0, 0, uh);
+    uv.setXY(base + 1, uw, uh);
+    uv.setXY(base + 2, 0, 0);
+    uv.setXY(base + 3, uw, 0);
+  }
+  uv.needsUpdate = true;
+}
+export { applyBoxFaceUVs };
 
 export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupModeHighlighted = false }: { partId: string; isSelected: boolean; isGroupModeHighlighted?: boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
@@ -249,10 +272,30 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
 
   const materialDef = getMaterialProps(part.material);
 
+  // pass 17: tile size in world studs. A fixed override (e.g. the wireframe
+  // grid tiles at 10 studs so one tile shows the full 1-stud minor + 10-stud
+  // major grid) wins; otherwise grow with the part's longest axis, capped
+  // at 2 studs so a huge wall shows ~2× bigger tiles than per-stud tiling
+  // (the "max 2:1 stretch" cap) instead of one tiny tile per stud.
+  const tileStuds = useMemo(() => {
+    if (!materialDef.textureSet) return 1;
+    const override = materialDef.textureTileStuds;
+    if (override && override > 0) return override;
+    const longest = Math.max(part.size.x, part.size.y, part.size.z);
+    return Math.min(2, Math.max(1, longest / 8));
+  }, [materialDef.textureSet, materialDef.textureTileStuds, part.size.x, part.size.y, part.size.z]);
+  // Box-like parts rewrite per-face UVs so every face tiles in world units
+  // (no stretching on a stretched block); their texture.repeat stays (1,1).
+  // Spheres/cylinders keep their parametric UVs and tile via repeat.
+  const isBoxLike = part.type === 'Block' || part.type === 'Spawn';
+
   const geometry = useMemo(() => {
+    let g: THREE.BufferGeometry;
     switch (part.type) {
       case 'Block':
-        return new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
+        g = new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
+        if (materialDef.textureSet) applyBoxFaceUVs(g as THREE.BoxGeometry, part.size.x, part.size.y, part.size.z, tileStuds);
+        return g;
       case 'Sphere':
         // Use BoxGeometry for the hitbox/mesh so per-axis scaling works.
         // The visual sphere look is achieved by applying a non-uniform scale to a unit sphere,
@@ -264,12 +307,16 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       case 'Wedge':
         return createWedgeGeometry(part.size);
       case 'Spawn':
-        // Spawn block: same box geometry as a Block part
-        return new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
+        // Spawn block: same box geometry as a Block part (per-face UVs when textured).
+        g = new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
+        if (materialDef.textureSet) applyBoxFaceUVs(g as THREE.BoxGeometry, part.size.x, part.size.y, part.size.z, tileStuds);
+        return g;
       default:
-        return new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
+        g = new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
+        if (materialDef.textureSet) applyBoxFaceUVs(g as THREE.BoxGeometry, part.size.x, part.size.y, part.size.z, tileStuds);
+        return g;
     }
-  }, [part.type, part.size.x, part.size.y, part.size.z]);
+  }, [part.type, part.size.x, part.size.y, part.size.z, materialDef.textureSet, tileStuds]);
 
   // Fix 1: Dispose geometry on unmount or change
   useEffect(() => {
@@ -293,16 +340,20 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   );
   const isTransparent = opacity < 0.999;
 
-  // Texture tiling: tile the PBR maps per stud along the part's two largest
-  // axes. A 4x1x4 cobblestone slab shows ~4x4 stones on its top face; a
-  // 2x6x2 wood pillar shows ~2 wraps around + 6 along the grain. Per-stud
-  // tiling is the WeildBuild convention (one material feature per stud).
+  // Texture repeat: box-like parts keep repeat (1,1) because applyBoxFaceUVs
+  // bakes the per-face tiling into the UVs; spheres/cylinders tile via the
+  // texture's repeat using the same tile-studs size as the box path.
   const textureRepeat = useMemo(() => {
-    const perStud = materialDef.textureRepeat ?? 1;
-    if (perStud <= 0 || !materialDef.textureSet) return { x: 1, y: 1 };
-    const dims = [part.size.x, part.size.y, part.size.z].slice().sort((a, b) => b - a);
-    return { x: Math.max(1, Math.round(dims[0] * perStud)), y: Math.max(1, Math.round(dims[1] * perStud)) };
-  }, [materialDef.textureSet, materialDef.textureRepeat, part.size.x, part.size.y, part.size.z]);
+    if (!materialDef.textureSet) return { x: 1, y: 1 };
+    if (isBoxLike) return { x: 1, y: 1 };
+    const longest = Math.max(part.size.x, part.size.y, part.size.z);
+    const r = Math.max(1, longest / tileStuds);
+    return { x: r, y: r };
+  }, [materialDef.textureSet, isBoxLike, part.size.x, part.size.y, part.size.z, tileStuds]);
+  // Wireframe material binds the albedo (the grid IS the point); every other
+  // textured material drops it so `color` tints the surface (green grass on
+  // a red ball = red grass, not black).
+  const useAlbedo = materialDef.textureSet === 'wireframe_grid';
 
   // Memoize edgesGeometry for selection highlight
   const edgesGeometry = useMemo(() => (isSelected || isGroupModeHighlighted) ? new THREE.EdgesGeometry(geometry) : null, [isSelected, isGroupModeHighlighted, geometry]);
@@ -419,32 +470,72 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     }
   }, [part.type, part.size.x, part.size.y, part.size.z]);
 
-  // Spawn points: the SpawnMarker IS the spawn point object - no separate block.
-  // The marker (glowing disc + ring + particles) is scaled by part.size and uses
-  // part.color / part.transparency so all property changes are visible.
-  // An invisible mesh at the part's position provides the ref for TransformControls.
+  // Spawn points: pass 17 renders the spawn BLOCK with the user's
+  // material/texture (so textures now apply to spawn points — they didn't
+  // before, when the SpawnMarker WAS the spawn visual), with a smaller
+  // SpawnMarker glowing on top so the point stays recognisable as a spawn.
+  // An invisible mesh at the part's full size provides the click/gizmo
+  // target so the (smaller) marker never steals the raycast.
   if (part.isSpawnPoint) {
-    // Scale factor from part size (default spawn is 3×0.3×3)
-    const markerScale = Math.max(part.size.x, part.size.z) / 3;
+    // Marker overlay: ~40% of the block's x/z footprint, sitting on top.
+    const markerScale = Math.max(part.size.x, part.size.z) / 3 * 0.4;
     return (
       <>
-        {/* Invisible mesh for TransformControls ref - provides the attachment point
-            for move/rotate/scale gizmos without adding a visible block. */}
+        {/* The spawn block itself — renders the part's material/texture
+            exactly like a regular Block (per-face UVs already baked into
+            `geometry` for non-distorted tiling). */}
         <mesh
           ref={setMeshRef}
           position={[part.position.x, part.position.y, part.position.z]}
           rotation={[part.rotation.x * Math.PI / 180, part.rotation.y * Math.PI / 180, part.rotation.z * Math.PI / 180]}
-          scale={[part.size.x, part.size.y, part.size.z]}
+          geometry={geometry}
           onPointerDown={handlePointerDown}
           onDoubleClick={handleDoubleClick}
+          castShadow
+          receiveShadow
         >
-          <boxGeometry args={[1, 1, 1]} />
-          <meshBasicMaterial visible={false} />
+          {materialDef.textureSet ? (
+            <Suspense fallback={
+              <meshStandardMaterial
+                color={partColor}
+                roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
+                metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
+                transparent={isTransparent}
+                opacity={opacity}
+                emissive={emissiveColor}
+                emissiveIntensity={materialDef.emissiveIntensity ?? 0}
+              />
+            }>
+              <TexturedPartMaterial
+                textureSet={materialDef.textureSet}
+                repeatX={textureRepeat.x}
+                repeatY={textureRepeat.y}
+                useAlbedo={useAlbedo}
+                color={partColor}
+                roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
+                metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
+                transparent={isTransparent}
+                opacity={opacity}
+                emissive={emissiveColor}
+                emissiveIntensity={materialDef.emissiveIntensity ?? 0}
+              />
+            </Suspense>
+          ) : (
+            <meshStandardMaterial
+              color={partColor}
+              roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
+              metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
+              transparent={isTransparent}
+              opacity={opacity}
+              emissive={emissiveColor}
+              emissiveIntensity={materialDef.emissiveIntensity ?? 0}
+            />
+          )}
         </mesh>
-        {/* SpawnMarker - THE spawn point visual. Scaled by part.size, uses part.color
-            and part.transparency so tools work directly on the spawn point itself. */}
+        {/* SpawnMarker overlay - glowing indicator on top of the spawn block.
+            Scaled small so the block's texture stays visible around it. */}
         <group
-          position={[part.position.x, part.position.y, part.position.z]}
+          position={[part.position.x, part.position.y + part.size.y / 2, part.position.z]}
           scale={[markerScale, markerScale, markerScale]}
         >
           <SpawnMarker color={part.color} transparency={part.transparency} />
@@ -468,15 +559,14 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     );
   }
 
-  // pass 16 (user request): the "Wireframe" material is back, but build-safe.
-  // The pass-14 version injected a custom GLSL stud-grid shader via
-  // material.onBeforeCompile, which ran during the Vercel prerender pass and
-  // crashed the build ("page could not be loaded"). The new Wireframe uses
-  // the standard material's built-in `wireframe` flag (no shader injection),
-  // so it is safe to prerender. PBR textures (cobblestone, rusted metal,
-  // wood planks, brick, grass, sand) load lazily from /textures/<set>/ via
-  // useLoader inside <Suspense> - they never run at build time. The classic
-  // stud-grid look also still lives in the editor's ground-grid overlay.
+  // pass 17: PBR textures (cobblestone, rusted metal, wood planks, brick,
+  // grass, sand) load lazily from /textures/<set>/ via useLoader inside
+  // <Suspense> — they never run at build time, so the Vercel prerender is
+  // safe. The Wireframe material now renders via a baked baseplate-grid
+  // texture (wireframe_grid) instead of the pass-16 `wireframe` flag (which
+  // drew triangle outlines, not a grid). Surface materials drop the albedo
+  // so the part's `color` tints the surface; the Wireframe material keeps
+  // it (the albedo IS the grid).
 
   return (
     <mesh
@@ -496,9 +586,10 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     >
       {materialDef.textureSet ? (
         // PBR-textured material. Suspense lets the part pop in flat-coloured
-        // (the fallback below) while its albedo/normal/roughness stream from
-        // Vercel's edge CDN, then swap in once useLoader resolves. The hook
-        // lives in TexturedPartMaterial so it is always called unconditionally.
+        // (the fallback below) while its normal/roughness (and albedo for the
+        // wireframe grid) stream from Vercel's edge CDN, then swap in once
+        // useLoader resolves. The hook lives in TexturedPartMaterial so it is
+        // always called unconditionally.
         <Suspense fallback={
           <meshStandardMaterial
             color={partColor}
@@ -508,13 +599,13 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
             opacity={opacity}
             emissive={emissiveColor}
             emissiveIntensity={materialDef.emissiveIntensity ?? 0}
-            wireframe={materialDef.wireframe}
           />
         }>
           <TexturedPartMaterial
             textureSet={materialDef.textureSet}
             repeatX={textureRepeat.x}
             repeatY={textureRepeat.y}
+            useAlbedo={useAlbedo}
             color={partColor}
             roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
             metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
@@ -522,7 +613,6 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
             opacity={opacity}
             emissive={emissiveColor}
             emissiveIntensity={materialDef.emissiveIntensity ?? 0}
-            wireframe={materialDef.wireframe}
           />
         </Suspense>
       ) : (
@@ -538,8 +628,6 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
           opacity={opacity}
           emissive={emissiveColor}
           emissiveIntensity={materialDef.emissiveIntensity ?? 0}
-          // Wireframe material: built-in three.js flag, no shader injection.
-          wireframe={materialDef.wireframe}
         />
       )}
       {(isSelected || isGroupModeHighlighted) && edgesGeometry && (

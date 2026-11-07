@@ -5,8 +5,6 @@ import { useFrame, useThree, useLoader } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { AvatarData, GameData, PrimitiveData } from "@/lib/store";
-import { textureUrl, type MapType } from "@/lib/texture-cdn";
-import { MATERIAL_MAPS } from "@/lib/material-maps";
 import {
   DEFAULT_AVATAR,
   TORSO_HEIGHT, TORSO_WIDTH, TORSO_DEPTH,
@@ -20,7 +18,7 @@ import {
   mobileInputRef, DPAD_BTN_SIZE, DPAD_GAP,
   MATERIAL_ROUGHNESS, MATERIAL_EMISSIVE, MATERIAL_METALNESS,
   MATERIAL_COLOR_TINT, MATERIAL_OPACITY,
-  MATERIAL_TEXTURE_SET, MATERIAL_WIREFRAME, MATERIAL_TEXTURE_REPEAT,
+  MATERIAL_TEXTURE_SET, MATERIAL_USE_ALBEDO, MATERIAL_TEXTURE_TILE_STUDS, MATERIAL_TEXTURE_REPEAT,
   rgbToHex,
   type RemotePlayerData, type ScriptRule,
   moderateText,
@@ -621,60 +619,66 @@ function TeleporterParticle({ offset, boxSize, color, isOutward }: { offset: num
 
 /**
  * useWorldPartTextures - lazily load the PBR texture set for a platform
- * material from a CDN (or local /textures/ by default — see
- * src/lib/texture-cdn.ts). Build-safe: useLoader only resolves inside the
- * R3F tree, never during the Vercel prerender. THREE's TextureLoader cache
- * dedupes across every part that shares the material, so each texture is
- * fetched once. Every material ships albedo+normal+roughness; the optional
- * metalness/ao/emissive maps load via OptionalWorldMap children below.
+ * material (albedo / normal / roughness) from /textures/<textureSet>/.
+ * Build-safe: useLoader only resolves inside the R3F tree, never during
+ * the Vercel prerender. THREE's TextureLoader cache dedupes across every
+ * part that shares the material, so each texture image is fetched once.
+ *
+ * pass 17 (shared-texture-cache bug): useLoader returns the SAME cached
+ * THREE.Texture instance for every part that shares a textureSet. The old
+ * code mutated `.repeat.set(rx, ry)` on that shared texture, so the LAST
+ * part to render won — a 4-stud block reusing the baseplate's brick
+ * texture overwrote the baseplate's 100×100 repeat with 4×4, making the
+ * baseplate show one stretched 4×4 tile. We now clone the loaded textures
+ * per-part inside useMemo so each part owns its own `.repeat` / `.offset`.
+ * The clone shares the source image (TextureLoader cache) AND the GPU
+ * upload (the WebGL backend keys GPU textures by source), so the cost is
+ * one extra Texture wrapper per part — no re-fetch, no re-upload.
  */
 function useWorldPartTextures(textureSet: string, repeatX: number, repeatY: number) {
-  const urls = [textureUrl(textureSet, 'albedo'), textureUrl(textureSet, 'normal'), textureUrl(textureSet, 'roughness')];
-  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, urls);
-  useMemo(() => {
-    const set = (tex: THREE.Texture, srgb: boolean) => {
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.anisotropy = 4;
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.needsUpdate = true;
-    };
-    set(albedo, true); set(normal, false); set(roughness, false);
-    albedo.repeat.set(repeatX, repeatY);
-    normal.repeat.set(repeatX, repeatY);
-    roughness.repeat.set(repeatX, repeatY);
-  }, [albedo, normal, roughness, repeatX, repeatY]);
+  const base = `/textures/${textureSet}`;
+  const [albedoSrc, normalSrc, roughnessSrc] = useLoader(THREE.TextureLoader, [
+    `${base}/albedo.png`,
+    `${base}/normal.png`,
+    `${base}/roughness.png`,
+  ]);
+  const { albedo, normal, roughness } = useMemo(() => {
+    const a = albedoSrc.clone();
+    const n = normalSrc.clone();
+    const r = roughnessSrc.clone();
+    a.colorSpace = THREE.SRGBColorSpace;
+    n.colorSpace = THREE.NoColorSpace;
+    r.colorSpace = THREE.NoColorSpace;
+    for (const t of [a, n, r]) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+    }
+    a.repeat.set(repeatX, repeatY);
+    n.repeat.set(repeatX, repeatY);
+    r.repeat.set(repeatX, repeatY);
+    return { albedo: a, normal: n, roughness: r };
+  }, [albedoSrc, normalSrc, roughnessSrc, repeatX, repeatY]);
+  // Dispose the per-part clones on unmount or repeat change. Each clone
+  // shares the source image, so disposing only frees the wrapper + its
+  // GPU binding, NOT the cached image or the shared GPU texture.
+  useEffect(() => () => { albedo.dispose(); normal.dispose(); roughness.dispose(); }, [albedo, normal, roughness]);
   return { albedo, normal, roughness };
-}
-
-/** Load ONE optional map. Own component so useLoader is always called
- *  unconditionally within it. */
-function OptionalWorldMap({ textureSet, map, repeatX, repeatY, onReady }: {
-  textureSet: string;
-  map: MapType;
-  repeatX: number;
-  repeatY: number;
-  onReady: (tex: THREE.Texture) => void;
-}) {
-  const [tex] = useLoader(THREE.TextureLoader, [textureUrl(textureSet, map)]);
-  useMemo(() => {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
-    tex.colorSpace = map === 'emissive' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    tex.repeat.set(repeatX, repeatY);
-    tex.needsUpdate = true;
-    onReady(tex);
-  }, [tex, map, repeatX, repeatY, onReady]);
-  return null;
 }
 
 /**
  * WorldPartMaterial - the material element rendered inside each standard
  * shape mesh (block, sphere, cylinder, wedge, corner_wedge, ramp). It
  * branches: textured materials load PBR maps via useLoader (Suspense-gated
- * by the caller), wireframe materials set the built-in flag, and the rest
- * stay flat-coloured.
+ * by the caller), and the rest stay flat-coloured.
+ *
+ * pass 17 (tint, not replace): for surface materials (grass, brick, …)
+ * only the normal + roughness maps are bound — NOT the albedo. The mesh's
+ * `color` therefore tints the surface, so a green-grass normal map on a
+ * red ball renders as red grass with grass bumps (not black). The one
+ * exception is the Wireframe material, whose albedo IS the grid texture —
+ * it stays bound so the grid lines show, and `color` tints them.
  *
  * Split into FlatPartMaterial / TexturedPartMaterial so the useLoader hook
  * is always called unconditionally (Rules of Hooks) - WorldPartMaterial
@@ -699,31 +703,20 @@ function TexturedPartMaterial({
   textureSet,
   repeatX,
   repeatY,
+  useAlbedo,
   ...rest
-}: { textureSet: string; repeatX: number; repeatY: number } & StdMatProps) {
+}: { textureSet: string; repeatX: number; repeatY: number; useAlbedo: boolean } & StdMatProps) {
   const { albedo, normal, roughness: roughMap } = useWorldPartTextures(textureSet, repeatX, repeatY);
-  const maps = MATERIAL_MAPS[textureSet] ?? ['albedo', 'normal', 'roughness'];
-  const hasMetalness = maps.includes('metalness');
-  const hasAo = maps.includes('ao');
-  const hasEmissive = maps.includes('emissive');
-  const [metalnessMap, setMetalnessMap] = useState<THREE.Texture | null>(null);
-  const [aoMap, setAoMap] = useState<THREE.Texture | null>(null);
-  const [emissiveMap, setEmissiveMap] = useState<THREE.Texture | null>(null);
+  // Surface materials drop the albedo so `color` tints the surface (green
+  // grass on a red ball = red grass). The Wireframe material keeps it
+  // because the albedo IS the grid.
   return (
-    <>
-      <meshStandardMaterial
-        {...rest}
-        map={albedo}
-        normalMap={normal}
-        roughnessMap={roughMap}
-        metalnessMap={metalnessMap ?? undefined}
-        aoMap={aoMap ?? undefined}
-        emissiveMap={emissiveMap ?? undefined}
-      />
-      {hasMetalness && <OptionalWorldMap textureSet={textureSet} map="metalness" repeatX={repeatX} repeatY={repeatY} onReady={setMetalnessMap} />}
-      {hasAo && <OptionalWorldMap textureSet={textureSet} map="ao" repeatX={repeatX} repeatY={repeatY} onReady={setAoMap} />}
-      {hasEmissive && <OptionalWorldMap textureSet={textureSet} map="emissive" repeatX={repeatX} repeatY={repeatY} onReady={setEmissiveMap} />}
-    </>
+    <meshStandardMaterial
+      {...rest}
+      map={useAlbedo ? albedo : undefined}
+      normalMap={normal}
+      roughnessMap={roughMap}
+    />
   );
 }
 
@@ -731,20 +724,63 @@ function WorldPartMaterial({
   textureSet,
   repeatX,
   repeatY,
+  useAlbedo,
   ...rest
-}: { textureSet?: string; repeatX: number; repeatY: number } & StdMatProps) {
+}: { textureSet?: string; repeatX: number; repeatY: number; useAlbedo?: boolean } & StdMatProps) {
   if (!textureSet) return <FlatPartMaterial {...rest} />;
   return (
     <TexturedPartMaterial
       textureSet={textureSet}
       repeatX={repeatX}
       repeatY={repeatY}
+      useAlbedo={!!useAlbedo}
       {...rest}
     />
   );
 }
 
 // ==================== WORLD PRIMITIVE ====================
+
+/**
+ * Rewrite a BoxGeometry's UV attribute so each of the 6 faces tiles the
+ * texture in WORLD units (faceWidth/tile × faceHeight/tile) instead of the
+ * default (0..1) per face. With uniform texture.repeat this is impossible —
+ * one repeat value stretches some face — so the UVs themselves carry the
+ * per-face tiling. Result: a 20×1×2 wall shows ~20 tiles along its long
+ * face and ~1 tile on the short face, all square in world space (no
+ * stretching). This is the "textures stretch uglily on stretched blocks"
+ * fix.
+ *
+ * three.js BoxGeometry lays out faces in this order with 4 UVs each
+ * (vertex 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right):
+ *   face 0: +X (right)   dims (z, y)
+ *   face 1: -X (left)    dims (z, y)
+ *   face 2: +Y (top)     dims (x, z)
+ *   face 3: -Y (bottom)  dims (x, z)
+ *   face 4: +Z (front)   dims (x, y)
+ *   face 5: -Z (back)    dims (x, y)
+ */
+function applyBoxFaceUVs(geom: THREE.BoxGeometry, sx: number, sy: number, sz: number, tile: number) {
+  const uv = geom.attributes.uv as THREE.BufferAttribute;
+  if (!uv) return;
+  const faces: Array<[number, number]> = [
+    [sz, sy], [sz, sy],
+    [sx, sz], [sx, sz],
+    [sx, sy], [sx, sy],
+  ];
+  for (let f = 0; f < 6; f++) {
+    const [fw, fh] = faces[f];
+    const uw = fw / tile;
+    const uh = fh / tile;
+    const base = f * 4;
+    uv.setXY(base + 0, 0, uh);
+    uv.setXY(base + 1, uw, uh);
+    uv.setXY(base + 2, 0, 0);
+    uv.setXY(base + 3, uw, 0);
+  }
+  uv.needsUpdate = true;
+}
+
 function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primitive: PrimitiveData; doorOpen?: boolean; onClick?: () => void; runtimeState?: Partial<PrimitiveData> }) {
   const merged = { ...primitive, ...runtimeState };
   const [x, y, z] = merged.position;
@@ -770,18 +806,36 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   const emissiveColor = (reflectance > 0.5 && !isEmissive) ? finalColor : (isEmissive ? finalColor : "#000000");
   const emissiveIntensity = isEmissive ? 0.5 : (reflectance > 0.5 ? reflectance * 0.3 : 0);
 
-  // pass 16: PBR texture set + build-safe wireframe for the standard shapes.
-  // textureSet is undefined for flat-colour materials; wireframe is false
-  // except for the dedicated Wireframe material. Both flow through
-  // WorldPartMaterial (Suspense-gated) below.
+  // pass 17: PBR texture set for the standard shapes. The Wireframe
+  // material now renders via the wireframe_grid texture (a baked baseplate
+  // grid) instead of the built-in `wireframe` flag — that flag drew
+  // triangle outlines, not a grid. Surface materials (grass, brick, …)
+  // bind only the normal + roughness maps so the part's `color` tints the
+  // surface; the Wireframe material binds the albedo too (it IS the grid).
   const textureSet = MATERIAL_TEXTURE_SET[mat];
-  const wireframe = !!MATERIAL_WIREFRAME[mat];
-  const perStud = MATERIAL_TEXTURE_REPEAT[mat] ?? 1;
+  const useAlbedo = !!MATERIAL_USE_ALBEDO[mat];
+  // Tile size in world studs. Fixed override (e.g. wireframe = 10) wins;
+  // otherwise grow with the part's longest axis, capped at 2 studs so a
+  // huge wall shows ~2× bigger tiles than per-stud tiling (the "max 2:1
+  // stretch" cap) instead of one tiny tile per stud.
+  const tileStuds = useMemo(() => {
+    if (!textureSet) return 1;
+    const override = MATERIAL_TEXTURE_TILE_STUDS[mat];
+    if (override && override > 0) return override;
+    const longest = Math.max(w, h, d);
+    return Math.min(2, Math.max(1, longest / 8));
+  }, [textureSet, mat, w, h, d]);
+  // Box-like shapes rewrite per-face UVs so every face tiles in world
+  // units (no stretching on a stretched block); their texture.repeat stays
+  // (1,1). Spheres/cylinders keep the parametric UVs and tile via repeat.
+  const isBoxLike = merged.shape_type === "block" || merged.shape_type === "spawn_point";
   const textureRepeat = useMemo(() => {
-    if (!textureSet || perStud <= 0) return { x: 1, y: 1 };
-    const dims = [w, h, d].slice().sort((a, b) => b - a);
-    return { x: Math.max(1, Math.round(dims[0] * perStud)), y: Math.max(1, Math.round(dims[1] * perStud)) };
-  }, [textureSet, perStud, w, h, d]);
+    if (!textureSet) return { x: 1, y: 1 };
+    if (isBoxLike) return { x: 1, y: 1 };
+    const longest = Math.max(w, h, d);
+    const r = Math.max(1, longest / tileStuds);
+    return { x: r, y: r };
+  }, [textureSet, isBoxLike, w, h, d, tileStuds]);
 
   // Helper to create material props for standard shapes
   const stdMatProps = {
@@ -789,8 +843,17 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     transparent: isTransparent || merged.shape_type === "water",
     opacity: merged.shape_type === "water" ? Math.min(opacity, 0.5) : opacity,
     emissive: emissiveColor, emissiveIntensity,
-    wireframe,
   };
+
+  // Block geometry with per-face UVs rewritten when textured, so a
+  // stretched block doesn't smear its texture (each face tiles in world
+  // units). Reused by both the block and spawn_point shape cases.
+  const blockGeo = useMemo(() => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (textureSet) applyBoxFaceUVs(g, w, h, d, tileStuds);
+    return g;
+  }, [w, h, d, textureSet, tileStuds]);
+  useEffect(() => () => { blockGeo.dispose(); }, [blockGeo]);
 
   // Wedge geometry helper - tall at -X, short at +X
   const wedgeGeo = useMemo(() => {
@@ -896,19 +959,32 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
 
   switch (merged.shape_type) {
     case "sphere":
-      return <mesh position={[x, y, z]} castShadow onClick={handleClick}><sphereGeometry args={[w / 2, 16, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow onClick={handleClick}><sphereGeometry args={[w / 2, 16, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "cylinder":
-      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick}><cylinderGeometry args={[w / 2, w / 2, h, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick}><cylinderGeometry args={[w / 2, w / 2, h, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "wedge":
       return (
         <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
-          <mesh castShadow geometry={wedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>
+          <mesh castShadow geometry={wedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
         </group>
       );
     case "corner_wedge":
-      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "spawn_point":
-      return <group position={[x, y, z]} onClick={handleClick}><SpawnMarker /></group>;
+      // pass 17: spawn points now render the user's material/texture on the
+      // spawn block (a flat slab), with the SpawnMarker glowing on top so it
+      // stays recognisable as a spawn. Previously the marker WAS the spawn
+      // visual, so textures never applied.
+      return (
+        <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
+          <mesh castShadow receiveShadow geometry={blockGeo}>
+            <Suspense fallback={<meshStandardMaterial {...stdMatProps} />}>
+              <WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} />
+            </Suspense>
+          </mesh>
+          <SpawnMarker />
+        </group>
+      );
     case "kill_brick":
       return <group ref={killBrickRef} position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
         {/* Main red cube */}
@@ -1007,7 +1083,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
       </group>;
     case "ramp":
       return <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
-        <mesh castShadow receiveShadow geometry={rampGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>
+        <mesh castShadow receiveShadow geometry={rampGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
       </group>;
     case "door":
       return <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
@@ -1089,7 +1165,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     case "player":
       return null; // Player is rendered separately by GameWorld
     default:
-      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick}><boxGeometry args={[w, h, d]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
+      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={blockGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
   }
 }
 

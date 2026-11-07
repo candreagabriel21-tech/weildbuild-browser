@@ -208,42 +208,53 @@ export const MATERIAL_COLOR_TINT: Record<string, string | null> = { wood: "#8B69
 export const MATERIAL_OPACITY: Record<string, number> = { glass: 0.35, ice: 0.7 };
 
 /**
- * PBR texture set per platform material (lowercase key). Maps to a folder
- * under /textures/<textureSet>/ (served from the local public/ folder by
- * default, or a CDN if NEXT_PUBLIC_TEXTURE_CDN_URL is set — see
- * src/lib/texture-cdn.ts). Folder names match the source pack verbatim,
- * including the pack's typo: corroded_metal ships as "coroded_metal"
- * (one 'r'). Omitted = flat colour.
+ * PBR texture set per platform material (lowercase key). Mirrors the
+ * `textureSet` field on the studio MaterialDefinition. When set,
+ * WorldPrimitive loads /textures/<textureSet>/{albedo,normal,roughness}.png
+ * via useLoader (build-safe, lazy, CDN-cached). Omitted = flat colour.
+ *
+ * pass 17: 'wireframe' now maps to 'wireframe_grid' (a baked 10×10 stud
+ * baseplate grid). The albedo is bound for wireframe (the grid lines are
+ * the point); for the surface materials below only the normal + roughness
+ * maps are bound so the part's `color` tints the surface.
  */
 export const MATERIAL_TEXTURE_SET: Record<string, string> = {
-  plastic: 'plastic',
-  wood: 'wood',
   woodplanks: 'wood_planks',
-  slate: 'slate_roof_tiles',
-  concrete: 'concrete',
-  metal: 'metal',
-  corrodedmetal: 'coroded_metal',
-  diamondplate: 'diamond_plate',
-  foil: 'foil',
+  corrodedmetal: 'corroded_metal',
   grass: 'grass',
-  ice: 'ice',
-  brick: 'normal_bricks',
+  brick: 'brick',
   sand: 'sand',
-  granite: 'granite',
-  marble: 'marble',
   cobblestone: 'cobblestone',
-  pebble: 'pebble',
+  wireframe: 'wireframe_grid',
 };
 
 /**
- * Materials rendered as a true wireframe (built-in three.js flag, no
- * shader injection - safe for the Vercel prerender).
+ * Materials whose albedo map should be bound to the mesh (so the texture's
+ * own colour shows). Only the Wireframe material qualifies — its albedo IS
+ * the grid. Every other textured material drops the albedo in pass 17 so
+ * the part's `color` tints the surface (green grass on a red ball = red
+ * grass, not black). Keys are lowercase platform material names.
  */
-export const MATERIAL_WIREFRAME: Record<string, boolean> = { wireframe: true };
+export const MATERIAL_USE_ALBEDO: Record<string, boolean> = {
+  wireframe: true,
+};
 
 /**
- * Per-stud tiling count for textured materials (how many times the map
- * repeats across one stud of surface). 1 = one tile per stud.
+ * Fixed world-space tile size in studs. When set, the texture tiles at
+ * exactly this size on every face regardless of part dimensions (e.g.
+ * wireframe tiles at 10 studs so one tile shows the full 1-stud minor +
+ * 10-stud major grid). When unset, WorldPrimitive derives tile size from
+ * the part's longest axis (1 stud for small parts, growing up to 2 studs
+ * for big walls — the "max 2:1 stretch" cap).
+ */
+export const MATERIAL_TEXTURE_TILE_STUDS: Record<string, number> = {
+  wireframe: 10,
+};
+
+/**
+ * Per-stud tiling count for textured materials (legacy field — pass 17
+ * derives tile size from part size with a 2:1 growth cap, plus
+ * MATERIAL_TEXTURE_TILE_STUDS for fixed-size tiles like the wireframe grid).
  */
 export const MATERIAL_TEXTURE_REPEAT: Record<string, number> = {
   woodplanks: 1, corrodedmetal: 1, grass: 1, brick: 1, sand: 1, cobblestone: 1,

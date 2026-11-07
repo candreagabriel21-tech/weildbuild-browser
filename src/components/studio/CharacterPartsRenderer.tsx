@@ -12,11 +12,12 @@
  * (Fire, Smoke, Light) and WeildCode rules on character parts also work.
  */
 
-import { useRef, useMemo, useEffect, useCallback } from 'react';
-import { useFrame, useThree, ThreeEvent } from '@react-three/fiber';
+import { useRef, useMemo, useEffect, useCallback, Suspense } from 'react';
+import { useFrame, useThree, useLoader, ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStudioStore, isPart, type StudioPart } from '@/lib/studio-store';
 import { getMaterialProps } from '@/lib/game-engine/materials';
+import { applyBoxFaceUVs } from './Viewport3D';
 import {
   registerMeshRef,
   setCharRigTransform,
@@ -24,6 +25,92 @@ import {
   pointerPressTargetsGizmo,
 } from '@/lib/game-engine/mesh-registry';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+
+/**
+ * useCharPartTextures — same per-part clone pattern as Viewport3D's
+ * usePartTextures: useLoader returns ONE cached THREE.Texture per URL, so
+ * every character part sharing a material would share the same `.repeat`.
+ * Cloning per-part gives each part its own `.repeat` (the image + GPU
+ * upload stay shared via TextureLoader's cache). Kept local so the
+ * useLoader hook is always called unconditionally inside the textured
+ * sub-component below (Rules of Hooks).
+ */
+function useCharPartTextures(textureSet: string, repeatX: number, repeatY: number) {
+  const base = `/textures/${textureSet}`;
+  const [albedoSrc, normalSrc, roughnessSrc] = useLoader(THREE.TextureLoader, [
+    `${base}/albedo.png`,
+    `${base}/normal.png`,
+    `${base}/roughness.png`,
+  ]);
+  const { albedo, normal, roughness } = useMemo(() => {
+    const a = albedoSrc.clone();
+    const n = normalSrc.clone();
+    const r = roughnessSrc.clone();
+    a.colorSpace = THREE.SRGBColorSpace;
+    n.colorSpace = THREE.NoColorSpace;
+    r.colorSpace = THREE.NoColorSpace;
+    for (const tex of [a, n, r]) {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+    }
+    a.repeat.set(repeatX, repeatY);
+    n.repeat.set(repeatX, repeatY);
+    r.repeat.set(repeatX, repeatY);
+    return { albedo: a, normal: n, roughness: r };
+  }, [albedoSrc, normalSrc, roughnessSrc, repeatX, repeatY]);
+  useEffect(() => () => { albedo.dispose(); normal.dispose(); roughness.dispose(); }, [albedo, normal, roughness]);
+  return { albedo, normal, roughness };
+}
+
+/**
+ * CharTexturedPartMaterial — the textured branch of a character body part's
+ * material. Surface materials bind only normal + roughness (so `color` tints
+ * the surface — green grass on a red arm = red grass); the Wireframe
+ * material binds the albedo too (the grid IS the point).
+ */
+function CharTexturedPartMaterial({
+  textureSet,
+  repeatX,
+  repeatY,
+  useAlbedo,
+  color,
+  roughness,
+  metalness,
+  transparent,
+  opacity,
+  emissive,
+  emissiveIntensity,
+}: {
+  textureSet: string;
+  repeatX: number;
+  repeatY: number;
+  useAlbedo: boolean;
+  color: THREE.Color;
+  roughness: number;
+  metalness: number;
+  transparent: boolean;
+  opacity: number;
+  emissive: THREE.Color;
+  emissiveIntensity: number;
+}) {
+  const { albedo, normal, roughness: roughMap } = useCharPartTextures(textureSet, repeatX, repeatY);
+  return (
+    <meshStandardMaterial
+      map={useAlbedo ? albedo : undefined}
+      normalMap={normal}
+      roughnessMap={roughMap}
+      color={color}
+      roughness={roughness}
+      metalness={metalness}
+      transparent={transparent}
+      opacity={opacity}
+      emissive={emissive}
+      emissiveIntensity={emissiveIntensity}
+    />
+  );
+}
 
 const PART_ORDER = ['head', 'face', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'] as const;
 
@@ -316,6 +403,29 @@ function CharacterPartMesh({
 
   const isFace = part.characterPartType === 'face';
 
+  // pass 17: character body parts now honour the part's material texture
+  // (they previously rendered flat-colour only). Tile size follows the same
+  // rule as Viewport3D — fixed override (wireframe grid = 10 studs) wins,
+  // otherwise grow with the part's longest axis up to a 2-stud cap. The
+  // box geometry gets per-face UVs so a stretched limb doesn't smear its
+  // texture. Face parts keep the face-image texture and skip this path.
+  const textureSet = isFace ? undefined : materialDef.textureSet;
+  const tileStuds = useMemo(() => {
+    if (!textureSet) return 1;
+    const override = materialDef.textureTileStuds;
+    if (override && override > 0) return override;
+    const longest = Math.max(part.size.x, part.size.y, part.size.z);
+    return Math.min(2, Math.max(1, longest / 8));
+  }, [textureSet, materialDef.textureTileStuds, part.size.x, part.size.y, part.size.z]);
+  const useAlbedo = textureSet === 'wireframe_grid';
+  const charGeo = useMemo(() => {
+    if (isFace) return null;
+    const g = new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
+    if (textureSet) applyBoxFaceUVs(g, part.size.x, part.size.y, part.size.z, tileStuds);
+    return g;
+  }, [isFace, textureSet, tileStuds, part.size.x, part.size.y, part.size.z]);
+  useEffect(() => () => { charGeo?.dispose(); }, [charGeo]);
+
   const faceTexture = useMemo(() => {
     if (!isFace) return null;
     // Determine which face to show
@@ -407,14 +517,39 @@ function CharacterPartMesh({
               useStudioStore.getState().selectObject(part.id, true);
             }
           }}
+          geometry={!isFace && charGeo ? charGeo : undefined}
         >
-          {isFace ? (
+          {isFace && (
             <planeGeometry args={[part.size.x, part.size.y]} />
-          ) : (
-            <boxGeometry args={[part.size.x, part.size.y, part.size.z]} />
           )}
           {isFace && faceTexture ? (
             <meshStandardMaterial map={faceTexture} transparent roughness={0.5} toneMapped={false} />
+          ) : textureSet ? (
+            <Suspense fallback={
+              <meshStandardMaterial
+                color={partColor}
+                roughness={materialDef.roughness ?? 0.5}
+                metalness={materialDef.metalness ?? 0}
+                transparent={part.transparency > 0}
+                opacity={1 - part.transparency}
+                emissive={emissiveColor}
+                emissiveIntensity={materialDef.emissive ? 0.5 : 0}
+              />
+            }>
+              <CharTexturedPartMaterial
+                textureSet={textureSet}
+                repeatX={1}
+                repeatY={1}
+                useAlbedo={useAlbedo}
+                color={partColor}
+                roughness={materialDef.roughness ?? 0.5}
+                metalness={materialDef.metalness ?? 0}
+                transparent={part.transparency > 0}
+                opacity={1 - part.transparency}
+                emissive={emissiveColor}
+                emissiveIntensity={materialDef.emissive ? 0.5 : 0}
+              />
+            </Suspense>
           ) : (
             <meshStandardMaterial
               color={partColor}
