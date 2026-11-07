@@ -505,6 +505,13 @@ export function BuildToSurviveHud({
   active, manager, snap,
 }: { active: boolean; manager: BuildToSurviveManager | null; snap: BtsSnapshot | null }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // pass 13 (UI): touch detection - on phones the Build Menu button only
+  // shows for the hammer (the only placing tool), so it isn't clutter for the
+  // pickaxe/wrench. Desktop always shows it (the B key also toggles it).
+  const [isTouch] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0;
+  });
 
   useEffect(() => {
     if (!active) setMenuOpen(false);
@@ -586,14 +593,20 @@ export function BuildToSurviveHud({
           {/* contextual action row */}
           {/* pass 13 (bug 4): a DEDICATED "Build Menu" button (separate from the
               tool hotbar) opens the part picker. Tapping a tool only selects it,
-              so on mobile the two gestures never collide. */}
-          <button
-            onClick={() => setMenuOpen(o => !o)}
-            className={`px-4 py-1.5 rounded-lg font-bold border-2 ${menuOpen ? 'bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-[#241e63]' : 'bg-[#241e63] text-[#ffd75e] border-[#4a4288]'}`}
-            title="Open the build menu (B)"
-          >
-            🧱 Build Menu{snap.selectedPartId ? '' : ''}
-          </button>
+              so on mobile the two gestures never collide.
+              pass 13 (UI): the emoji is gone; on touch devices the button only
+              appears while the HAMMER is selected (it's the only tool that
+              places parts, so on mobile it's clutter for pickaxe/wrench).
+              Desktop always shows it (the B key still toggles it too). */}
+          {(!isTouch || tool === 'hammer') && (
+            <button
+              onClick={() => setMenuOpen(o => !o)}
+              className={`px-4 py-1.5 rounded-lg font-bold border-2 ${menuOpen ? 'bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-[#241e63]' : 'bg-[#241e63] text-[#ffd75e] border-[#4a4288]'}`}
+              title="Open the build menu (B)"
+            >
+              Build Menu
+            </button>
+          )}
           {tool === 'hammer' && snap.selectedPartId && (
             <button onClick={() => manager.triggerAction()}
               className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#6ff09a] to-[#3ecf6a] text-[#0c2a16] font-bold border-2 border-[#1c5a36]">

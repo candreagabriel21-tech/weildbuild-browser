@@ -3,6 +3,7 @@
 import { useRef, useEffect, useMemo, useCallback, useState, memo } from 'react';
 import { Canvas, useThree, useFrame, ThreeEvent } from '@react-three/fiber';
 import { maxCanvasDpr } from '@/lib/mobile';
+import { useShadowsEnabled, useRenderDistance, useShadowsMode } from '@/lib/visual-settings';
 import { OrbitControls, GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
@@ -151,6 +152,15 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   const emissiveColor = useMemo(() => materialDef.emissive ? new THREE.Color(materialDef.emissive) : new THREE.Color(0x000000), [materialDef.emissive]);
   const selectionColor = useMemo(() => new THREE.Color('#818cf8'), []);
   const groupModeColor = useMemo(() => new THREE.Color('#c084fc'), []); // Purple for group mode
+
+  // pass 13 (perf): only flag the material transparent when it actually is.
+  // Opaque parts (transparency 0 + opaque material) skip the per-frame
+  // back-to-front sort three.js otherwise runs for every transparent object.
+  const opacity = useMemo(
+    () => (1 - part.transparency) * (materialDef.opacity ?? 1),
+    [part.transparency, materialDef.opacity]
+  );
+  const isTransparent = opacity < 0.999;
 
   // Memoize edgesGeometry for selection highlight
   const edgesGeometry = useMemo(() => (isSelected || isGroupModeHighlighted) ? new THREE.EdgesGeometry(geometry) : null, [isSelected, isGroupModeHighlighted, geometry]);
@@ -440,13 +450,21 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       onDoubleClick={handleDoubleClick}
       castShadow
       receiveShadow
+      // pass 13 (perf): explicit frustum culling (on by default, but pinning it
+      // guarantees the renderer skips parts entirely outside the view frustum -
+      // a whole back wall of blocks the camera can't see is dropped per-frame).
+      frustumCulled
     >
       <meshStandardMaterial
         color={partColor}
         roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
         metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
-        transparent
-        opacity={(1 - part.transparency) * (materialDef.opacity ?? 1)}
+        // pass 13 (perf): only set `transparent` when the part is actually
+        // semi-opaque. The old always-on flag forced three.js to sort every
+        // part back-to-front every frame (expensive at 30-40+ parts) even
+        // when fully opaque. Opaque parts now take the fast z-buffer path.
+        transparent={isTransparent}
+        opacity={opacity}
         emissive={emissiveColor}
         emissiveIntensity={materialDef.emissiveIntensity ?? 0}
       />
@@ -2821,6 +2839,27 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
               cb.aabbNeedsUpdate = true;
             }
           }
+          // pass 13 (rotate hitbox): a rotation or size change (the wrench
+          // rotate tool, the resize face handles, a modify_property rule)
+          // must refresh the cannon collider THIS pass - otherwise the block
+          // keeps its old hitbox until play restarts. A size change needs a
+          // fresh CANNON.Shape (updateBodyShape); a rotation-only change just
+          // re-applies the quaternion (syncFromPart).
+          const sizeChanged =
+            Math.abs(body.size.x - obj.size.x) > 0.001 ||
+            Math.abs(body.size.y - obj.size.y) > 0.001 ||
+            Math.abs(body.size.z - obj.size.z) > 0.001;
+          const rotChanged =
+            Math.abs(body.rotation.x - obj.rotation.x) > 0.001 ||
+            Math.abs(body.rotation.y - obj.rotation.y) > 0.001 ||
+            Math.abs(body.rotation.z - obj.rotation.z) > 0.001;
+          if (sizeChanged) {
+            try { world.updateBodyShape(obj); } catch { /* never kill the pass */ }
+            body._anchoredDirty = true;
+          } else if (rotChanged) {
+            try { world.syncFromPart(obj); } catch { /* never kill the pass */ }
+            body._anchoredDirty = true;
+          }
         }
       });
       // Bodies whose store part is gone (rule delete_part, a server
@@ -4506,6 +4545,13 @@ export function VisibilityManager() {
   const lastRunRef = useRef(0);
   const lastCamPos = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
 
+  // pass 13 (perf): live graphics settings - the render distance slider and
+  // the shadow mode (Near-only culls distant casters; Off skips the shadow
+  // pass entirely via the Canvas prop, but we still drop castShadow here so
+  // the per-part flag is consistent).
+  const renderDistance = useRenderDistance();
+  const shadowMode = useShadowsMode();
+
   // ─── v13.6: occlusion culling state ───
   // Parts completely hidden behind other parts stop rendering, like the
   // distance cull above. A budgeted round-robin casts a few rays per pass
@@ -4546,8 +4592,13 @@ export function VisibilityManager() {
     const state = useStudioStore.getState();
     const objects = state.objects;
     const camX = camera.position.x, camY = camera.position.y, camZ = camera.position.z;
-    const cullSq = CULL_DISTANCE * CULL_DISTANCE;
-    const shadowSq = CULL_SHADOW_DISTANCE * CULL_SHADOW_DISTANCE;
+    // pass 13 (perf): honor the live render-distance + shadow settings.
+    const cullSq = renderDistance * renderDistance;
+    // Shadows Off (0): no part casts (the Canvas also skips the pass). Near-only
+    // (1): casters beyond CULL_SHADOW_DISTANCE drop out. Full (2): everyone in
+    // the render distance casts.
+    const shadowOn = shadowMode !== 0;
+    const shadowSq = shadowMode === 2 ? cullSq : (CULL_SHADOW_DISTANCE * CULL_SHADOW_DISTANCE);
 
     objects.forEach((obj) => {
       if (!isPart(obj)) return;
@@ -4567,8 +4618,9 @@ export function VisibilityManager() {
       const shouldRender = distSq < cullSq;
       if (mesh.visible !== shouldRender) mesh.visible = shouldRender;
 
-      // Shadow pass culling (castShadow is only meaningful for regular parts)
-      const shouldCastShadow = distSq < shadowSq;
+      // Shadow pass culling (castShadow is only meaningful for regular parts).
+      // pass 13 (perf): when shadows are Off, no part casts at all.
+      const shouldCastShadow = shadowOn && distSq < shadowSq;
       if (mesh.castShadow !== shouldCastShadow) mesh.castShadow = shouldCastShadow;
     });
 
@@ -5295,11 +5347,15 @@ export function Viewport3D() {
 
   // v13.4: loading screen while a big project mounts progressively
   const loadProgress = useStudioStore((s) => s.loadProgress);
+  // pass 13 (perf): the Canvas shadow map renderer is enabled only when the
+  // user's Shadows setting isn't Off (Settings → Graphics). Toggling it there
+  // re-renders this wrapper and flips the prop live.
+  const shadowsEnabled = useShadowsEnabled();
 
   return (
     <div className="w-full h-full canvas-container relative">
       <Canvas
-        shadows
+        shadows={shadowsEnabled}
         camera={{ position: [20, 15, 20], fov: 60, near: 0.01, far: 100000 }}
         // 1.0.3 PERF (mobile lag): DPR capped at 1.5 on touch devices
         // (same fix as the play viewport - full ~3x devicePixelRatio was

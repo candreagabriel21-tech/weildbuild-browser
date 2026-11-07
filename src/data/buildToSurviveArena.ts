@@ -204,7 +204,7 @@ export const BTS_DISASTER = {
     1,
     0
   ],
-  "ZOMBIE_COUNT": 20,
+  "ZOMBIE_COUNT": 5,
   "MAP_HALF": 50,
   "BUILD_HEIGHT_MAX": 255,
   "BUILD_TIME_SECONDS": 150

@@ -108,7 +108,7 @@ import {
 } from '@/components/app/shared';
 import { lerpAngle } from '@/components/app/GameWorld';
 import { maxCanvasDpr } from '@/lib/mobile';
-import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED } from '@/lib/visual-settings';
+import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled } from '@/lib/visual-settings';
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
@@ -301,6 +301,10 @@ class CollisionCache {
   dynamicIds: string[] = [];
   private lastObjectCount = -1;
   private lastRebuildAt = 0;
+  // pass 13 (rotate hitbox): the partsTransformVersion we last built for. A
+  // rotation/size write bumps it, so the wrench rotate tool refreshes a block's
+  // collider this frame instead of up to 1s later.
+  private lastTransformVersion = -1;
   nearParts: CollisionPart[] = [];
   /** Parts that can't be walked on but CAN be touched (canCollide=false,
    *  e.g. the arena's teleport pads since pass 4). Kept separate from the
@@ -311,10 +315,13 @@ class CollisionCache {
   rebuildIfNeeded(state: ReturnType<typeof useStudioStore.getState>, physicsWorld: any, force = false) {
     const now = performance.now();
     const countChanged = state.objects.size !== this.lastObjectCount;
-    // Rebuild when the object count changed (part added/removed) or once per
-    // second (catches rule-driven changes that keep the count identical)
-    if (!force && !countChanged && now - this.lastRebuildAt < 1000) return;
+    const transformChanged = (state.partsTransformVersion ?? 0) !== this.lastTransformVersion;
+    // Rebuild when the object count changed (part added/removed), when a part's
+    // rotation/size changed (rotate tool - immediate collider refresh), or once
+    // per second (catches rule-driven changes that keep the count identical).
+    if (!force && !countChanged && !transformChanged && now - this.lastRebuildAt < 1000) return;
     this.lastObjectCount = state.objects.size;
+    this.lastTransformVersion = state.partsTransformVersion ?? 0;
     this.lastRebuildAt = now;
 
     const staticParts: CollisionPart[] = [];
@@ -3266,11 +3273,14 @@ export function StudioPlayViewport({
   // player sees is the world as it actually is, not a stale snapshot.
   const [loadingDone, setLoadingDone] = useState(false);
   const loadReady = !loadProgress.active && !loadProgress.physicsPending && serverReady;
+  // pass 13 (perf): honor the Shadows setting (Settings → Graphics) on the
+  // play-mode Canvas too - Off disables the shadow map renderer entirely.
+  const shadowsEnabled = useShadowsEnabled();
 
   return (
     <div className="w-full h-full relative">
       <Canvas
-        shadows
+        shadows={shadowsEnabled}
         camera={{ position: [10, 8, 12], fov: 50, near: 0.01, far: 100000 }}
         // 1.0.3 PERF (mobile lag): the DPR is CAPPED now. R3F defaults to
         // window.devicePixelRatio, which on a modern phone is ~3 - the

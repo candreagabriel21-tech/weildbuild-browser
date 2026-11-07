@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useMemo, useEffect, Suspense } from 'react';
+import { useRef, useMemo, useEffect, useState, Suspense } from 'react';
 import { useFrame, useThree, useLoader } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStudioStore } from '@/lib/studio-store';
 import { shadowMapSize } from '@/lib/mobile';
+import { loadShadows, VISUAL_SETTINGS_CHANGED } from '@/lib/visual-settings';
 
 // ═══════════════════════════════════════════════════════════
 //  SkySystem - classic 2D billboard sky for WeildBuild
@@ -572,6 +573,17 @@ function WeatherParticles() {
 function AdaptiveLighting() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
 
+  // pass 13 (perf): the user's shadow quality setting (Settings → Graphics).
+  // 0 = off (no castShadow on the sun -> the whole shadow pass is skipped,
+  // the single biggest frame win on weak devices), 1 = near-only, 2 = full.
+  const [shadowMode, setShadowMode] = useState<0 | 1 | 2>(() => loadShadows());
+  useEffect(() => {
+    const on = () => setShadowMode(loadShadows());
+    window.addEventListener(VISUAL_SETTINGS_CHANGED, on);
+    return () => window.removeEventListener(VISUAL_SETTINGS_CHANGED, on);
+  }, []);
+  const shadowsOn = shadowMode !== 0;
+
   const sunAngle = useMemo(() => {
     return ((worldSettings.timeOfDay - 6) / 12) * Math.PI;
   }, [worldSettings.timeOfDay]);
@@ -629,11 +641,13 @@ function AdaptiveLighting() {
         position={lightPos}
         intensity={sunIntensity}
         color={lightColor}
-        castShadow
+        castShadow={shadowsOn}
         // 1.0.3 PERF (mobile lag): 1024 on touch devices instead of the
         // full 2048 - the shadow pass re-renders the scene every frame
         // the sun moves, and phones feel that. Still reads as "has
         // shadows" at the capped 1.5 DPR.
+        // pass 13 (perf): when the user set Shadows: Off, castShadow is
+        // false so three.js skips the shadow pass entirely.
         shadow-mapSize-width={shadowMapSize()}
         shadow-mapSize-height={shadowMapSize()}
         shadow-camera-far={500}

@@ -24,6 +24,7 @@
 // ════════════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isMusicMuted, onMusicMuteChange } from '@/lib/music-mute';
 
 const TRACKS = [
   '/sounds/tower-sword-fight/music/half_machine.mp3',
@@ -132,6 +133,14 @@ export function TowerSwordFightMusic({ active }: { active: boolean }) {
   useEffect(() => {
     if (audioRef.current) audioRef.current.muted = muted;
   }, [muted]);
+
+  // pass 13 (UI): sync with the shared music-mute flag the GamePlayer
+  // "music toggle" button flips, so the in-HUD speaker + the menu button
+  // always agree.
+  useEffect(() => {
+    setMuted(isMusicMuted());
+    return onMusicMuteChange((m) => setMuted(m));
+  }, []);
 
   if (!active) return null;
 

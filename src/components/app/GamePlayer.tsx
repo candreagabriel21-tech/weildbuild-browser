@@ -39,11 +39,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings, loadLookSensitivity, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
+import { isMusicMuted, onMusicMuteChange, toggleMusicMuted } from "@/lib/music-mute";
 import { setActiveDmChat } from "@/lib/notifications";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
   Eye, UserPlus, Menu, Smartphone, Keyboard, Shield,
   Ban, TriangleAlert, SquareTerminal, X, RotateCcw,
+  Music, Music2,
 } from "lucide-react";
 
 
@@ -80,10 +82,18 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // broken: set 20% in Settings, join a game, get 80% again.
   // v1.9.4 (user request): the default volume is 100%, not 80%.
   const [gameVolume, setGameVolume] = useState(() => (typeof window === "undefined" ? 100 : loadVisualSettings().volume));
+  // pass 13 (UI): the "music toggle" button next to the menu mutes/unmutes the
+  // background music (Build to Survive + Tower Sword Fight). The shared flag
+  // is the source of truth; this state just re-renders the button icon.
+  const [musicMuted, setMusicMutedState] = useState(() => (typeof window === "undefined" ? false : isMusicMuted()));
+  useEffect(() => onMusicMuteChange((m) => setMusicMutedState(m)), []);
   // v6.2.2: floating HP bars over other players' heads (user setting;
   // defaults on, lives in the device's visual settings so it also has a
   // home in the main Settings screen).
   const [showHpBars, setShowHpBars] = useState(() => (typeof window === "undefined" ? true : loadVisualSettings().show_player_hp_bars !== false));
+  // pass 13 (perf): in-game graphics tunables (mirror the Settings screen).
+  const [gfxShadows, setGfxShadows] = useState<0 | 1 | 2>(() => (typeof window === "undefined" ? 1 : (loadVisualSettings().shadows as 0 | 1 | 2) ?? 1));
+  const [gfxRenderDist, setGfxRenderDist] = useState<number>(() => (typeof window === "undefined" ? 320 : loadVisualSettings().render_distance ?? 320));
   useEffect(() => {
     const onVisualSettings = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -1401,6 +1411,20 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               <SquareTerminal className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
             </button>
           )}
+          {/* pass 13 (UI): music toggle, next to the menu button. Mutes/unmutes
+              the background music (Build to Survive + Tower Sword Fight). */}
+          <button
+            onClick={() => toggleMusicMuted()}
+            data-testid="wb-music-btn"
+            title={musicMuted ? "Unmute music" : "Mute music"}
+            aria-label={musicMuted ? "Unmute music" : "Mute music"}
+            className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}
+            style={{ background: musicMuted ? 'linear-gradient(180deg, #5a5470 0%, #3d3850 55%, #2e2a40 100%)' : 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}
+          >
+            {musicMuted
+              ? <Music2 className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
+              : <Music className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />}
+          </button>
           <button onClick={() => setShowMenu(!showMenu)} data-testid="wb-menu-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
             <Menu className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
@@ -1873,6 +1897,31 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                       </button>
                     </div>
                     <p className="text-[10px] text-[#7a73b5] mt-1">Show the small health bar above other players' heads. Your own health stays in the corner HUD.</p>
+                  </div>
+                  {/* pass 13 (perf): in-game Graphics. The biggest frame cost is
+                      the shadow pass re-rendering every caster each frame; an
+                      Off / Near-only toggle recovers frames live. Render
+                      distance culls far objects. */}
+                  <div className="rounded-lg bg-[#1a1647]/60 border border-[#4a4288]/40 p-2.5">
+                    <p className="text-sm text-[#cfc8f7] font-semibold mb-1.5">Graphics</p>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs text-[#9fd0ff]">Shadows</span>
+                      <div className="flex gap-1">
+                        {([["0", "Off"], ["1", "Near"], ["2", "Full"]] as const).map(([val, label]) => (
+                          <button key={val} onClick={() => { const m = Number(val) as 0 | 1 | 2; setGfxShadows(m); saveVisualSettings({ shadows: m }); }}
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${gfxShadows === Number(val) ? "bg-[#5865f2] text-white" : "bg-[#241e63] text-[#9fd0ff]"}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-[#9fd0ff]">Render Dist <span className="tabular-nums text-[#ffd75e]">{gfxRenderDist}</span></span>
+                      <input type="range" min={60} max={2000} step={20} value={gfxRenderDist}
+                        onChange={(e) => { const v = Number(e.target.value); setGfxRenderDist(v); saveVisualSettings({ render_distance: v }); }}
+                        className="w-28 accent-indigo-500" aria-label="Render distance" />
+                    </div>
+                    <p className="text-[10px] text-[#7a73b5] mt-1">Laggy with lots of objects? Turn shadows Off or lower render distance.</p>
                   </div>
                   {/* pass 13 (bug 11): "Reset Character" moved to the main menu
                       (under Settings) so it's reachable in one tap; the kill

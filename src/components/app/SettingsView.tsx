@@ -8,7 +8,7 @@ import { moderateText, isTextClean } from "./shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing, Gauge } from "lucide-react";
+import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing, Gauge, Monitor } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { APP_VERSION_DISPLAY } from "@/lib/server-config";
 import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
@@ -60,6 +60,16 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   // v7.1 pass 8: look sensitivity (camera orbit) - accessibility.
   const [lookSensitivity, setLookSensitivity] = useState<number>(
     typeof vs.look_sensitivity === "number" ? vs.look_sensitivity : 1
+  );
+  // pass 13 (perf): graphics quality - shadows, render distance, max DPR.
+  const [shadows, setShadows] = useState<0 | 1 | 2>(
+    vs.shadows === 0 || vs.shadows === 1 || vs.shadows === 2 ? vs.shadows : 1
+  );
+  const [renderDistance, setRenderDistance] = useState<number>(
+    typeof vs.render_distance === "number" ? vs.render_distance : 320
+  );
+  const [maxDpr, setMaxDpr] = useState<number>(
+    typeof vs.max_dpr === "number" ? vs.max_dpr : 2
   );
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -439,6 +449,62 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             />
             <div className="flex justify-between text-[10px] text-slate-500 mt-1"><span>0.3x slow</span><span>1.0x default</span><span>2.5x fast</span></div>
             <p className="text-[11px] text-slate-500 mt-1">Saved on this device. Also adjustable in a game's Settings menu.</p>
+          </div>
+
+          {/* pass 13 (perf): Graphics quality. The owner reported lag with only
+              30-40 objects; the biggest cost is the shadow pass re-rendering
+              every caster each frame, plus per-part transparency sorting. These
+              knobs let a weak device trade visuals for frames. Applies live. */}
+          <div className="p-3 wb-card-2">
+            <div className="mb-2 flex items-center gap-2">
+              <Monitor className="w-4 h-4 text-[#ffd75e]" />
+              <div>
+                <p className="text-sm text-white">Graphics</p>
+                <p className="text-xs text-slate-400">Reduce these if the game feels laggy with lots of objects. Applies live.</p>
+              </div>
+            </div>
+
+            <div className="mb-3">
+              <p className="text-xs text-slate-300 font-semibold mb-1">Shadows</p>
+              <div className="flex gap-2">
+                {([["0", "Off"], ["1", "Near only"], ["2", "Full"]] as const).map(([val, label]) => (
+                  <button key={val} onClick={() => { setShadows(Number(val) as 0 | 1 | 2); applyVisual("shadows", Number(val)); }}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${shadows === Number(val) ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">Off = biggest frame-rate gain on weak devices. Near only keeps shadows close to you.</p>
+            </div>
+
+            <div className="mb-3">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs text-slate-300 font-semibold">Render Distance</span>
+                <span className="text-[11px] text-[#ffd75e] tabular-nums">{renderDistance} studs</span>
+              </div>
+              <input type="range" min={60} max={2000} step={20} value={renderDistance}
+                onChange={(e) => { const v = Number(e.target.value); setRenderDistance(v); applyVisual("render_distance", v); }}
+                className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
+                style={{ background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((renderDistance - 60) / 1940) * 100}%, #362f8c ${((renderDistance - 60) / 1940) * 100}%, #362f8c 100%)` }}
+                aria-label="Render distance" />
+              <div className="flex justify-between text-[10px] text-slate-500 mt-1"><span>60 close</span><span>320 default</span><span>2000 far</span></div>
+              <p className="text-[11px] text-slate-500 mt-1">Objects farther than this stop rendering (and casting shadows).</p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs text-slate-300 font-semibold">Resolution (Max DPR)</span>
+                <span className="text-[11px] text-[#ffd75e] tabular-nums">{maxDpr.toFixed(1)}x</span>
+              </div>
+              <input type="range" min={0.5} max={3} step={0.1} value={maxDpr}
+                onChange={(e) => { const v = Number(e.target.value); setMaxDpr(v); applyVisual("max_dpr", v); }}
+                className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
+                style={{ background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((maxDpr - 0.5) / 2.5) * 100}%, #362f8c ${((maxDpr - 0.5) / 2.5) * 100}%, #362f8c 100%)` }}
+                aria-label="Max device pixel ratio" />
+              <div className="flex justify-between text-[10px] text-slate-500 mt-1"><span>0.5x blurry</span><span>2.0x default</span><span>3.0x sharp</span></div>
+              <p className="text-[11px] text-slate-500 mt-1">Lower = coarser but much faster on high-DPI screens. Reload the game to fully apply.</p>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-2">Saved on this device.</p>
           </div>
         </CardContent>
       </Card>

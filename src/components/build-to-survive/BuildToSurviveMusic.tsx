@@ -15,6 +15,7 @@
 // ════════════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isMusicMuted, onMusicMuteChange } from '@/lib/music-mute';
 
 const TRACKS = [
   '/sounds/build-to-survive/music/Atmosphere1.mp3',
@@ -116,6 +117,14 @@ export function BuildToSurviveMusic({ active }: { active: boolean }) {
   useEffect(() => {
     if (audioRef.current) audioRef.current.muted = muted;
   }, [muted]);
+
+  // pass 13 (UI): the "music toggle" button next to the in-game menu (in
+  // GamePlayer) flips the shared music-mute flag - subscribe so this <audio>
+  // mutes/unmutes in response, and seed the local toggle from it.
+  useEffect(() => {
+    setMuted(isMusicMuted());
+    return onMusicMuteChange((m) => setMuted(m));
+  }, []);
 
   if (!active) return null;
 
