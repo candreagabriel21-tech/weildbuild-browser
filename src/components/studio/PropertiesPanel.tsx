@@ -1462,6 +1462,21 @@ export function PropertiesPanel() {
             <Label className="text-[10px] text-white/60">Show in World</Label>
             <span className="text-[8px] text-white/20 ml-auto">Render + physics + code</span>
           </div>
+          {/* pass 21 (camera rebuild): the camera's "can't look through
+              solid objects" check ignores this part even when it's solid.
+              The camera retract code treats flagged parts as air, so arena
+              glass / cutscene walls never yank the view. Disabled (and
+              forced off in the store) the moment CanCollide is off. */}
+          <div className="flex items-center gap-2">
+            <Checkbox
+              checked={!!selectedPart.cameraCanLookThrough}
+              onCheckedChange={(v) => handleUpdate({ cameraCanLookThrough: !!v && !!selectedPart.canCollide })}
+              disabled={!selectedPart.canCollide}
+              className="border-white/20 data-[state=checked]:bg-sky-500/20 data-[state=checked]:border-sky-500/50"
+            />
+            <Label className="text-[10px] text-white/60">Camera Can Look Through</Label>
+            <span className="text-[8px] text-white/20 ml-auto">Camera ignores this part</span>
+          </div>
         </div>
 
         {/* ─── Avatar Modification (character parts only) ─── */}

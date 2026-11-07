@@ -107,7 +107,7 @@ const BTS_CHARACTER_PARTS: any[] = [
   transparency: 0, reflectance: 0, anchored: true, canCollide: false,
   friction: 0.5, elasticity: 0.2, density: 1, bodyMovers: [], effects: [],
   isSpawnPoint: false, children: [], parentId: null,
-  isCharacterPart: true, showInWorld: true,
+  isCharacterPart: true, showInWorld: true, cameraCanLookThrough: true,
 }));
 for (const p of BTS_CHARACTER_PARTS) BUILD_TO_SURVIVE_ARENA.objects.push(p);
 

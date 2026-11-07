@@ -127,6 +127,10 @@ export function restoreStudioState(state: StudioProjectState): void {
     // should always be visible in both editor and play mode.
     if (isPart(cloned) && cloned.isCharacterPart) {
       cloned.showInWorld = true;
+      // pass 21 (camera rebuild): pre-pass-21 saves have no
+      // cameraCanLookThrough flag - default character parts to true (the
+      // camera orbits its own character and the body must never occlude it).
+      if (cloned.cameraCanLookThrough === undefined) cloned.cameraCanLookThrough = true;
     }
     // pass 15 (baseplate -> plain Block): migrate legacy isBaseplate parts.
     // The flag carried a pile of special-case behavior (pinned position, a
@@ -145,9 +149,11 @@ export function restoreStudioState(state: StudioProjectState): void {
         cloned.color = '#397941';
       }
     }
-    if (isPart(cloned) && (cloned.material as string) === 'Wireframe') {
-      cloned.material = 'Plastic';
-    }
+    // (pass 16+ re-introduced a build-safe Wireframe material, so saves
+    // carrying it are PRESERVED - the pass-14 fallback to Plastic that was
+    // here would have stripped the grid off the pass-20/21 Wireframe
+    // baseplate whenever a draft was restored. Mirrors the server + the
+    // loadProject path, which both preserve it.)
     // pass 14: old spawn points saved with transparency 0.6 (the semi-
     // transparent marker look). The owner wants them fully opaque now; a
     // creator who deliberately made one glassy keeps their value - only the
@@ -186,6 +192,13 @@ export function restoreStudioState(state: StudioProjectState): void {
   if (migratedWorld.gravity === -9.81 || migratedWorld.gravity === -9.8) {
     migratedWorld.gravity = -35;
   }
+  // pass 21 (camera rebuild): projects saved before pass 21 have no camera
+  // behaviour flags - default them to the classic behaviour so old worlds
+  // play exactly as they did (a missing flag must never read as false).
+  if (migratedWorld.cameraFollowCharacter === undefined) migratedWorld.cameraFollowCharacter = true;
+  if (migratedWorld.cameraCharacterLookLock === undefined) migratedWorld.cameraCharacterLookLock = true;
+  if (migratedWorld.cameraCanOrbit === undefined) migratedWorld.cameraCanOrbit = true;
+  if (migratedWorld.cameraCanLookThroughObjects === undefined) migratedWorld.cameraCanLookThroughObjects = true;
 
   // Single atomic setState so we don't trigger intermediate re-renders
   useStudioStore.setState({

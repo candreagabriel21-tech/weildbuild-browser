@@ -193,6 +193,16 @@ export interface StudioPart {
   reflectance: number;
   anchored: boolean;
   canCollide: boolean;
+  /**
+   * pass 21 (camera rebuild): the camera's "can't look through solid
+   * objects" occlusion ignores parts with this flag - even solid ones -
+   * so walls you're meant to see through (arena glass, cutscene walls)
+   * never retract the camera. Character parts default to TRUE (the camera
+   * orbits its own character, the character must never occlude it) and
+   * the flag switches itself OFF automatically the moment canCollide is
+   * turned off (a non-solid part occluding nothing).
+   */
+  cameraCanLookThrough?: boolean;
   friction: number;
   elasticity: number;
   density: number;
@@ -380,6 +390,25 @@ export interface WorldSettings {
   dayLength: number;         // real-time seconds for a full day/night cycle
   weatherType: 'clear' | 'cloudy' | 'rain' | 'snow';
   weatherIntensity: number;  // 0-1
+  // ─── pass 21 (camera rebuild): play-camera behaviour flags ───
+  // The owner's cutscene-ready camera controls. All four default to the
+  // classic behaviour (follow + look at character + orbit enabled +
+  // occlusion on), so existing worlds are unchanged until a creator
+  // (or a WeildCode rule - see the placeholder actions) flips one.
+  /** Camera ALWAYS follows the character. When false the camera stays put
+   *  no matter where the character walks (fixed-shot / cutscene camera). */
+  cameraFollowCharacter: boolean;
+  /** Camera ALWAYS points at the character. When false it keeps whatever
+   *  orientation it had (free-look / custom aim, e.g. a weildcode rule
+   *  drives camera_yaw for a cutscene pan). */
+  cameraCharacterLookLock: boolean;
+  /** Camera can orbit the character (drag / touch). When false it stays in
+   *  one place no matter how much the player tries to move it. */
+  cameraCanOrbit: boolean;
+  /** Global "can't look through solid objects" toggle. When false the
+   *  camera never retracts for occluders (per-part "Camera Can Look
+   *  Through" checkboxes are the fine-grained version of this). */
+  cameraCanLookThroughObjects: boolean;
 }
 
 // ─── Universes (multiple scenes within a project) ───
@@ -1051,6 +1080,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     dayLength: 120,
     weatherType: 'clear',
     weatherIntensity: 0.5,
+    // pass 21 (camera rebuild): classic camera behaviour by default.
+    cameraFollowCharacter: true,
+    cameraCharacterLookLock: true,
+    cameraCanOrbit: true,
+    cameraCanLookThroughObjects: true,
   },
   groupModeIds: [],
   unionModeIds: [],
@@ -1167,6 +1201,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
           }
           if (typeof mergedUpdates.reflectance === 'number') {
             mergedUpdates.reflectance = clampUnitValue(mergedUpdates.reflectance);
+          }
+          // pass 21 (camera rebuild): "camera_can_look_through" switches
+          // itself OFF the moment canCollide is turned off - a non-solid
+          // part occludes nothing, so the flag would be meaningless (and
+          // the checkbox UI stays truthful about what the camera does).
+          if (mergedUpdates.canCollide === false) {
+            mergedUpdates.cameraCanLookThrough = false;
           }
           // v13.6: NaN position guard. A NaN coordinate (e.g. a broken grid
           // size from an old save making Math.round(x/NaN)) would teleport the
@@ -2496,8 +2537,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       position: { x: 0, y: 0, z: 0 },
       size: { x: bpSize, y: 1, z: bpSize },
       rotation: { x: 0, y: 0, z: 0 },
-      // pass 20: white Wireframe — the 1-stud grid baseplate the owner wants.
-      color: '#ffffff',
+      // pass 21: back to the classic GREEN baseplate (the owner asked for
+      // green again after pass 20 made it white). It keeps the Wireframe
+      // material - the grid texture's albedo is white with gray lines and
+      // the part colour multiplies through, so green shows a green plate
+      // with darker-green grid lines (the classic coloured-baseplate look).
+      color: '#397941',
       material: 'Wireframe',
       transparency: 0,
       reflectance: 0,
@@ -2572,6 +2617,9 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       isCharacterPart: true,
       characterPartType: partType,
       showInWorld: true, // visible in editor and during gameplay
+      // pass 21 (camera rebuild): character parts never occlude the camera
+      // (it orbits its own character - the body must not retract it).
+      cameraCanLookThrough: true,
       // ─── Avatar Modification defaults ───
       // Enable "Modify Color to Player's Avatar" by default for all body parts
       // so the joining player's equipped skin/shirt/pants override the part's
@@ -2851,6 +2899,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         dayLength: 120,
         weatherType: 'clear',
         weatherIntensity: 0.5,
+        // pass 21 (camera rebuild): classic camera behaviour by default.
+        cameraFollowCharacter: true,
+        cameraCharacterLookLock: true,
+        cameraCanOrbit: true,
+        cameraCanLookThroughObjects: true,
       },
       avatar: {
         skin: '#f8ff6d',

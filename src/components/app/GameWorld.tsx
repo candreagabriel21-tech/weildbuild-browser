@@ -783,6 +783,50 @@ function applyBoxFaceUVs(geom: THREE.BoxGeometry, sx: number, sy: number, sz: nu
   uv.needsUpdate = true;
 }
 
+// pass 21: planar per-face UVs for custom (non-Box) geometries. The wedge /
+// ramp / corner-wedge builders set ONLY positions - no `uv` attribute at
+// all - so any textured material sampled a single texel and every one of
+// those shapes rendered flat ("the wedge object doesn't get any kind of
+// materials"). Mirrors Viewport3D.applyPlanarFaceUVs: per triangle, derive
+// the face plane from the normal, map the two in-plane world axes to
+// UV / tile in absolute local coordinates (no per-triangle minimums, so
+// adjacent triangles of one face never seam).
+function applyPlanarFaceUVs(g: THREE.BufferGeometry, sx: number, sy: number, sz: number, tile: number) {
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const count = pos.count;
+  if (count === 0 || !tile) return;
+  const uvs = new Float32Array(count * 2);
+  const hw = sx / 2, hh = sy / 2, hd = sz / 2;
+  let ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0;
+  for (let i = 0; i < count; i += 3) {
+    ax = pos.getX(i + 1) - pos.getX(i);
+    ay = pos.getY(i + 1) - pos.getY(i);
+    az = pos.getZ(i + 1) - pos.getZ(i);
+    bx = pos.getX(i + 2) - pos.getX(i);
+    by = pos.getY(i + 2) - pos.getY(i);
+    bz = pos.getZ(i + 2) - pos.getZ(i);
+    const nx = ay * bz - az * by;
+    const ny = az * bx - ax * bz;
+    const nz = ax * by - ay * bx;
+    const anx = Math.abs(nx), any = Math.abs(ny), anz = Math.abs(nz);
+    for (let j = 0; j < 3; j++) {
+      const vi = i + j;
+      const x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
+      let u = 0, v = 0;
+      if (anx >= any && anx >= anz) {
+        u = (z + hd) / tile; v = (y + hh) / tile;
+      } else if (any >= anz) {
+        u = (x + hw) / tile; v = (z + hd) / tile;
+      } else {
+        u = (x + hw) / tile; v = (y + hh) / tile;
+      }
+      uvs[vi * 2] = u;
+      uvs[vi * 2 + 1] = v;
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
 function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primitive: PrimitiveData; doorOpen?: boolean; onClick?: () => void; runtimeState?: Partial<PrimitiveData> }) {
   const merged = { ...primitive, ...runtimeState };
   const [x, y, z] = merged.position;
@@ -839,8 +883,12 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   }, [textureSet, mat, w, h, d]);
   // Box-like shapes rewrite per-face UVs so every face tiles in world
   // units (no stretching on a stretched block); their texture.repeat stays
-  // (1,1). Spheres/cylinders keep the parametric UVs and tile via repeat.
-  const isBoxLike = merged.shape_type === "block" || merged.shape_type === "spawn_point";
+  // (1,1). Spheres/cylinders keep their parametric UVs and tile via repeat.
+  // pass 21: wedge / corner_wedge / ramp join the box-like set - their
+  // builders bake planar per-face UVs (applyPlanarFaceUVs), so their repeat
+  // must stay (1,1) too, and they need the tileStuds input.
+  const isBoxLike = merged.shape_type === "block" || merged.shape_type === "spawn_point" ||
+    merged.shape_type === "wedge" || merged.shape_type === "corner_wedge" || merged.shape_type === "ramp";
   const textureRepeat = useMemo(() => {
     if (!textureSet) return { x: 1, y: 1 };
     if (isBoxLike) return { x: 1, y: 1 };
@@ -891,8 +939,10 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
     g.computeVertexNormals();
+    // pass 21: world-unit UVs so a textured wedge shows its material.
+    if (textureSet) applyPlanarFaceUVs(g, w, h, d, tileStuds);
     return g;
-  }, [w, h, d]);
+  }, [w, h, d, textureSet, tileStuds]);
 
   // Ramp geometry helper - starts flat at -Z, slopes up to full height at +Z
   const rampGeo = useMemo(() => {
@@ -913,8 +963,10 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
     g.computeVertexNormals();
+    // pass 21: world-unit UVs so a textured ramp shows its material.
+    if (textureSet) applyPlanarFaceUVs(g, w, h, d, tileStuds);
     return g;
-  }, [w, h, d]);
+  }, [w, h, d, textureSet, tileStuds]);
 
   // Corner wedge: 5 vertices, peak at (-X, -Z) corner
   const cornerWedgeGeo = useMemo(() => {
@@ -936,8 +988,10 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
     g.computeVertexNormals();
+    // pass 21: world-unit UVs so a textured corner wedge shows its material.
+    if (textureSet) applyPlanarFaceUVs(g, w, h, d, tileStuds);
     return g;
-  }, [w, h, d]);
+  }, [w, h, d, textureSet, tileStuds]);
 
   // Animation refs (must be before any early return - hooks order)
   const itemPickupRef = useRef<THREE.Group>(null);

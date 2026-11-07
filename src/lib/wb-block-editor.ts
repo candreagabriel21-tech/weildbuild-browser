@@ -98,6 +98,17 @@ export const ACTION_CATEGORY: Record<ActionType, string> = {
 
   set_variable: 'variables',
   change_variable: 'variables',
+
+  // pass 21: the camera placeholder actions live in "looks" (they control
+  // how the game LOOKS once the owner wires them - camera placement).
+  camera_follow_character: 'looks',
+  camera_characterlook_lock: 'looks',
+  camera_can_orbit: 'looks',
+  camera_can_look_through: 'looks',
+  camera_position: 'looks',
+  camera_yaw: 'looks',
+  camera_pitch: 'looks',
+
   add_rule: 'variables',
 };
 

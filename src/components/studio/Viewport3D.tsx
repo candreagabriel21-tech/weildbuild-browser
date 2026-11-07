@@ -293,7 +293,9 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   // Box-like parts rewrite per-face UVs so every face tiles in world units
   // (no stretching on a stretched block); their texture.repeat stays (1,1).
   // Spheres/cylinders keep their parametric UVs and tile via repeat.
-  const isBoxLike = part.type === 'Block' || part.type === 'Spawn';
+  // pass 21: Wedge joins the box-like set - createWedgeGeometry now bakes
+  // planar per-face UVs itself, so its repeat must stay (1,1) too.
+  const isBoxLike = part.type === 'Block' || part.type === 'Spawn' || part.type === 'Wedge';
 
   const geometry = useMemo(() => {
     let g: THREE.BufferGeometry;
@@ -311,7 +313,9 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
         // Use a unit cylinder so per-axis scaling works (radius from x/z, height from y).
         return new THREE.CylinderGeometry(0.5, 0.5, 1, 16);
       case 'Wedge':
-        return createWedgeGeometry(part.size);
+        // pass 21: bake world-unit UVs when textured (the wedge used to have
+        // no uv attribute at all, so materials rendered flat).
+        return createWedgeGeometry(part.size, tileStuds, !!materialDef.textureSet);
       case 'Spawn':
         // Spawn block: same box geometry as a Block part (per-face UVs when textured).
         g = new THREE.BoxGeometry(part.size.x, part.size.y, part.size.z);
@@ -911,7 +915,58 @@ function PartEffectVisual({ effect, partSize }: { effect: PartEffect; partSize: 
 // A wedge: front face is full height at z=+hd, back edge is zero height at z=-hd
 // Slope ramps from top-front down to bottom-back
 
-function createWedgeGeometry(size: { x: number; y: number; z: number }): THREE.BufferGeometry {
+// pass 21: planar per-face UVs for custom (non-Box) geometries. The wedge
+// used to set ONLY positions - no `uv` attribute at all - so any textured
+// material sampled a single texel and every Wedge rendered as a flat colour
+// ("the wedge object doesn't get any kind of materials"). This walks the
+// non-indexed triangles, derives each face's plane from its normal, and
+// maps the two in-plane world axes to UV / tile - the same world-unit
+// tiling applyBoxFaceUVs gives a Block, so a Wedge's texture matches the
+// blocks next to it (no stretching, no seams: UVs come from absolute
+// local positions, not per-triangle minimums).
+function applyPlanarFaceUVs(g: THREE.BufferGeometry, sx: number, sy: number, sz: number, tile: number) {
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const count = pos.count;
+  if (count === 0 || !tile) return;
+  const uvs = new Float32Array(count * 2);
+  const hw = sx / 2, hh = sy / 2, hd = sz / 2;
+  // Scratch for the face normal.
+  let ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0;
+  for (let i = 0; i < count; i += 3) {
+    ax = pos.getX(i + 1) - pos.getX(i);
+    ay = pos.getY(i + 1) - pos.getY(i);
+    az = pos.getZ(i + 1) - pos.getZ(i);
+    bx = pos.getX(i + 2) - pos.getX(i);
+    by = pos.getY(i + 2) - pos.getY(i);
+    bz = pos.getZ(i + 2) - pos.getZ(i);
+    // Face normal = cross(edge1, edge2); pick the dominant axis to decide
+    // which two local axes span the face.
+    const nx = ay * bz - az * by;
+    const ny = az * bx - ax * bz;
+    const nz = ax * by - ay * bx;
+    const anx = Math.abs(nx), any = Math.abs(ny), anz = Math.abs(nz);
+    for (let j = 0; j < 3; j++) {
+      const vi = i + j;
+      const x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
+      let u = 0, v = 0;
+      if (anx >= any && anx >= anz) {
+        // +/-X face: spanned by Z (u) and Y (v).
+        u = (z + hd) / tile; v = (y + hh) / tile;
+      } else if (any >= anz) {
+        // +/-Y face: spanned by X (u) and Z (v).
+        u = (x + hw) / tile; v = (z + hd) / tile;
+      } else {
+        // +/-Z face: spanned by X (u) and Y (v).
+        u = (x + hw) / tile; v = (y + hh) / tile;
+      }
+      uvs[vi * 2] = u;
+      uvs[vi * 2 + 1] = v;
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+function createWedgeGeometry(size: { x: number; y: number; z: number }, tileStuds = 1, textured = false): THREE.BufferGeometry {
   const hw = size.x / 2, hh = size.y / 2, hd = size.z / 2;
 
   // 6 unique positions
@@ -943,6 +998,10 @@ function createWedgeGeometry(size: { x: number; y: number; z: number }): THREE.B
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
   geometry.computeVertexNormals();
+  // pass 21: world-unit UVs so a textured Wedge actually shows its material
+  // (see applyPlanarFaceUVs above). Flat materials ignore UVs, so applying
+  // them unconditionally is safe - but only textured parts need them.
+  if (textured) applyPlanarFaceUVs(geometry, size.x, size.y, size.z, tileStuds);
   return geometry;
 }
 
