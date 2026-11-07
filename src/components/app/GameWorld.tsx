@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef, useMemo, useCallback, Suspense } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame, useThree, useLoader } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { AvatarData, GameData, PrimitiveData } from "@/lib/store";
@@ -17,7 +17,9 @@ import {
   GROUND_SKIN, STEP_HEIGHT,
   mobileInputRef, DPAD_BTN_SIZE, DPAD_GAP,
   MATERIAL_ROUGHNESS, MATERIAL_EMISSIVE, MATERIAL_METALNESS,
-  MATERIAL_COLOR_TINT, MATERIAL_OPACITY, rgbToHex,
+  MATERIAL_COLOR_TINT, MATERIAL_OPACITY,
+  MATERIAL_TEXTURE_SET, MATERIAL_WIREFRAME, MATERIAL_TEXTURE_REPEAT,
+  rgbToHex,
   type RemotePlayerData, type ScriptRule,
   moderateText,
 } from "./shared";
@@ -613,6 +615,97 @@ function TeleporterParticle({ offset, boxSize, color, isOutward }: { offset: num
   </mesh>;
 }
 
+// ==================== PART MATERIAL (PBR textures + wireframe) ====================
+
+/**
+ * useWorldPartTextures - lazily load the PBR texture set for a platform
+ * material (albedo / normal / roughness) from /textures/<textureSet>/.
+ * Build-safe: useLoader only resolves inside the R3F tree, never during
+ * the Vercel prerender. THREE's TextureLoader cache dedupes across every
+ * part that shares the material, so each texture is fetched once.
+ */
+function useWorldPartTextures(textureSet: string, repeatX: number, repeatY: number) {
+  const base = `/textures/${textureSet}`;
+  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, [
+    `${base}/albedo.png`,
+    `${base}/normal.png`,
+    `${base}/roughness.png`,
+  ]);
+  useMemo(() => {
+    for (const tex of [albedo, normal, roughness]) {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      tex.colorSpace = tex === albedo ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.needsUpdate = true;
+    }
+    albedo.repeat.set(repeatX, repeatY);
+    normal.repeat.set(repeatX, repeatY);
+    roughness.repeat.set(repeatX, repeatY);
+  }, [albedo, normal, roughness, repeatX, repeatY]);
+  return { albedo, normal, roughness };
+}
+
+/**
+ * WorldPartMaterial - the material element rendered inside each standard
+ * shape mesh (block, sphere, cylinder, wedge, corner_wedge, ramp). It
+ * branches: textured materials load PBR maps via useLoader (Suspense-gated
+ * by the caller), wireframe materials set the built-in flag, and the rest
+ * stay flat-coloured.
+ *
+ * Split into FlatPartMaterial / TexturedPartMaterial so the useLoader hook
+ * is always called unconditionally (Rules of Hooks) - WorldPartMaterial
+ * picks which sub-component to mount based on whether a textureSet exists.
+ */
+type StdMatProps = {
+  color: string;
+  roughness: number;
+  metalness: number;
+  transparent: boolean;
+  opacity: number;
+  emissive: string;
+  emissiveIntensity: number;
+  wireframe?: boolean;
+};
+
+function FlatPartMaterial(props: StdMatProps) {
+  return <meshStandardMaterial {...props} />;
+}
+
+function TexturedPartMaterial({
+  textureSet,
+  repeatX,
+  repeatY,
+  ...rest
+}: { textureSet: string; repeatX: number; repeatY: number } & StdMatProps) {
+  const { albedo, normal, roughness: roughMap } = useWorldPartTextures(textureSet, repeatX, repeatY);
+  return (
+    <meshStandardMaterial
+      {...rest}
+      map={albedo}
+      normalMap={normal}
+      roughnessMap={roughMap}
+    />
+  );
+}
+
+function WorldPartMaterial({
+  textureSet,
+  repeatX,
+  repeatY,
+  ...rest
+}: { textureSet?: string; repeatX: number; repeatY: number } & StdMatProps) {
+  if (!textureSet) return <FlatPartMaterial {...rest} />;
+  return (
+    <TexturedPartMaterial
+      textureSet={textureSet}
+      repeatX={repeatX}
+      repeatY={repeatY}
+      {...rest}
+    />
+  );
+}
+
 // ==================== WORLD PRIMITIVE ====================
 function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primitive: PrimitiveData; doorOpen?: boolean; onClick?: () => void; runtimeState?: Partial<PrimitiveData> }) {
   const merged = { ...primitive, ...runtimeState };
@@ -639,12 +732,26 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   const emissiveColor = (reflectance > 0.5 && !isEmissive) ? finalColor : (isEmissive ? finalColor : "#000000");
   const emissiveIntensity = isEmissive ? 0.5 : (reflectance > 0.5 ? reflectance * 0.3 : 0);
 
+  // pass 16: PBR texture set + build-safe wireframe for the standard shapes.
+  // textureSet is undefined for flat-colour materials; wireframe is false
+  // except for the dedicated Wireframe material. Both flow through
+  // WorldPartMaterial (Suspense-gated) below.
+  const textureSet = MATERIAL_TEXTURE_SET[mat];
+  const wireframe = !!MATERIAL_WIREFRAME[mat];
+  const perStud = MATERIAL_TEXTURE_REPEAT[mat] ?? 1;
+  const textureRepeat = useMemo(() => {
+    if (!textureSet || perStud <= 0) return { x: 1, y: 1 };
+    const dims = [w, h, d].slice().sort((a, b) => b - a);
+    return { x: Math.max(1, Math.round(dims[0] * perStud)), y: Math.max(1, Math.round(dims[1] * perStud)) };
+  }, [textureSet, perStud, w, h, d]);
+
   // Helper to create material props for standard shapes
   const stdMatProps = {
     color: finalColor, roughness, metalness,
     transparent: isTransparent || merged.shape_type === "water",
     opacity: merged.shape_type === "water" ? Math.min(opacity, 0.5) : opacity,
     emissive: emissiveColor, emissiveIntensity,
+    wireframe,
   };
 
   // Wedge geometry helper - tall at -X, short at +X
@@ -751,17 +858,17 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
 
   switch (merged.shape_type) {
     case "sphere":
-      return <mesh position={[x, y, z]} castShadow onClick={handleClick}><sphereGeometry args={[w / 2, 16, 16]} /><meshStandardMaterial {...stdMatProps} /></mesh>;
+      return <mesh position={[x, y, z]} castShadow onClick={handleClick}><sphereGeometry args={[w / 2, 16, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
     case "cylinder":
-      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick}><cylinderGeometry args={[w / 2, w / 2, h, 16]} /><meshStandardMaterial {...stdMatProps} /></mesh>;
+      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick}><cylinderGeometry args={[w / 2, w / 2, h, 16]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
     case "wedge":
       return (
         <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
-          <mesh castShadow geometry={wedgeGeo}><meshStandardMaterial {...stdMatProps} /></mesh>
+          <mesh castShadow geometry={wedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>
         </group>
       );
     case "corner_wedge":
-      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><meshStandardMaterial {...stdMatProps} /></mesh>;
+      return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
     case "spawn_point":
       return <group position={[x, y, z]} onClick={handleClick}><SpawnMarker /></group>;
     case "kill_brick":
@@ -862,7 +969,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
       </group>;
     case "ramp":
       return <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
-        <mesh castShadow receiveShadow geometry={rampGeo}><meshStandardMaterial {...stdMatProps} /></mesh>
+        <mesh castShadow receiveShadow geometry={rampGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>
       </group>;
     case "door":
       return <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
@@ -944,7 +1051,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     case "player":
       return null; // Player is rendered separately by GameWorld
     default:
-      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick}><boxGeometry args={[w, h, d]} /><meshStandardMaterial {...stdMatProps} /></mesh>;
+      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick}><boxGeometry args={[w, h, d]} /><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} {...stdMatProps} /></Suspense></mesh>;
   }
 }
 

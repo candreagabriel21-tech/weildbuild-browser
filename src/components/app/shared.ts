@@ -201,11 +201,41 @@ export interface ScriptRule {
 }
 
 // ==================== MATERIAL CONSTANTS (used by WorldPrimitive) ====================
-export const MATERIAL_ROUGHNESS: Record<string, number> = { plastic: 0.5, neon: 0.1, glass: 0.05, wood: 0.8, metal: 0.3, grass: 0.9, sand: 0.95, ice: 0.02, slate: 0.7 };
+export const MATERIAL_ROUGHNESS: Record<string, number> = { plastic: 0.5, neon: 0.1, glass: 0.05, wood: 0.8, woodplanks: 0.85, metal: 0.3, diamondplate: 0.4, grass: 0.9, sand: 0.95, ice: 0.02, slate: 0.7, concrete: 0.95, brick: 0.85, fabric: 0.95, granite: 0.85, marble: 0.3, smoothplastic: 0.2, corrodedmetal: 0.7, foil: 0.1, cobblestone: 0.9, pebble: 0.85, wireframe: 0.6 };
 export const MATERIAL_EMISSIVE: Record<string, boolean> = { neon: true };
-export const MATERIAL_METALNESS: Record<string, number> = { plastic: 0, neon: 0, glass: 0.1, wood: 0, metal: 0.9, grass: 0, sand: 0, ice: 0, slate: 0.3 };
-export const MATERIAL_COLOR_TINT: Record<string, string | null> = { wood: "#8B6914", grass: "#3A7D2C", sand: "#D4B96A", ice: "#B0E0E6", slate: "#4A4A4A" };
+export const MATERIAL_METALNESS: Record<string, number> = { plastic: 0, neon: 0, glass: 0.1, wood: 0, woodplanks: 0, metal: 0.9, diamondplate: 0.8, grass: 0, sand: 0, ice: 0, slate: 0.3, concrete: 0, brick: 0, fabric: 0, granite: 0.1, marble: 0.1, smoothplastic: 0, corrodedmetal: 0.5, foil: 1.0, cobblestone: 0, pebble: 0, wireframe: 0 };
+export const MATERIAL_COLOR_TINT: Record<string, string | null> = { wood: "#8B6914", grass: "#3A7D2C", sand: "#D4B96A", ice: "#B0E0E6", slate: "#4A4A5A" };
 export const MATERIAL_OPACITY: Record<string, number> = { glass: 0.35, ice: 0.7 };
+
+/**
+ * PBR texture set per platform material (lowercase key). Mirrors the
+ * `textureSet` field on the studio MaterialDefinition. When set,
+ * WorldPrimitive loads /textures/<textureSet>/{albedo,normal,roughness}.png
+ * via useLoader (build-safe, lazy, CDN-cached). Omitted = flat colour.
+ */
+export const MATERIAL_TEXTURE_SET: Record<string, string> = {
+  woodplanks: 'wood_planks',
+  corrodedmetal: 'corroded_metal',
+  grass: 'grass',
+  brick: 'brick',
+  sand: 'sand',
+  cobblestone: 'cobblestone',
+};
+
+/**
+ * Materials rendered as a true wireframe (built-in three.js flag, no
+ * shader injection - safe for the Vercel prerender).
+ */
+export const MATERIAL_WIREFRAME: Record<string, boolean> = { wireframe: true };
+
+/**
+ * Per-stud tiling count for textured materials (how many times the map
+ * repeats across one stud of surface). 1 = one tile per stud.
+ */
+export const MATERIAL_TEXTURE_REPEAT: Record<string, number> = {
+  woodplanks: 1, corrodedmetal: 1, grass: 1, brick: 1, sand: 1, cobblestone: 1,
+};
+
 
 export function rgbToHex(r: number, g: number, b: number): string {
   return `#${Math.round(r * 255).toString(16).padStart(2, "0")}${Math.round(g * 255).toString(16).padStart(2, "0")}${Math.round(b * 255).toString(16).padStart(2, "0")}`;

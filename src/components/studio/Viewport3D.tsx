@@ -1,7 +1,7 @@
 'use client';
 
-import { useRef, useEffect, useMemo, useCallback, useState, memo } from 'react';
-import { Canvas, useThree, useFrame, ThreeEvent } from '@react-three/fiber';
+import { useRef, useEffect, useMemo, useCallback, useState, memo, Suspense } from 'react';
+import { Canvas, useThree, useFrame, useLoader, ThreeEvent } from '@react-three/fiber';
 import { maxCanvasDpr } from '@/lib/mobile';
 import { useShadowsEnabled, useRenderDistance, useShadowsMode } from '@/lib/visual-settings';
 import { OrbitControls, GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
@@ -87,6 +87,93 @@ export { registerMeshRef };
 
 // ─── Part Mesh (visual only) ───
 
+/**
+ * Load the PBR texture set for a material (albedo / normal / roughness)
+ * from /textures/<textureSet>/. Uses useLoader so THREE's TextureLoader
+ * cache dedupes across every part that shares the same material - one
+ * HTTP fetch per texture, then reused.
+ *
+ * Build-safe: useLoader only resolves INSIDE the R3F tree (a Canvas child),
+ * so it never runs during the Vercel prerender pass. The texture URLs are
+ * plain strings referencing static public/ assets served from Vercel's
+ * edge CDN - they do not touch the build, and they only load when a part
+ * that actually uses the material is rendered.
+ *
+ * Must be called unconditionally by a single component (Rules of Hooks),
+ * so the textured render path lives in its own component below.
+ */
+function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
+  const base = `/textures/${textureSet}`;
+  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, [
+    `${base}/albedo.png`,
+    `${base}/normal.png`,
+    `${base}/roughness.png`,
+  ]);
+  useMemo(() => {
+    for (const tex of [albedo, normal, roughness]) {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      tex.colorSpace = tex === albedo ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.needsUpdate = true;
+    }
+    albedo.repeat.set(repeatX, repeatY);
+    normal.repeat.set(repeatX, repeatY);
+    roughness.repeat.set(repeatX, repeatY);
+  }, [albedo, normal, roughness, repeatX, repeatY]);
+  return { albedo, normal, roughness };
+}
+
+/**
+ * TexturedPartMaterial - the PBR-textured branch of a part's material.
+ * Rendered inside <mesh> only when materialDef.textureSet is set, wrapped
+ * in <Suspense> by the caller so the part pops in flat-coloured while its
+ * textures stream (useLoader suspends). Lives in its own component so the
+ * useLoader hook is always called unconditionally (Rules of Hooks).
+ */
+function TexturedPartMaterial({
+  textureSet,
+  repeatX,
+  repeatY,
+  color,
+  roughness,
+  metalness,
+  transparent,
+  opacity,
+  emissive,
+  emissiveIntensity,
+  wireframe,
+}: {
+  textureSet: string;
+  repeatX: number;
+  repeatY: number;
+  color: THREE.Color;
+  roughness: number;
+  metalness: number;
+  transparent: boolean;
+  opacity: number;
+  emissive: THREE.Color;
+  emissiveIntensity: number;
+  wireframe?: boolean;
+}) {
+  const { albedo, normal, roughness: roughMap } = usePartTextures(textureSet, repeatX, repeatY);
+  return (
+    <meshStandardMaterial
+      map={albedo}
+      normalMap={normal}
+      roughnessMap={roughMap}
+      color={color}
+      roughness={roughness}
+      metalness={metalness}
+      transparent={transparent}
+      opacity={opacity}
+      emissive={emissive}
+      emissiveIntensity={emissiveIntensity}
+      wireframe={wireframe}
+    />
+  );
+}
+
 export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupModeHighlighted = false }: { partId: string; isSelected: boolean; isGroupModeHighlighted?: boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
   // v13.4 PERF: every field below uses a NARROW selector that returns a
@@ -163,6 +250,17 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     [part.transparency, materialDef.opacity]
   );
   const isTransparent = opacity < 0.999;
+
+  // Texture tiling: tile the PBR maps per stud along the part's two largest
+  // axes. A 4x1x4 cobblestone slab shows ~4x4 stones on its top face; a
+  // 2x6x2 wood pillar shows ~2 wraps around + 6 along the grain. Per-stud
+  // tiling is the WeildBuild convention (one material feature per stud).
+  const textureRepeat = useMemo(() => {
+    const perStud = materialDef.textureRepeat ?? 1;
+    if (perStud <= 0 || !materialDef.textureSet) return { x: 1, y: 1 };
+    const dims = [part.size.x, part.size.y, part.size.z].slice().sort((a, b) => b - a);
+    return { x: Math.max(1, Math.round(dims[0] * perStud)), y: Math.max(1, Math.round(dims[1] * perStud)) };
+  }, [materialDef.textureSet, materialDef.textureRepeat, part.size.x, part.size.y, part.size.z]);
 
   // Memoize edgesGeometry for selection highlight
   const edgesGeometry = useMemo(() => (isSelected || isGroupModeHighlighted) ? new THREE.EdgesGeometry(geometry) : null, [isSelected, isGroupModeHighlighted, geometry]);
@@ -328,12 +426,15 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     );
   }
 
-  // pass 15 (user request): the "Wireframe" material and its grid shader
-  // injection have been REMOVED - the onBeforeCompile patch caused the
-  // Vercel prerender build to fail ("page could not be loaded") whenever a
-  // part used it. The baseplate is back to a plain Block with the standard
-  // material; the classic stud-grid look now lives only in the editor's
-  // ground-grid overlay (GridLines), exactly like pre-pass-14.
+  // pass 16 (user request): the "Wireframe" material is back, but build-safe.
+  // The pass-14 version injected a custom GLSL stud-grid shader via
+  // material.onBeforeCompile, which ran during the Vercel prerender pass and
+  // crashed the build ("page could not be loaded"). The new Wireframe uses
+  // the standard material's built-in `wireframe` flag (no shader injection),
+  // so it is safe to prerender. PBR textures (cobblestone, rusted metal,
+  // wood planks, brick, grass, sand) load lazily from /textures/<set>/ via
+  // useLoader inside <Suspense> - they never run at build time. The classic
+  // stud-grid look also still lives in the editor's ground-grid overlay.
 
   return (
     <mesh
@@ -351,19 +452,54 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       // a whole back wall of blocks the camera can't see is dropped per-frame).
       frustumCulled
     >
-      <meshStandardMaterial
-        color={partColor}
-        roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
-        metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
-        // pass 13 (perf): only set `transparent` when the part is actually
-        // semi-opaque. The old always-on flag forced three.js to sort every
-        // part back-to-front every frame (expensive at 30-40+ parts) even
-        // when fully opaque. Opaque parts now take the fast z-buffer path.
-        transparent={isTransparent}
-        opacity={opacity}
-        emissive={emissiveColor}
-        emissiveIntensity={materialDef.emissiveIntensity ?? 0}
-      />
+      {materialDef.textureSet ? (
+        // PBR-textured material. Suspense lets the part pop in flat-coloured
+        // (the fallback below) while its albedo/normal/roughness stream from
+        // Vercel's edge CDN, then swap in once useLoader resolves. The hook
+        // lives in TexturedPartMaterial so it is always called unconditionally.
+        <Suspense fallback={
+          <meshStandardMaterial
+            color={partColor}
+            roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
+            metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
+            transparent={isTransparent}
+            opacity={opacity}
+            emissive={emissiveColor}
+            emissiveIntensity={materialDef.emissiveIntensity ?? 0}
+            wireframe={materialDef.wireframe}
+          />
+        }>
+          <TexturedPartMaterial
+            textureSet={materialDef.textureSet}
+            repeatX={textureRepeat.x}
+            repeatY={textureRepeat.y}
+            color={partColor}
+            roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
+            metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
+            transparent={isTransparent}
+            opacity={opacity}
+            emissive={emissiveColor}
+            emissiveIntensity={materialDef.emissiveIntensity ?? 0}
+            wireframe={materialDef.wireframe}
+          />
+        </Suspense>
+      ) : (
+        <meshStandardMaterial
+          color={partColor}
+          roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
+          metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
+          // pass 13 (perf): only set `transparent` when the part is actually
+          // semi-opaque. The old always-on flag forced three.js to sort every
+          // part back-to-top every frame (expensive at 30-40+ parts) even
+          // when fully opaque. Opaque parts now take the fast z-buffer path.
+          transparent={isTransparent}
+          opacity={opacity}
+          emissive={emissiveColor}
+          emissiveIntensity={materialDef.emissiveIntensity ?? 0}
+          // Wireframe material: built-in three.js flag, no shader injection.
+          wireframe={materialDef.wireframe}
+        />
+      )}
       {(isSelected || isGroupModeHighlighted) && edgesGeometry && (
         <lineSegments>
           <primitive object={edgesGeometry} attach="geometry" />
