@@ -347,6 +347,17 @@ function CharacterPartMesh({
     part.position.z,
   ];
 
+  // pass 14 (render distance affects everything): register the part's
+  // VISIBLE outer group in the mesh registry so the VisibilityManager's
+  // distance cull can hide far-away player body parts too. Only in PLAY
+  // mode - in the interactive editor the same id is registered by the
+  // world-space gizmo proxy (see the proxies block above), and the two
+  // must never fight over the registry slot.
+  const setPartGroupRef = useCallback((g: THREE.Group | null) => {
+    if (interactive) return;
+    registerMeshRef(part.id, g);
+  }, [part.id, interactive]);
+
   // v13.8: render the part's STORED rotation on the outer group (WYSIWYG).
   // The renderer used to ignore it while the gizmo sync applied it, so a
   // rotated body part snapped to a different pose the moment you selected it.
@@ -359,7 +370,7 @@ function CharacterPartMesh({
   ];
 
   return (
-    <group position={groupPos} rotation={groupRot}>
+    <group position={groupPos} rotation={groupRot} ref={setPartGroupRef}>
       {/* Animation pivot: arms/legs swing around their TOP (shoulder/hip).
           Kept one level below the outer group so the walk animation never
           fights a stored part rotation. */}

@@ -211,27 +211,8 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     }
     e.stopPropagation();
 
-    // Baseplate: clicking with a part tool places a new part on the surface
-    if (part.isBaseplate) {
-      const partTypes = ['Block', 'Sphere', 'Cylinder', 'Wedge'] as const;
-      if (partTypes.includes(activeTool as any)) {
-        const point = e.point;
-        addPart(activeTool as any);
-        const newId = useStudioStore.getState().selectedIds[0];
-        if (newId) {
-          const { objects } = useStudioStore.getState();
-          const obj = objects.get(newId);
-          const halfY = obj && 'size' in obj ? obj.size.y / 2 : 0.5;
-          const baseplateTopY = part.position.y + part.size.y / 2;
-          updateObject(newId, {
-            position: { x: Math.round(point.x * 2) / 2, y: baseplateTopY + halfY, z: Math.round(point.z * 2) / 2 }
-          });
-        }
-        setActiveTool('Select');
-        return;
-      }
-    }
-
+    // pass 14: the old "click the baseplate to place a part" special-case is
+    // gone (the baseplate is a plain Block now, selected like any other).
     if (activeTool === 'Group') {
       // In group mode, toggle part in/out of group selection
       const { groupModeIds, setGroupModeIds } = useStudioStore.getState();
@@ -283,6 +264,19 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
 
   const enabledEffects = (part.effects || []).filter(e => e.enabled);
 
+  // Compute visual scale for shapes that use unit geometry (Sphere, Cylinder).
+  // Block, Wedge, and Spawn embed size in the geometry directly, so their scale is (1,1,1).
+  const visualScale = useMemo(() => {
+    switch (part.type) {
+      case 'Sphere':
+        return [part.size.x, part.size.y, part.size.z] as [number, number, number];
+      case 'Cylinder':
+        return [part.size.x, part.size.y, part.size.z] as [number, number, number];
+      default:
+        return [1, 1, 1] as [number, number, number];
+    }
+  }, [part.type, part.size.x, part.size.y, part.size.z]);
+
   // Spawn points: the SpawnMarker IS the spawn point object - no separate block.
   // The marker (glowing disc + ring + particles) is scaled by part.size and uses
   // part.color / part.transparency so all property changes are visible.
@@ -333,111 +327,105 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   }
 
   // Baseplate: a real part where the grid is drawn by the material shader.
-  // The grid is NOT a separate component - it's injected into MeshStandardMaterial
-  // via onBeforeCompile, so we get full PBR lighting + shadows + grid in one pass.
-  if (part.isBaseplate) {
-    const baseplateMat = useMemo(() => {
+  // ─── pass 14: the "Wireframe" material (the old baseplate grid, generalized) ───
+  // The owner asked for the baseplate's checker/stud look as a MATERIAL that
+  // applies to all sides of any object. The baseplate itself is now a plain
+  // Block using this material (see addBaseplate), so the whole isBaseplate
+  // render special-case is gone. The grid is injected into the standard
+  // material's shader exactly like the old baseplate code did (one pass, full
+  // PBR + shadows), but now it draws on EVERY face: each face's grid is
+  // computed from its own world-space axis extents, so a rotated cube shows
+  // consistent studs everywhere and a 100×1×100 plate shows the classic
+  // top-face checker grid.
+  if (materialDef.grid) {
+    const gridMat = useMemo(() => {
       const mat = new THREE.MeshStandardMaterial({
         color: new THREE.Color(part.color),
-        roughness: 0.8,
-        metalness: 0,
+        roughness: materialDef.roughness,
+        metalness: materialDef.metalness,
         transparent: part.transparency > 0,
         opacity: 1 - part.transparency,
       });
 
-      // Inject grid-drawing code into the standard material's fragment shader.
-      // We use custom varyings (vBP*) to avoid collisions with Three.js internals,
-      // and we only APPEND to shader chunks - never replace them.
+      // Same injection technique as the old baseplate shader: custom
+      // varyings (vWB*) appended to existing shader chunks - never replace.
       mat.onBeforeCompile = (shader) => {
-        // Custom uniforms
-        shader.uniforms.uGridSize = { value: new THREE.Vector2(part.size.x, part.size.z) };
-        shader.uniforms.uShowGrid = { value: showGrid ? 1.0 : 0.0 };
+        shader.uniforms.uWBSize = { value: new THREE.Vector3(part.size.x, part.size.y, part.size.z) };
+        shader.uniforms.uWBShowGrid = { value: showGrid ? 1.0 : 0.0 };
 
-        // ─── Vertex shader ───
-        // Declare our custom varyings (append to <common>)
         shader.vertexShader = shader.vertexShader.replace(
           '#include <common>',
           `#include <common>
-           varying vec3 vBPWorldNormal;
-           varying vec2 vBPUv;`
+           varying vec3 vWBWorldNormal;
+           varying vec3 vWBWorldPos;`
         );
-        // Set varyings after projection (all Three.js transforms are done by now)
-        // We compute world normal ourselves and pass UV through a custom varying
-        // since Three.js's vUv is only available when USE_UV is defined.
         shader.vertexShader = shader.vertexShader.replace(
           '#include <project_vertex>',
           `#include <project_vertex>
-           vBPWorldNormal = normalize(mat3(modelMatrix) * normal);
-           vBPUv = uv;`
+           vWBWorldNormal = normalize(mat3(modelMatrix) * normal);
+           vWBWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;`
         );
 
-        // ─── Fragment shader ───
-        // Declare custom uniforms + varyings (append to <common>)
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <common>',
           `#include <common>
-           uniform vec2 uGridSize;
-           uniform float uShowGrid;
-           varying vec3 vBPWorldNormal;
-           varying vec2 vBPUv;`
+           uniform vec3 uWBSize;
+           uniform float uWBShowGrid;
+           varying vec3 vWBWorldNormal;
+           varying vec3 vWBWorldPos;`
         );
-        // Draw grid lines after Three.js sets diffuseColor (append to <color_fragment>)
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-
-           // Draw grid on top face only
-           if (uShowGrid > 0.5 && vBPWorldNormal.y > 0.5) {
-             float studX = vBPUv.x * uGridSize.x;
-             float studZ = vBPUv.y * uGridSize.y;
-
-             // Minor grid: every 2 studs
-             float minorX = abs(fract(studX / 2.0 + 0.5) - 0.5);
-             float minorZ = abs(fract(studZ / 2.0 + 0.5) - 0.5);
-             float minorLine = 1.0 - smoothstep(0.02, 0.06, min(minorX, minorZ) * 2.0);
-
+           if (uWBShowGrid > 0.5) {
+             // Per-face stud grid: pick the two world axes the face spans
+             // (the axis its normal is steepest along is the face normal),
+             // then draw the classic minor (2-stud) + major (10-stud) lines
+             // in those two coordinates.
+             vec3 an = abs(vWBWorldNormal);
+             vec2 coord;
+             float cellMinor;
+             if (an.y >= an.x && an.y >= an.z) {
+               coord = vWBWorldPos.xz; cellMinor = 2.0;
+             } else if (an.x >= an.z) {
+               coord = vWBWorldPos.zy; cellMinor = 2.0;
+             } else {
+               coord = vWBWorldPos.xy; cellMinor = 2.0;
+             }
+             // Minor grid: every 2 studs (world-space, so tiles of a rotated
+             // or scaled part line up with their neighbours).
+             float minorX = abs(fract(coord.x / cellMinor + 0.5) - 0.5);
+             float minorY = abs(fract(coord.y / cellMinor + 0.5) - 0.5);
+             float minorLine = 1.0 - smoothstep(0.02, 0.06, min(minorX, minorY) * 2.0);
              // Major grid: every 10 studs
-             float majorX = abs(fract(studX / 10.0 + 0.5) - 0.5);
-             float majorZ = abs(fract(studZ / 10.0 + 0.5) - 0.5);
-             float majorLine = 1.0 - smoothstep(0.01, 0.04, min(majorX, majorZ) * 10.0);
-
-             float minorAlpha = minorLine * 0.05;
-             float majorAlpha = majorLine * 0.14;
-             float gridAlpha = max(minorAlpha, majorAlpha);
+             float majorX = abs(fract(coord.x / 10.0 + 0.5) - 0.5);
+             float majorY = abs(fract(coord.y / 10.0 + 0.5) - 0.5);
+             float majorLine = 1.0 - smoothstep(0.01, 0.04, min(majorX, majorY) * 10.0);
+             float gridAlpha = max(minorLine * 0.05, majorLine * 0.14);
              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), gridAlpha);
            }`
         );
       };
 
       return mat;
-    }, [part.color, part.size.x, part.size.z, part.transparency, showGrid]);
+    }, [part.color, part.size.x, part.size.y, part.size.z, part.transparency, materialDef.roughness, materialDef.metalness, showGrid]);
 
     return (
       <mesh
         ref={setMeshRef}
         position={[part.position.x, part.position.y, part.position.z]}
         rotation={[part.rotation.x * Math.PI / 180, part.rotation.y * Math.PI / 180, part.rotation.z * Math.PI / 180]}
+        scale={visualScale}
         geometry={geometry}
-        material={baseplateMat}
+        material={gridMat}
+        castShadow
         receiveShadow
+        frustumCulled
         onPointerDown={handlePointerDown}
         onDoubleClick={handleDoubleClick}
       />
     );
   }
-
-  // Compute visual scale for shapes that use unit geometry (Sphere, Cylinder).
-  // Block, Wedge, and Spawn embed size in the geometry directly, so their scale is (1,1,1).
-  const visualScale = useMemo(() => {
-    switch (part.type) {
-      case 'Sphere':
-        return [part.size.x, part.size.y, part.size.z] as [number, number, number];
-      case 'Cylinder':
-        return [part.size.x, part.size.y, part.size.z] as [number, number, number];
-      default:
-        return [1, 1, 1] as [number, number, number];
-    }
-  }, [part.type, part.size.x, part.size.y, part.size.z]);
 
   return (
     <mesh
@@ -844,7 +832,6 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     leaves: Array<{
       id: string;
       isChar: boolean;
-      isBaseplate: boolean;
       storedPos: THREE.Vector3;   // rig-local for char parts, world otherwise
       worldPos: THREE.Vector3;   // always world space
       worldQuat: THREE.Quaternion;
@@ -1094,7 +1081,8 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
           dz = Math.round(dz / g) * g;
         }
         for (const leaf of start.leaves) {
-          if (leaf.isBaseplate) continue; // infrastructure: never moves
+          // pass 14: the baseplate is a plain Block now - group moves treat
+          // it like every other leaf (no more "infrastructure: never moves").
           if (leaf.isChar) {
             const ld = rigWorldToLocal(dx, dy, dz);
             updates.push({ id: leaf.id, position: { x: leaf.storedPos.x + ld.x, y: leaf.storedPos.y + ld.y, z: leaf.storedPos.z + ld.z } });
@@ -1179,13 +1167,11 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     const partId = primaryPartRef.current?.id;
     if (!partId) return;
 
-    // Guard: Never MOVE the baseplate via the gizmo - it's infrastructure
-    // that should stay at its fixed position. This prevents a bug where the gizmo
-    // accidentally fires during selection transitions and grid-snapping moves the
-    // baseplate from y=-0.5 to y=-1 (a 0.5m downward jump).
-    // NOTE: Scaling the baseplate IS allowed - the user may want to resize it.
+    // pass 14: the "never MOVE the baseplate" guard is DELETED - the
+    // baseplate is a plain Block and moves/rotates/scales like every other
+    // part (that guard, plus the legacy flag, is what made a repositioned
+    // baseplate snap back to the origin when the game ran).
     const currentPart = primaryPartRef.current;
-    const isBaseplate = !!currentPart?.isBaseplate;
 
     const currentMode = modeRef.current;
     const updateObj = updateObjectRef.current;
@@ -1206,9 +1192,6 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     }
 
     if (currentMode === 'translate') {
-      // Baseplate: never move (see guard above)
-      if (isBaseplate) return;
-
       let x = targetObject.position.x;
       let y = targetObject.position.y;
       let z = targetObject.position.z;
@@ -1346,11 +1329,9 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
       // axis (anchor the negative face), -1 if on the negative side
       // (anchor the positive face). Only shift position for axes that
       // actually changed size.
-      // Baseplate: skip the position shift - it should stay anchored at its
-      // current position (only the size changes, the center stays put).
-      if (isBaseplate) {
-        updateObj(partId, { size: newSize });
-      } else {
+      // pass 14: the old baseplate "skip the position shift" branch is gone -
+      // the baseplate resizes like every other part.
+      {
         const anchor = scaleAnchorSignRef.current;
         const dx = newSize.x - start.size.x;
         const dy = newSize.y - start.size.y;
@@ -1461,7 +1442,6 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
                 return {
                   id: p.id,
                   isChar,
-                  isBaseplate: !!p.isBaseplate,
                   storedPos,
                   worldPos,
                   worldQuat,
@@ -4602,11 +4582,12 @@ export function VisibilityManager() {
 
     objects.forEach((obj) => {
       if (!isPart(obj)) return;
-      // Never cull the baseplate - it's the ground the user sees everywhere
-      if (obj.isBaseplate) return;
-      // Character parts are rendered by CharacterPartsRenderer (own meshes)
-      if (obj.isCharacterPart) return;
-
+      // pass 14 (render distance affects EVERYTHING): the baseplate and the
+      // character body parts are no longer exempt - they're ordinary parts
+      // now (the baseplate is a plain Block) and their registered meshes
+      // cull like everyone else's. The distance test is center-to-camera
+      // MINUS the part's bounding radius, so a huge plate stays visible from
+      // anywhere on top of it and only disappears when it's genuinely far.
       const mesh = getRegisteredMesh(obj.id);
       if (!mesh) return;
 
@@ -4614,13 +4595,14 @@ export function VisibilityManager() {
       const dy = obj.position.y - camY;
       const dz = obj.position.z - camZ;
       const distSq = dx * dx + dy * dy + dz * dz;
+      const radius = Math.max(obj.size.x, obj.size.y, obj.size.z) / 2;
 
-      const shouldRender = distSq < cullSq;
+      const shouldRender = distSq < (renderDistance + radius) * (renderDistance + radius);
       if (mesh.visible !== shouldRender) mesh.visible = shouldRender;
 
       // Shadow pass culling (castShadow is only meaningful for regular parts).
       // pass 13 (perf): when shadows are Off, no part casts at all.
-      const shouldCastShadow = shadowOn && distSq < shadowSq;
+      const shouldCastShadow = shadowOn && shouldRender && distSq < (shadowMode === 2 ? cullSq + radius * radius : CULL_SHADOW_DISTANCE * CULL_SHADOW_DISTANCE);
       if (mesh.castShadow !== shouldCastShadow) mesh.castShadow = shouldCastShadow;
     });
 
@@ -4648,7 +4630,12 @@ export function VisibilityManager() {
         occlIdxRef.current = (occlIdxRef.current + 1) % ids.length;
         const id = ids[occlIdxRef.current];
         const obj = objects.get(id);
-        if (!obj || !isPart(obj) || obj.isBaseplate || obj.isCharacterPart) continue;
+        // pass 14: baseplate is a plain part - it participates in occlusion
+        // culling like everything else. Character parts stay excluded: their
+        // registered mesh is an invisible pick-proxy, but the VISIBLE rig is
+        // a separate group the registry never sees, so hiding the proxy
+        // would do nothing and occluding "through" the rig would be wrong.
+        if (!obj || !isPart(obj) || obj.isCharacterPart) continue;
         const mesh = getRegisteredMesh(id);
         if (!mesh) continue;
 

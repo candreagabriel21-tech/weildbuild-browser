@@ -216,7 +216,10 @@ export const GRAVITY = -0.025;
 export const JUMP_FORCE = 0.32;
 export const MOVE_SPEED = 0.18;
 export const PLAYER_HEIGHT = LEG_HEIGHT + TORSO_HEIGHT + HEAD_GAP + HEAD_HEIGHT;
-export const PLAYER_RADIUS = 0.25;
+// pass 14 (collision = visuals): the touch-probe half-width now matches the
+// REAL hitbox arm span (1.4 / 2 = 0.7) instead of the legacy 0.25 - parts
+// fire when_touched exactly when they touch the visible character.
+export const PLAYER_RADIUS = 0.7;
 export const GROUND_SKIN = 0.15;
 export const STEP_HEIGHT = 0.6;
 
