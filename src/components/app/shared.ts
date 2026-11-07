@@ -213,30 +213,46 @@ export const MATERIAL_OPACITY: Record<string, number> = { glass: 0.35, ice: 0.7 
  * WorldPrimitive loads /textures/<textureSet>/{albedo,normal,roughness}.png
  * via useLoader (build-safe, lazy, CDN-cached). Omitted = flat colour.
  *
- * pass 17: 'wireframe' now maps to 'wireframe_grid' (a baked 10×10 stud
- * baseplate grid). The albedo is bound for wireframe (the grid lines are
- * the point); for the surface materials below only the normal + roughness
- * maps are bound so the part's `color` tints the surface.
+ * pass 18: every material with a matching PBR set now binds it (the owner
+ * shipped 32 new 2K texture sets). 'wireframe' maps to 'wireframe_grid' (a
+ * baked 10×10 stud baseplate grid); 'corrodedmetal' maps to 'rust'. The
+ * albedo is bound only for wireframe + corrodedmetal (see MATERIAL_USE_ALBEDO);
+ * every other surface material drops it so the part's `color` tints the
+ * surface (green grass on a red ball = red grass, not black).
  */
 export const MATERIAL_TEXTURE_SET: Record<string, string> = {
+  plastic: 'plastic',
+  wood: 'wood',
   woodplanks: 'wood_planks',
-  corrodedmetal: 'corroded_metal',
+  slate: 'slate_roof_tiles',
+  concrete: 'concrete',
+  metal: 'metal',
+  corrodedmetal: 'rust',
+  diamondplate: 'diamond_plate',
+  foil: 'foil',
   grass: 'grass',
+  ice: 'ice',
   brick: 'brick',
   sand: 'sand',
+  fabric: 'carpet',
+  granite: 'granite',
+  marble: 'marble',
   cobblestone: 'cobblestone',
+  pebble: 'pebble',
   wireframe: 'wireframe_grid',
 };
 
 /**
  * Materials whose albedo map should be bound to the mesh (so the texture's
- * own colour shows). Only the Wireframe material qualifies — its albedo IS
- * the grid. Every other textured material drops the albedo in pass 17 so
- * the part's `color` tints the surface (green grass on a red ball = red
- * grass, not black). Keys are lowercase platform material names.
+ * own colour shows). Wireframe (the grid IS the point) and corrodedmetal/
+ * rust (the owner wants the rust's own red preserved — the albedo is
+ * transparent so the part colour shows through the non-rust areas). Every
+ * other textured material drops the albedo so the part's `color` tints the
+ * surface. Keys are lowercase platform material names.
  */
 export const MATERIAL_USE_ALBEDO: Record<string, boolean> = {
   wireframe: true,
+  corrodedmetal: true,
 };
 
 /**
@@ -252,12 +268,24 @@ export const MATERIAL_TEXTURE_TILE_STUDS: Record<string, number> = {
 };
 
 /**
+ * Materials whose emissive glow should follow the part's own colour (so a
+ * blue Neon part glows blue, not the fixed red the material definition
+ * would otherwise force). WorldPrimitive sets `emissive = finalColor` for
+ * these. Neon is the only entry.
+ */
+export const MATERIAL_EMISSIVE_MATCHES_COLOR: Record<string, boolean> = {
+  neon: true,
+};
+
+/**
  * Per-stud tiling count for textured materials (legacy field — pass 17
  * derives tile size from part size with a 2:1 growth cap, plus
  * MATERIAL_TEXTURE_TILE_STUDS for fixed-size tiles like the wireframe grid).
  */
 export const MATERIAL_TEXTURE_REPEAT: Record<string, number> = {
-  woodplanks: 1, corrodedmetal: 1, grass: 1, brick: 1, sand: 1, cobblestone: 1,
+  plastic: 1, wood: 1, woodplanks: 1, slate: 1, concrete: 1, metal: 1,
+  corrodedmetal: 1, diamondplate: 1, foil: 1, grass: 1, ice: 1, brick: 1,
+  sand: 1, fabric: 1, granite: 1, marble: 1, cobblestone: 1, pebble: 1,
 };
 
 

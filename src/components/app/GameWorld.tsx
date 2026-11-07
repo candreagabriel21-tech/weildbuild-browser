@@ -18,7 +18,7 @@ import {
   mobileInputRef, DPAD_BTN_SIZE, DPAD_GAP,
   MATERIAL_ROUGHNESS, MATERIAL_EMISSIVE, MATERIAL_METALNESS,
   MATERIAL_COLOR_TINT, MATERIAL_OPACITY,
-  MATERIAL_TEXTURE_SET, MATERIAL_USE_ALBEDO, MATERIAL_TEXTURE_TILE_STUDS, MATERIAL_TEXTURE_REPEAT,
+  MATERIAL_TEXTURE_SET, MATERIAL_USE_ALBEDO, MATERIAL_TEXTURE_TILE_STUDS, MATERIAL_TEXTURE_REPEAT, MATERIAL_EMISSIVE_MATCHES_COLOR,
   rgbToHex,
   type RemotePlayerData, type ScriptRule,
   moderateText,
@@ -803,8 +803,17 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   const isTransparent = transparency > 0 || matOpacity !== undefined || merged.shape_type === "water";
   const baseOpacity = matOpacity !== undefined ? matOpacity : 1;
   const opacity = baseOpacity * (1 - transparency);
-  const emissiveColor = (reflectance > 0.5 && !isEmissive) ? finalColor : (isEmissive ? finalColor : "#000000");
-  const emissiveIntensity = isEmissive ? 0.5 : (reflectance > 0.5 ? reflectance * 0.3 : 0);
+  // pass 18: Neon (emissiveMatchesColor) glows in the part's own colour at
+  // full intensity (2.0, matching the studio editor) — the old 0.5 was too
+  // dim and the fixed-red emissive made every Neon part read as red-ish
+  // pink. Other emissive materials (none currently) fall back to finalColor.
+  const emissiveMatchesColor = !!MATERIAL_EMISSIVE_MATCHES_COLOR[mat];
+  const emissiveColor = emissiveMatchesColor
+    ? finalColor
+    : (reflectance > 0.5 && !isEmissive) ? finalColor : (isEmissive ? finalColor : "#000000");
+  const emissiveIntensity = emissiveMatchesColor
+    ? 2.0
+    : isEmissive ? 0.5 : (reflectance > 0.5 ? reflectance * 0.3 : 0);
 
   // pass 17: PBR texture set for the standard shapes. The Wireframe
   // material now renders via the wireframe_grid texture (a baked baseplate
@@ -971,20 +980,11 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     case "corner_wedge":
       return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "spawn_point":
-      // pass 17: spawn points now render the user's material/texture on the
-      // spawn block (a flat slab), with the SpawnMarker glowing on top so it
-      // stays recognisable as a spawn. Previously the marker WAS the spawn
-      // visual, so textures never applied.
-      return (
-        <group position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
-          <mesh castShadow receiveShadow geometry={blockGeo}>
-            <Suspense fallback={<meshStandardMaterial {...stdMatProps} />}>
-              <WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} />
-            </Suspense>
-          </mesh>
-          <SpawnMarker />
-        </group>
-      );
+      // Spawn points render only the SpawnMarker (a tiny custom glowing
+      // object), NOT a square block — pass 17 briefly added a textured
+      // block underneath; the owner reverted that decision. Textures do
+      // NOT apply to spawn points.
+      return <group position={[x, y, z]} onClick={handleClick}><SpawnMarker /></group>;
     case "kill_brick":
       return <group ref={killBrickRef} position={[x, y, z]} rotation={[rx, ry, rz]} onClick={handleClick}>
         {/* Main red cube */}

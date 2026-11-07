@@ -396,9 +396,11 @@ function CharacterPartMesh({
     [playMode, part, avatar]
   );
   const partColor = useMemo(() => new THREE.Color(effectiveColor), [effectiveColor]);
+  // pass 18: Neon (emissiveMatchesColor) glows in the part's own colour, not
+  // the fixed #FF4444 red — so a blue Neon body part glows blue.
   const emissiveColor = useMemo(
-    () => materialDef.emissive ? new THREE.Color(materialDef.emissive) : new THREE.Color(0x000000),
-    [materialDef.emissive]
+    () => materialDef.emissiveMatchesColor ? partColor : (materialDef.emissive ? new THREE.Color(materialDef.emissive) : new THREE.Color(0x000000)),
+    [materialDef.emissiveMatchesColor, materialDef.emissive, partColor]
   );
 
   const isFace = part.characterPartType === 'face';
@@ -533,7 +535,7 @@ function CharacterPartMesh({
                 transparent={part.transparency > 0}
                 opacity={1 - part.transparency}
                 emissive={emissiveColor}
-                emissiveIntensity={materialDef.emissive ? 0.5 : 0}
+                emissiveIntensity={materialDef.emissiveMatchesColor ? 2.0 : (materialDef.emissive ? 0.5 : 0)}
               />
             }>
               <CharTexturedPartMaterial
@@ -547,7 +549,7 @@ function CharacterPartMesh({
                 transparent={part.transparency > 0}
                 opacity={1 - part.transparency}
                 emissive={emissiveColor}
-                emissiveIntensity={materialDef.emissive ? 0.5 : 0}
+                emissiveIntensity={materialDef.emissiveMatchesColor ? 2.0 : (materialDef.emissive ? 0.5 : 0)}
               />
             </Suspense>
           ) : (
@@ -558,7 +560,7 @@ function CharacterPartMesh({
               transparent={part.transparency > 0}
               opacity={1 - part.transparency}
               emissive={emissiveColor}
-              emissiveIntensity={materialDef.emissive ? 0.5 : 0}
+              emissiveIntensity={materialDef.emissiveMatchesColor ? 2.0 : (materialDef.emissive ? 0.5 : 0)}
             />
           )}
         </mesh>

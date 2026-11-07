@@ -327,7 +327,13 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
 
   // Memoize colors to avoid per-frame allocation (Fix 6)
   const partColor = useMemo(() => new THREE.Color(part.color), [part.color]);
-  const emissiveColor = useMemo(() => materialDef.emissive ? new THREE.Color(materialDef.emissive) : new THREE.Color(0x000000), [materialDef.emissive]);
+  // pass 18: Neon (emissiveMatchesColor) glows in the part's own colour, not
+  // the fixed #FF4444 red — so a blue Neon part glows blue. Other emissive
+  // materials (none currently) fall back to the material's emissive field.
+  const emissiveColor = useMemo(() => {
+    if (materialDef.emissiveMatchesColor) return partColor;
+    return materialDef.emissive ? new THREE.Color(materialDef.emissive) : new THREE.Color(0x000000);
+  }, [materialDef.emissiveMatchesColor, materialDef.emissive, partColor]);
   const selectionColor = useMemo(() => new THREE.Color('#818cf8'), []);
   const groupModeColor = useMemo(() => new THREE.Color('#c084fc'), []); // Purple for group mode
 
@@ -470,72 +476,33 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     }
   }, [part.type, part.size.x, part.size.y, part.size.z]);
 
-  // Spawn points: pass 17 renders the spawn BLOCK with the user's
-  // material/texture (so textures now apply to spawn points — they didn't
-  // before, when the SpawnMarker WAS the spawn visual), with a smaller
-  // SpawnMarker glowing on top so the point stays recognisable as a spawn.
-  // An invisible mesh at the part's full size provides the click/gizmo
-  // target so the (smaller) marker never steals the raycast.
+  // Spawn points: the SpawnMarker IS the spawn point object — a tiny custom
+  // glowing disc + ring + particles, NOT a square block. pass 17 briefly
+  // rendered a textured block underneath; the owner reverted that decision,
+  // so this is back to the original (marker-only) spawn visual. Textures do
+  // NOT apply to spawn points. An invisible mesh at the part's full size
+  // provides the click/gizmo target so the marker never steals the raycast.
   if (part.isSpawnPoint) {
-    // Marker overlay: ~40% of the block's x/z footprint, sitting on top.
-    const markerScale = Math.max(part.size.x, part.size.z) / 3 * 0.4;
+    const markerScale = Math.max(part.size.x, part.size.z) / 3;
     return (
       <>
-        {/* The spawn block itself — renders the part's material/texture
-            exactly like a regular Block (per-face UVs already baked into
-            `geometry` for non-distorted tiling). */}
+        {/* Invisible mesh for TransformControls ref - provides the attachment point
+            for move/rotate/scale gizmos without adding a visible block. */}
         <mesh
           ref={setMeshRef}
           position={[part.position.x, part.position.y, part.position.z]}
           rotation={[part.rotation.x * Math.PI / 180, part.rotation.y * Math.PI / 180, part.rotation.z * Math.PI / 180]}
-          geometry={geometry}
+          scale={[part.size.x, part.size.y, part.size.z]}
           onPointerDown={handlePointerDown}
           onDoubleClick={handleDoubleClick}
-          castShadow
-          receiveShadow
         >
-          {materialDef.textureSet ? (
-            <Suspense fallback={
-              <meshStandardMaterial
-                color={partColor}
-                roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
-                metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
-                transparent={isTransparent}
-                opacity={opacity}
-                emissive={emissiveColor}
-                emissiveIntensity={materialDef.emissiveIntensity ?? 0}
-              />
-            }>
-              <TexturedPartMaterial
-                textureSet={materialDef.textureSet}
-                repeatX={textureRepeat.x}
-                repeatY={textureRepeat.y}
-                useAlbedo={useAlbedo}
-                color={partColor}
-                roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
-                metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
-                transparent={isTransparent}
-                opacity={opacity}
-                emissive={emissiveColor}
-                emissiveIntensity={materialDef.emissiveIntensity ?? 0}
-              />
-            </Suspense>
-          ) : (
-            <meshStandardMaterial
-              color={partColor}
-              roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
-              metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
-              transparent={isTransparent}
-              opacity={opacity}
-              emissive={emissiveColor}
-              emissiveIntensity={materialDef.emissiveIntensity ?? 0}
-            />
-          )}
+          <boxGeometry args={[1, 1, 1]} />
+          <meshBasicMaterial visible={false} />
         </mesh>
-        {/* SpawnMarker overlay - glowing indicator on top of the spawn block.
-            Scaled small so the block's texture stays visible around it. */}
+        {/* SpawnMarker - THE spawn point visual. Scaled by part.size, uses part.color
+            and part.transparency so tools work directly on the spawn point itself. */}
         <group
-          position={[part.position.x, part.position.y + part.size.y / 2, part.position.z]}
+          position={[part.position.x, part.position.y, part.position.z]}
           scale={[markerScale, markerScale, markerScale]}
         >
           <SpawnMarker color={part.color} transparency={part.transparency} />
