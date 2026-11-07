@@ -7,6 +7,9 @@ import { useShadowsEnabled, useRenderDistance, useShadowsMode } from '@/lib/visu
 import { OrbitControls, GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
+import { textureUrl } from '@/lib/texture-cdn';
+import { MATERIAL_MAPS } from '@/lib/material-maps';
+import type { MapType } from '@/lib/texture-cdn';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { PhysicsWorld, CharacterController, CharacterInput, PhysicsBody, computeAABB, aabbOverlap } from '@/lib/game-engine/physics';
 import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
@@ -88,35 +91,34 @@ export { registerMeshRef };
 // ─── Part Mesh (visual only) ───
 
 /**
- * Load the PBR texture set for a material (albedo / normal / roughness)
- * from /textures/<textureSet>/. Uses useLoader so THREE's TextureLoader
- * cache dedupes across every part that shares the same material - one
- * HTTP fetch per texture, then reused.
+ * Load the PBR texture set for a material from a CDN (or local /textures/
+ * by default — see src/lib/texture-cdn.ts). Uses useLoader so THREE's
+ * TextureLoader cache dedupes across every part that shares the same
+ * material: one HTTP fetch per texture, then reused.
  *
  * Build-safe: useLoader only resolves INSIDE the R3F tree (a Canvas child),
- * so it never runs during the Vercel prerender pass. The texture URLs are
- * plain strings referencing static public/ assets served from Vercel's
- * edge CDN - they do not touch the build, and they only load when a part
- * that actually uses the material is rendered.
+ * so it never runs during the Vercel prerender pass. The URLs are plain
+ * strings; the textures only load when a part that uses the material is
+ * rendered. Hosting is configurable via NEXT_PUBLIC_TEXTURE_CDN_URL.
  *
- * Must be called unconditionally by a single component (Rules of Hooks),
- * so the textured render path lives in its own component below.
+ * Every material ships albedo + normal + roughness, so those three load
+ * unconditionally. metalness / ao / emissive are material-specific; they
+ * load via the optional-map child components below (one useLoader call
+ * each, mounted only when MATERIAL_MAPS says the map exists — so the hook
+ * count stays stable per component instance).
  */
-function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
-  const base = `/textures/${textureSet}`;
-  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, [
-    `${base}/albedo.png`,
-    `${base}/normal.png`,
-    `${base}/roughness.png`,
-  ]);
+function useBasePartTextures(textureSet: string, repeatX: number, repeatY: number) {
+  const urls = [textureUrl(textureSet, 'albedo'), textureUrl(textureSet, 'normal'), textureUrl(textureSet, 'roughness')];
+  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, urls);
   useMemo(() => {
-    for (const tex of [albedo, normal, roughness]) {
+    const set = (tex: THREE.Texture, srgb: boolean) => {
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.anisotropy = 4;
-      tex.colorSpace = tex === albedo ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.needsUpdate = true;
-    }
+    };
+    set(albedo, true); set(normal, false); set(roughness, false);
     albedo.repeat.set(repeatX, repeatY);
     normal.repeat.set(repeatX, repeatY);
     roughness.repeat.set(repeatX, repeatY);
@@ -124,12 +126,36 @@ function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
   return { albedo, normal, roughness };
 }
 
+/** Load ONE optional map (metalness / ao / emissive). Own component so the
+ *  useLoader hook is always called unconditionally within it. */
+function OptionalMap({ textureSet, map, repeatX, repeatY, onReady }: {
+  textureSet: string;
+  map: MapType;
+  repeatX: number;
+  repeatY: number;
+  onReady: (tex: THREE.Texture) => void;
+}) {
+  const [tex] = useLoader(THREE.TextureLoader, [textureUrl(textureSet, map)]);
+  useMemo(() => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    // metalness/ao/roughness/emissive-as-mask are linear; emissive as colour
+    // is sRGB. Three treats emissiveMap as sRGB by default, so match that.
+    tex.colorSpace = map === 'emissive' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.repeat.set(repeatX, repeatY);
+    tex.needsUpdate = true;
+    onReady(tex);
+  }, [tex, map, repeatX, repeatY, onReady]);
+  return null;
+}
+
 /**
  * TexturedPartMaterial - the PBR-textured branch of a part's material.
  * Rendered inside <mesh> only when materialDef.textureSet is set, wrapped
  * in <Suspense> by the caller so the part pops in flat-coloured while its
- * textures stream (useLoader suspends). Lives in its own component so the
- * useLoader hook is always called unconditionally (Rules of Hooks).
+ * textures stream (useLoader suspends). Mounts an OptionalMap child for
+ * each extra map the material ships (metalness / ao / emissive).
  */
 function TexturedPartMaterial({
   textureSet,
@@ -156,21 +182,37 @@ function TexturedPartMaterial({
   emissiveIntensity: number;
   wireframe?: boolean;
 }) {
-  const { albedo, normal, roughness: roughMap } = usePartTextures(textureSet, repeatX, repeatY);
+  const { albedo, normal, roughness: roughMap } = useBasePartTextures(textureSet, repeatX, repeatY);
+  // Optional maps (metalness/ao/emissive) — only some materials ship them.
+  const maps = MATERIAL_MAPS[textureSet] ?? ['albedo', 'normal', 'roughness'];
+  const hasMetalness = maps.includes('metalness');
+  const hasAo = maps.includes('ao');
+  const hasEmissive = maps.includes('emissive');
+  const [metalnessMap, setMetalnessMap] = useState<THREE.Texture | null>(null);
+  const [aoMap, setAoMap] = useState<THREE.Texture | null>(null);
+  const [emissiveMap, setEmissiveMap] = useState<THREE.Texture | null>(null);
   return (
-    <meshStandardMaterial
-      map={albedo}
-      normalMap={normal}
-      roughnessMap={roughMap}
-      color={color}
-      roughness={roughness}
-      metalness={metalness}
-      transparent={transparent}
-      opacity={opacity}
-      emissive={emissive}
-      emissiveIntensity={emissiveIntensity}
-      wireframe={wireframe}
-    />
+    <>
+      <meshStandardMaterial
+        map={albedo}
+        normalMap={normal}
+        roughnessMap={roughMap}
+        metalnessMap={metalnessMap ?? undefined}
+        aoMap={aoMap ?? undefined}
+        emissiveMap={emissiveMap ?? undefined}
+        color={color}
+        roughness={roughness}
+        metalness={metalness}
+        transparent={transparent}
+        opacity={opacity}
+        emissive={emissive}
+        emissiveIntensity={emissiveIntensity}
+        wireframe={wireframe}
+      />
+      {hasMetalness && <OptionalMap textureSet={textureSet} map="metalness" repeatX={repeatX} repeatY={repeatY} onReady={setMetalnessMap} />}
+      {hasAo && <OptionalMap textureSet={textureSet} map="ao" repeatX={repeatX} repeatY={repeatY} onReady={setAoMap} />}
+      {hasEmissive && <OptionalMap textureSet={textureSet} map="emissive" repeatX={repeatX} repeatY={repeatY} onReady={setEmissiveMap} />}
+    </>
   );
 }
 

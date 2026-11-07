@@ -5,6 +5,8 @@ import { useFrame, useThree, useLoader } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { AvatarData, GameData, PrimitiveData } from "@/lib/store";
+import { textureUrl, type MapType } from "@/lib/texture-cdn";
+import { MATERIAL_MAPS } from "@/lib/material-maps";
 import {
   DEFAULT_AVATAR,
   TORSO_HEIGHT, TORSO_WIDTH, TORSO_DEPTH,
@@ -619,31 +621,52 @@ function TeleporterParticle({ offset, boxSize, color, isOutward }: { offset: num
 
 /**
  * useWorldPartTextures - lazily load the PBR texture set for a platform
- * material (albedo / normal / roughness) from /textures/<textureSet>/.
- * Build-safe: useLoader only resolves inside the R3F tree, never during
- * the Vercel prerender. THREE's TextureLoader cache dedupes across every
- * part that shares the material, so each texture is fetched once.
+ * material from a CDN (or local /textures/ by default — see
+ * src/lib/texture-cdn.ts). Build-safe: useLoader only resolves inside the
+ * R3F tree, never during the Vercel prerender. THREE's TextureLoader cache
+ * dedupes across every part that shares the material, so each texture is
+ * fetched once. Every material ships albedo+normal+roughness; the optional
+ * metalness/ao/emissive maps load via OptionalWorldMap children below.
  */
 function useWorldPartTextures(textureSet: string, repeatX: number, repeatY: number) {
-  const base = `/textures/${textureSet}`;
-  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, [
-    `${base}/albedo.png`,
-    `${base}/normal.png`,
-    `${base}/roughness.png`,
-  ]);
+  const urls = [textureUrl(textureSet, 'albedo'), textureUrl(textureSet, 'normal'), textureUrl(textureSet, 'roughness')];
+  const [albedo, normal, roughness] = useLoader(THREE.TextureLoader, urls);
   useMemo(() => {
-    for (const tex of [albedo, normal, roughness]) {
+    const set = (tex: THREE.Texture, srgb: boolean) => {
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.anisotropy = 4;
-      tex.colorSpace = tex === albedo ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.needsUpdate = true;
-    }
+    };
+    set(albedo, true); set(normal, false); set(roughness, false);
     albedo.repeat.set(repeatX, repeatY);
     normal.repeat.set(repeatX, repeatY);
     roughness.repeat.set(repeatX, repeatY);
   }, [albedo, normal, roughness, repeatX, repeatY]);
   return { albedo, normal, roughness };
+}
+
+/** Load ONE optional map. Own component so useLoader is always called
+ *  unconditionally within it. */
+function OptionalWorldMap({ textureSet, map, repeatX, repeatY, onReady }: {
+  textureSet: string;
+  map: MapType;
+  repeatX: number;
+  repeatY: number;
+  onReady: (tex: THREE.Texture) => void;
+}) {
+  const [tex] = useLoader(THREE.TextureLoader, [textureUrl(textureSet, map)]);
+  useMemo(() => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    tex.colorSpace = map === 'emissive' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.repeat.set(repeatX, repeatY);
+    tex.needsUpdate = true;
+    onReady(tex);
+  }, [tex, map, repeatX, repeatY, onReady]);
+  return null;
 }
 
 /**
@@ -679,13 +702,28 @@ function TexturedPartMaterial({
   ...rest
 }: { textureSet: string; repeatX: number; repeatY: number } & StdMatProps) {
   const { albedo, normal, roughness: roughMap } = useWorldPartTextures(textureSet, repeatX, repeatY);
+  const maps = MATERIAL_MAPS[textureSet] ?? ['albedo', 'normal', 'roughness'];
+  const hasMetalness = maps.includes('metalness');
+  const hasAo = maps.includes('ao');
+  const hasEmissive = maps.includes('emissive');
+  const [metalnessMap, setMetalnessMap] = useState<THREE.Texture | null>(null);
+  const [aoMap, setAoMap] = useState<THREE.Texture | null>(null);
+  const [emissiveMap, setEmissiveMap] = useState<THREE.Texture | null>(null);
   return (
-    <meshStandardMaterial
-      {...rest}
-      map={albedo}
-      normalMap={normal}
-      roughnessMap={roughMap}
-    />
+    <>
+      <meshStandardMaterial
+        {...rest}
+        map={albedo}
+        normalMap={normal}
+        roughnessMap={roughMap}
+        metalnessMap={metalnessMap ?? undefined}
+        aoMap={aoMap ?? undefined}
+        emissiveMap={emissiveMap ?? undefined}
+      />
+      {hasMetalness && <OptionalWorldMap textureSet={textureSet} map="metalness" repeatX={repeatX} repeatY={repeatY} onReady={setMetalnessMap} />}
+      {hasAo && <OptionalWorldMap textureSet={textureSet} map="ao" repeatX={repeatX} repeatY={repeatY} onReady={setAoMap} />}
+      {hasEmissive && <OptionalWorldMap textureSet={textureSet} map="emissive" repeatX={repeatX} repeatY={repeatY} onReady={setEmissiveMap} />}
+    </>
   );
 }
 

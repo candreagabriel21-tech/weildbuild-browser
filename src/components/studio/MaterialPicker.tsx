@@ -3,6 +3,7 @@
 import type { CSSProperties } from 'react';
 import { useStudioStore, isPart, MaterialType } from '@/lib/studio-store';
 import { MATERIALS, getMaterialProps } from '@/lib/game-engine/materials';
+import { textureUrl } from '@/lib/texture-cdn';
 
 interface MaterialPickerProps {
   onClose: () => void;
@@ -44,7 +45,7 @@ export function MaterialPicker({ onClose }: MaterialPickerProps) {
             boxShadow: mat.emissive ? `0 0 8px ${mat.emissive}` : 'none',
           };
           if (mat.textureSet) {
-            swatchStyle.backgroundImage = `url(/textures/${mat.textureSet}/albedo.png)`;
+            swatchStyle.backgroundImage = `url(${textureUrl(mat.textureSet, 'albedo')})`;
             swatchStyle.backgroundSize = 'cover';
           }
           if (mat.wireframe) {

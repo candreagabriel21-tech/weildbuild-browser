@@ -208,18 +208,31 @@ export const MATERIAL_COLOR_TINT: Record<string, string | null> = { wood: "#8B69
 export const MATERIAL_OPACITY: Record<string, number> = { glass: 0.35, ice: 0.7 };
 
 /**
- * PBR texture set per platform material (lowercase key). Mirrors the
- * `textureSet` field on the studio MaterialDefinition. When set,
- * WorldPrimitive loads /textures/<textureSet>/{albedo,normal,roughness}.png
- * via useLoader (build-safe, lazy, CDN-cached). Omitted = flat colour.
+ * PBR texture set per platform material (lowercase key). Maps to a folder
+ * under /textures/<textureSet>/ (served from the local public/ folder by
+ * default, or a CDN if NEXT_PUBLIC_TEXTURE_CDN_URL is set — see
+ * src/lib/texture-cdn.ts). Folder names match the source pack verbatim,
+ * including the pack's typo: corroded_metal ships as "coroded_metal"
+ * (one 'r'). Omitted = flat colour.
  */
 export const MATERIAL_TEXTURE_SET: Record<string, string> = {
+  plastic: 'plastic',
+  wood: 'wood',
   woodplanks: 'wood_planks',
-  corrodedmetal: 'corroded_metal',
+  slate: 'slate_roof_tiles',
+  concrete: 'concrete',
+  metal: 'metal',
+  corrodedmetal: 'coroded_metal',
+  diamondplate: 'diamond_plate',
+  foil: 'foil',
   grass: 'grass',
-  brick: 'brick',
+  ice: 'ice',
+  brick: 'normal_bricks',
   sand: 'sand',
+  granite: 'granite',
+  marble: 'marble',
   cobblestone: 'cobblestone',
+  pebble: 'pebble',
 };
 
 /**

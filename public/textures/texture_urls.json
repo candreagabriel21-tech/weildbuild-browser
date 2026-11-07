@@ -1,0 +1,184 @@
+{
+  "cardboard": {
+    "albedo": "cardboard/albedo.jpg",
+    "normal": "cardboard/normal.jpg",
+    "roughness": "cardboard/roughness.jpg"
+  },
+  "carpet": {
+    "albedo": "carpet/albedo.jpg",
+    "normal": "carpet/normal.jpg",
+    "roughness": "carpet/roughness.jpg",
+    "ao": "carpet/ao.jpg"
+  },
+  "cobblestone": {
+    "albedo": "cobblestone/albedo.jpg",
+    "normal": "cobblestone/normal.jpg",
+    "roughness": "cobblestone/roughness.jpg",
+    "ao": "cobblestone/ao.jpg"
+  },
+  "concrete": {
+    "albedo": "concrete/albedo.jpg",
+    "normal": "concrete/normal.jpg",
+    "roughness": "concrete/roughness.jpg",
+    "ao": "concrete/ao.jpg"
+  },
+  "coroded_metal": {
+    "albedo": "coroded_metal/albedo.jpg",
+    "normal": "coroded_metal/normal.jpg",
+    "roughness": "coroded_metal/roughness.jpg",
+    "metalness": "coroded_metal/metalness.jpg"
+  },
+  "diamond_plate": {
+    "albedo": "diamond_plate/albedo.jpg",
+    "normal": "diamond_plate/normal.jpg",
+    "roughness": "diamond_plate/roughness.jpg",
+    "metalness": "diamond_plate/metalness.jpg",
+    "ao": "diamond_plate/ao.jpg"
+  },
+  "dirt": {
+    "albedo": "dirt/albedo.jpg",
+    "normal": "dirt/normal.jpg",
+    "roughness": "dirt/roughness.jpg",
+    "ao": "dirt/ao.jpg"
+  },
+  "foil": {
+    "albedo": "foil/albedo.jpg",
+    "normal": "foil/normal.jpg",
+    "roughness": "foil/roughness.jpg",
+    "metalness": "foil/metalness.jpg",
+    "ao": "foil/ao.jpg"
+  },
+  "geometric_tiles": {
+    "albedo": "geometric_tiles/albedo.jpg",
+    "normal": "geometric_tiles/normal.jpg",
+    "roughness": "geometric_tiles/roughness.jpg",
+    "ao": "geometric_tiles/ao.jpg"
+  },
+  "granite": {
+    "albedo": "granite/albedo.jpg",
+    "normal": "granite/normal.jpg",
+    "roughness": "granite/roughness.jpg"
+  },
+  "grass": {
+    "albedo": "grass/albedo.jpg",
+    "normal": "grass/normal.jpg",
+    "roughness": "grass/roughness.jpg",
+    "ao": "grass/ao.jpg"
+  },
+  "ice": {
+    "albedo": "ice/albedo.jpg",
+    "normal": "ice/normal.jpg",
+    "roughness": "ice/roughness.jpg"
+  },
+  "lava": {
+    "albedo": "lava/albedo.jpg",
+    "normal": "lava/normal.jpg",
+    "roughness": "lava/roughness.jpg",
+    "emissive": "lava/emissive.jpg"
+  },
+  "leather": {
+    "albedo": "leather/albedo.jpg",
+    "normal": "leather/normal.jpg",
+    "roughness": "leather/roughness.jpg",
+    "ao": "leather/ao.jpg"
+  },
+  "magma": {
+    "albedo": "magma/albedo.jpg",
+    "normal": "magma/normal.jpg",
+    "roughness": "magma/roughness.jpg",
+    "emissive": "magma/emissive.jpg"
+  },
+  "marble": {
+    "albedo": "marble/albedo.jpg",
+    "normal": "marble/normal.jpg",
+    "roughness": "marble/roughness.jpg"
+  },
+  "metal": {
+    "albedo": "metal/albedo.jpg",
+    "normal": "metal/normal.jpg",
+    "roughness": "metal/roughness.jpg",
+    "metalness": "metal/metalness.jpg"
+  },
+  "normal_bricks": {
+    "albedo": "normal_bricks/albedo.jpg",
+    "normal": "normal_bricks/normal.jpg",
+    "roughness": "normal_bricks/roughness.jpg",
+    "ao": "normal_bricks/ao.jpg"
+  },
+  "pebble": {
+    "albedo": "pebble/albedo.jpg",
+    "normal": "pebble/normal.jpg",
+    "roughness": "pebble/roughness.jpg",
+    "ao": "pebble/ao.jpg"
+  },
+  "plastic": {
+    "albedo": "plastic/albedo.jpg",
+    "normal": "plastic/normal.jpg",
+    "roughness": "plastic/roughness.jpg"
+  },
+  "rocky_ground": {
+    "albedo": "rocky_ground/albedo.jpg",
+    "normal": "rocky_ground/normal.jpg",
+    "roughness": "rocky_ground/roughness.jpg",
+    "ao": "rocky_ground/ao.jpg"
+  },
+  "rough_stone": {
+    "albedo": "rough_stone/albedo.jpg",
+    "normal": "rough_stone/normal.jpg",
+    "roughness": "rough_stone/roughness.jpg",
+    "ao": "rough_stone/ao.jpg"
+  },
+  "sand": {
+    "albedo": "sand/albedo.jpg",
+    "normal": "sand/normal.jpg",
+    "roughness": "sand/roughness.jpg",
+    "ao": "sand/ao.jpg"
+  },
+  "slate_roof_tiles": {
+    "albedo": "slate_roof_tiles/albedo.jpg",
+    "normal": "slate_roof_tiles/normal.jpg",
+    "roughness": "slate_roof_tiles/roughness.jpg"
+  },
+  "small_cobblestone": {
+    "albedo": "small_cobblestone/albedo.jpg",
+    "normal": "small_cobblestone/normal.jpg",
+    "roughness": "small_cobblestone/roughness.jpg",
+    "ao": "small_cobblestone/ao.jpg"
+  },
+  "square_bricks": {
+    "albedo": "square_bricks/albedo.jpg",
+    "normal": "square_bricks/normal.jpg",
+    "roughness": "square_bricks/roughness.jpg",
+    "ao": "square_bricks/ao.jpg"
+  },
+  "stone": {
+    "albedo": "stone/albedo.jpg",
+    "normal": "stone/normal.jpg",
+    "roughness": "stone/roughness.jpg",
+    "ao": "stone/ao.jpg"
+  },
+  "tiles": {
+    "albedo": "tiles/albedo.jpg",
+    "normal": "tiles/normal.jpg",
+    "roughness": "tiles/roughness.jpg",
+    "ao": "tiles/ao.jpg"
+  },
+  "wood": {
+    "albedo": "wood/albedo.jpg",
+    "normal": "wood/normal.jpg",
+    "roughness": "wood/roughness.jpg",
+    "ao": "wood/ao.jpg"
+  },
+  "wood_bark": {
+    "albedo": "wood_bark/albedo.jpg",
+    "normal": "wood_bark/normal.jpg",
+    "roughness": "wood_bark/roughness.jpg",
+    "ao": "wood_bark/ao.jpg"
+  },
+  "wood_planks": {
+    "albedo": "wood_planks/albedo.jpg",
+    "normal": "wood_planks/normal.jpg",
+    "roughness": "wood_planks/roughness.jpg",
+    "ao": "wood_planks/ao.jpg"
+  }
+}
