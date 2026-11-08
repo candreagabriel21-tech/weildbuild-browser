@@ -570,12 +570,19 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
         // always called unconditionally.
         <Suspense fallback={
           <meshStandardMaterial
-            // pass 19: white fallback for textured materials so a part
-            // never flashes black while its texture streams — the albedo
-            // renders over a white base, so white is the closest flat
-            // approximation (the Wireframe grid is white-on-white; rust is
-            // red on light gray; etc.). partColor is used for non-textured.
-            color={useAlbedo ? new THREE.Color('#ffffff') : partColor}
+            // pass 22 (white-flash fix): the fallback uses the part's OWN
+            // colour while its texture streams. The pass-19 white fallback
+            // made the freshly created Baseplate (#397941 green, Wireframe
+            // material) render as a WHITE plate for the first split second
+            // on studio load — the grid albedo is near-white, so white
+            // "approximates" the finished look, but on a dark-coloured part
+            // the swap is a hard flash. The part colour is strictly closer
+            // for every case: the final material tints the SAME colour
+            // through (Wireframe: green plate + darker-green grid; PBR
+            // surfaces: colour × albedo), so the fallback already looks
+            // like the part, and the albedo/normal maps then add detail
+            // without any perceptible colour jump.
+            color={partColor}
             roughness={materialDef.roughness * (1 - part.reflectance * 0.8)}
             metalness={Math.min(1, materialDef.metalness + part.reflectance * 0.8)}
             transparent={isTransparent}

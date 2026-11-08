@@ -536,9 +536,10 @@ function CharacterPartMesh({
           ) : textureSet ? (
             <Suspense fallback={
               <meshStandardMaterial
-                // pass 19: white fallback for textured materials so a body
-                // part never flashes black while its texture streams.
-                color={useAlbedo ? new THREE.Color('#ffffff') : partColor}
+                // pass 22 (white-flash fix): use the part's OWN colour, not
+                // white - the finished material tints the same colour
+                // through, so this is strictly closer and never flashes.
+                color={partColor}
                 roughness={materialDef.roughness ?? 0.5}
                 metalness={materialDef.metalness ?? 0}
                 transparent={part.transparency > 0}
