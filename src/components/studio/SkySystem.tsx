@@ -34,6 +34,59 @@ function nightFactor(timeOfDay: number): number {
   return 1;
 }
 
+// ─── pass 26: continuous sun/moon lighting ───
+//
+// The user's reports: "objects are pure black when the sun is gone, the
+// night are pitch black. Make the sun and moon slowly fade in/away, make
+// the moon be a light source (like the sun) but with reduced light."
+//
+// Both intensities now ramp smoothly across the horizon band (elevation
+// ±0.15 ≈ ±1 hour around sunrise/sunset) instead of the old cliff
+// (isDaytime ? up-to-1.5 : 0.03), and the moon carries its own reduced
+// directional light. The ambient blends to a moonlit floor so the night
+// is dark-blue, never black.
+
+export interface SkyLighting {
+  /** 0..1 — how "day" it is (smooth across the horizon band). */
+  dayFactor: number;
+  /** 0..1 — how high the moon is (smooth across the horizon band). */
+  moonFactor: number;
+  /** Directional sun intensity (stud-lit at noon). */
+  sunIntensity: number;
+  /** Directional moon intensity — like the sun, reduced. */
+  moonIntensity: number;
+  /** Ambient intensity — blends to a moonlit night floor, never black. */
+  ambientIntensity: number;
+  /** Hemisphere intensity (moonlit floor at night). */
+  hemiIntensity: number;
+}
+
+const SUN_MAX_INTENSITY = 1.5;
+const MOON_MAX_INTENSITY = 0.45; // "like the sun but with reduced light"
+const NIGHT_AMBIENT_FLOOR = 0.42; // moonlit-blue visibility, never pitch black
+const HORIZON_BAND = 0.30; // elevation band (±0.15) the fade spans
+
+export function computeSkyLighting(timeOfDay: number, ambientLightIntensity: number): SkyLighting {
+  const sunAngle = ((timeOfDay - 6) / 12) * Math.PI;
+  const sunUp = Math.sin(sunAngle);
+  const moonUp = Math.sin(sunAngle + Math.PI);
+  const dayFactor = THREE.MathUtils.clamp((sunUp + HORIZON_BAND / 2) / HORIZON_BAND, 0, 1);
+  const moonFactor = THREE.MathUtils.clamp((moonUp + HORIZON_BAND / 2) / HORIZON_BAND, 0, 1);
+  return {
+    dayFactor,
+    moonFactor,
+    sunIntensity: Math.pow(dayFactor, 1.2) * SUN_MAX_INTENSITY,
+    moonIntensity: moonFactor * MOON_MAX_INTENSITY,
+    ambientIntensity: THREE.MathUtils.lerp(NIGHT_AMBIENT_FLOOR, ambientLightIntensity, dayFactor),
+    hemiIntensity: THREE.MathUtils.lerp(0.14, 0.35, dayFactor),
+  };
+}
+
+/** 0..1 sprite fade across the horizon (fully gone slightly below it). */
+export function horizonFade(elevation: number): number {
+  return THREE.MathUtils.clamp((elevation + 0.06) / 0.12, 0, 1);
+}
+
 // ─── Sky dome - gradient sphere ───
 
 function SkyDome() {
@@ -157,7 +210,11 @@ function Sun() {
   const sunX = Math.cos(sunAngle) * sunDistance;
   const sunY = Math.sin(sunAngle) * sunDistance;
 
-  const isVisible = worldSettings.sunEnabled && sunY > -10;
+  // pass 26: the sun fades in/out across the horizon instead of popping,
+  // and stays mounted a little below it so the fade is visible.
+  const sunElev = sunY / sunDistance;
+  const fade = horizonFade(sunElev);
+  const isVisible = worldSettings.sunEnabled && sunY > -30 && fade > 0.001;
 
   // Sun texture - disc + glow fully contained within canvas bounds
   // Canvas is 256x256, center at 128. We keep all content within ~100px
@@ -208,7 +265,6 @@ function Sun() {
   if (!isVisible) return null;
 
   const size = 30 * worldSettings.sunSize;
-  const heightFactor = Math.max(0, sunY / sunDistance);
 
   return (
     <BillboardGroup position={[sunX, sunY, 0]}>
@@ -218,13 +274,16 @@ function Sun() {
           map={sunTexture}
           transparent
           depthWrite={false}
-          alphaTest={0.05}
+          alphaTest={0.01}
+          opacity={fade}
         />
       </mesh>
-      {/* Directional light from sun */}
+      {/* Directional light from the sun — smooth across the horizon band
+          (pass 26: the old heightFactor * 1.8 clipped at 0 below the
+          horizon with a hard pop at dawn/dusk). */}
       <directionalLight
         position={[0, 0, 0]}
-        intensity={heightFactor * 1.8}
+        intensity={computeSkyLighting(worldSettings.timeOfDay, 1).sunIntensity}
         color={worldSettings.sunColor}
       />
     </BillboardGroup>
@@ -245,7 +304,10 @@ function MoonInner() {
   const moonY = Math.sin(moonAngle) * moonDistance;
   const moonZ = 60;
 
-  const isVisible = worldSettings.moonEnabled && moonY > -10;
+  // pass 26: the moon fades in/out across the horizon like the sun.
+  const moonElev = moonY / moonDistance;
+  const fade = horizonFade(moonElev);
+  const isVisible = worldSettings.moonEnabled && moonY > -30 && fade > 0.001;
 
   // Load the custom moon PNG texture
   const moonTexture = useLoader(THREE.TextureLoader, '/textures/moon.png');
@@ -253,7 +315,6 @@ function MoonInner() {
   if (!isVisible) return null;
 
   const size = 24 * worldSettings.moonSize;
-  const heightFactor = Math.max(0, moonY / moonDistance);
 
   return (
     <BillboardGroup position={[moonX, moonY, moonZ]}>
@@ -264,16 +325,19 @@ function MoonInner() {
           map={moonTexture}
           transparent
           depthWrite={false}
-          alphaTest={0.05}
+          alphaTest={0.01}
           toneMapped={false}
+          opacity={fade}
         />
       </mesh>
-      {/* Moonlight */}
-      <pointLight
+      {/* pass 26: moonlight is a DIRECTIONAL light like the sun, reduced
+          (the old pointLight was 350 studs away with a 600 range — it lit
+          nothing, which is why night was pitch black). Inside the follow
+          group it gets retargeted exactly like the sun's light. */}
+      <directionalLight
         position={[0, 0, 0]}
-        intensity={heightFactor * 0.4}
-        color="#8899cc"
-        distance={600}
+        intensity={computeSkyLighting(worldSettings.timeOfDay, 1).moonIntensity}
+        color="#93a7d4"
       />
     </BillboardGroup>
   );
@@ -588,13 +652,13 @@ function AdaptiveLighting() {
     return ((worldSettings.timeOfDay - 6) / 12) * Math.PI;
   }, [worldSettings.timeOfDay]);
 
-  const sunUp = Math.sin(sunAngle);
-  // Always use timeOfDay for day/night determination - dayNightEnabled
-  // only controls time advancement, not the visual state.
-  const isDaytime = sunUp > 0;
-
-  const sunIntensity = isDaytime ? Math.max(0.15, sunUp * sunUp) * 1.5 : 0.03;
-  const ambientIntensity = worldSettings.ambientLightIntensity * (isDaytime ? 1 : 0.12);
+  // pass 26: continuous sun/moon lighting (see computeSkyLighting). The
+  // old code CLIFFED at sundown (up to 1.5 → 0.03) and cut the ambient to
+  // 12% — that double drop is why "objects are pure black when the sun is
+  // gone". Now everything ramps across the horizon band and the ambient
+  // blends to a moonlit-blue floor, so night is dark but readable.
+  const lighting = computeSkyLighting(worldSettings.timeOfDay, worldSettings.ambientLightIntensity);
+  const isDaytime = lighting.dayFactor > 0.5;
 
   const lightColor = useMemo(() => {
     const t = worldSettings.timeOfDay;
@@ -636,10 +700,13 @@ function AdaptiveLighting() {
 
   return (
     <>
-      <ambientLight intensity={ambientIntensity * 0.6} color={isDaytime ? '#ffffff' : '#334466'} />
+      <ambientLight
+        intensity={lighting.ambientIntensity * 0.6}
+        color={lerpColor('#43527e', '#ffffff', lighting.dayFactor)}
+      />
       <directionalLight
         position={lightPos}
-        intensity={sunIntensity}
+        intensity={lighting.sunIntensity}
         color={lightColor}
         castShadow={shadowsOn}
         // 1.0.3 PERF (mobile lag): 1024 on touch devices instead of the
@@ -658,10 +725,10 @@ function AdaptiveLighting() {
       />
       <directionalLight
         position={[-lightPos[0] * 0.5, lightPos[1] * 0.6, -lightPos[2]]}
-        intensity={isDaytime ? 0.25 : 0.03}
+        intensity={THREE.MathUtils.lerp(0.08, 0.25, lighting.dayFactor)}
         color="#667799"
       />
-      <hemisphereLight args={[hemiSkyColor, hemiGroundColor, isDaytime ? 0.35 : 0.04]} />
+      <hemisphereLight args={[hemiSkyColor, hemiGroundColor, lighting.hemiIntensity]} />
     </>
   );
 }
@@ -674,6 +741,11 @@ function DayNightCycle() {
 
   useFrame((_, delta) => {
     if (!worldSettings.dayNightEnabled) return;
+    // pass 26 (user request): the auto-cycle may only run in GAMES — test
+    // play and published play. In the editor the stored time-of-day stays
+    // frozen; stopPlayMode restores it, so a test session that runs from
+    // midnight to noon leaves the project exactly at midnight.
+    if (!useStudioStore.getState().playState.isPlaying) return;
     accumRef.current += delta;
     if (accumRef.current > 0.3) {
       accumRef.current = 0;

@@ -14,6 +14,8 @@ import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/componen
 import { Activity } from 'lucide-react';
 import { APP_VERSION_DISPLAY } from '@/lib/server-config';
 import { fpsTier } from '@/lib/fps-status';
+import { saveAutoDraft } from '@/lib/local-drafts';
+import { getAutoSaveIntervalMs, EDITOR_SETTINGS_CHANGED } from '@/lib/editor-settings';
 
 // ─── Performance HUD (v13.4) ───
 // Replaces the old "WeildCreate" logo + text in the top bar with something
@@ -61,6 +63,45 @@ function PerformanceHud() {
       </span>
     </div>
   );
+}
+
+// ─── pass 26: rotating Auto-Saves (AutoSave-1..5) ───
+// Every auto-save interval (Settings → Editor, default 5 minutes, 0 = off)
+// the world is snapshotted into the next rotating slot: the first empty
+// one, else the OLDEST — exactly the user's spec ("maximum is 5 auto-saves
+// before they start to over-write each other"). Skips play/simulation and
+// empty worlds, and skips ticks where nothing changed, so idle sessions
+// don't burn slots.
+function AutoSaveManager() {
+  const [intervalMs, setIntervalMs] = useState(getAutoSaveIntervalMs);
+
+  useEffect(() => {
+    const on = () => setIntervalMs(getAutoSaveIntervalMs());
+    window.addEventListener(EDITOR_SETTINGS_CHANGED, on);
+    return () => window.removeEventListener(EDITOR_SETTINGS_CHANGED, on);
+  }, []);
+
+  useEffect(() => {
+    if (intervalMs <= 0) return; // auto-saving is off
+    let lastSavedVersion = -1;
+    const tick = async () => {
+      const s = useStudioStore.getState();
+      if (s.playState.isPlaying || s.simulationState.isSimulating) return;
+      if (s.objects.size === 0) return;
+      if (lastSavedVersion >= 0 && s.objectsVersion === lastSavedVersion) return; // nothing changed
+      lastSavedVersion = s.objectsVersion;
+      try {
+        const meta = await saveAutoDraft();
+        if (meta) s.addConsoleMessage('info', `Auto-saved "${meta.name}" (${meta.objectCount} objects).`);
+      } catch {
+        /* storage full/unavailable - the manual Save reports details */
+      }
+    };
+    const id = setInterval(() => { void tick(); }, intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+
+  return null;
 }
 
 // ─── v13.6: In-studio Test Play view ───
@@ -171,6 +212,7 @@ export function StudioLayout() {
 
       {/* Ribbon toolbar */}
       <RibbonToolbar />
+      <AutoSaveManager />
 
       {/* Main content area */}
       <div className="flex-1 min-h-0">

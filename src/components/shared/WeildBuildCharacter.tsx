@@ -234,3 +234,37 @@ export function WeildBuildCharacter({
     </group>
   );
 }
+
+// ─── AvatarHead (pass 26) ───
+// Just the head, centered at the group origin and facing +Z, with the
+// player's skin color + face. The editor camera renders this AT the camera
+// position oriented to the look direction (the "camera is the player's
+// head" request — ready for multiplayer, where players will see each
+// other's heads where their cameras are). From inside, the head is
+// invisible: three.js materials are single-sided, so the box faces and
+// the face decal all backface-cull from the camera's own viewpoint.
+export function AvatarHead({ avatar }: { avatar: AvatarData }) {
+  const skinColor = avatar.skin || '#f8ff6d';
+  const faceTexture = useMemo(() => createFaceTexture(avatar.face || 'FACE-1'), [avatar.face]);
+  const skinMat = useMemo(() => new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.6 }), [skinColor]);
+  const faceMat = useMemo(() => new THREE.MeshStandardMaterial({ map: faceTexture, transparent: true, roughness: 0.5 }), [faceTexture]);
+
+  useEffect(() => {
+    return () => {
+      skinMat.dispose();
+      faceMat.dispose();
+      if (faceTexture) faceTexture.dispose();
+    };
+  }, [skinMat, faceMat, faceTexture]);
+
+  return (
+    <group>
+      <mesh material={skinMat}>
+        <boxGeometry args={[HEAD_WIDTH, HEAD_HEIGHT, HEAD_DEPTH]} />
+      </mesh>
+      <mesh position={[0, 0, HEAD_DEPTH / 2 + 0.002]} material={faceMat}>
+        <planeGeometry args={[HEAD_WIDTH * 0.95, HEAD_HEIGHT * 0.95]} />
+      </mesh>
+    </group>
+  );
+}

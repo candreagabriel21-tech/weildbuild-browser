@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import * as THREE from 'three';
 import { WeildCodeRule } from './weildcode-types';
+import { getDupeOffset } from './editor-settings';
 // v13.4: the store fires WeildCode events (when_destroyed, on_property_change).
 // Circular import is safe: both modules only touch each other INSIDE functions
 // at runtime, never during module initialization.
@@ -543,6 +544,11 @@ export interface StudioStore {
 
   // Play mode snapshot (internal - not exposed to consumers)
   _playSnapshot: string | null;
+  /** pass 26: the editor's timeOfDay when play started — stopPlayMode
+   *  restores it, so a day/night cycle running during Test Play can never
+   *  bleed back into the saved project ("test play until noon, exit, and
+   *  the project is still midnight"). */
+  _timeOfDayAtPlayStart: number | null;
 
   // ─── Atomic Play/Simulate Mode Functions ───
   // These handle the complete start/stop lifecycle, including snapshot save/restore.
@@ -606,6 +612,9 @@ export interface StudioStore {
   setActiveTool: (tool: ToolMode) => void;
   setActiveTab: (tab: StudioTab) => void;
   duplicateSelected: () => void;
+  /** pass 26: normalize parent/child links — orphaned parts (parent gone)
+   *  become visible top-level objects, models drop dead/stale child ids. */
+  repairObjectTree: () => void;
   deleteSelected: () => void;
   groupSelected: () => void;
   ungroupSelected: () => void;
@@ -796,6 +805,64 @@ export function collectLeafPartIds(objects: Map<string, StudioObject>, id: strin
   }
   return leaves;
 }
+
+/** pass 26 (ghost-objects fix): the selected ids that are NOT a descendant
+ *  of another selected id. Copy/cut/dupe used to process EVERY selected id,
+ *  so selecting a group together with one of its own children cloned the
+ *  child twice — once inside the cloned group, once loose. The loose copy
+ *  was the "ghost / suddenly ungrouped object" report. Every clone path now
+ *  operates on the top-most selection only. */
+export function topMostSelectedIds(objects: Map<string, StudioObject>, selectedIds: string[]): string[] {
+  const selected = new Set(selectedIds);
+  const keep: string[] = [];
+  for (const id of selectedIds) {
+    let parentId = objects.get(id)?.parentId ?? null;
+    let nested = false;
+    while (parentId) {
+      if (selected.has(parentId)) { nested = true; break; }
+      parentId = objects.get(parentId)?.parentId ?? null;
+    }
+    if (!nested) keep.push(id);
+  }
+  return keep;
+}
+
+/** pass 26 (ghost-objects fix): normalizes the parent/child tree both ways.
+ *  - A model's children list drops ids that don't exist, or that point at
+ *    a different parent (stale listings rendered + dragged objects twice).
+ *  - A part whose parent is gone (or never listed it) becomes top-level:
+ *    it used to stay in the map invisible to the Explorer while the game
+ *    still rendered it — the exact "ghost objects aren't there but the
+ *    game treats them as real" report. Re-parenting to root keeps the
+ *    user's data instead of deleting it. */
+export function repairObjectTreeData(objects: Map<string, StudioObject>): Map<string, StudioObject> {
+  const next = new Map(objects);
+  // Pass A: clean every model's children list.
+  next.forEach((obj, id) => {
+    if ('children' in obj && !isPart(obj)) {
+      const model = obj as StudioModel;
+      const alive = model.children.filter((cid) => {
+        const child = next.get(cid);
+        return !!child && (child.parentId ?? null) === id;
+      });
+      if (alive.length !== model.children.length) {
+        next.set(id, { ...model, children: alive });
+      }
+    }
+  });
+  // Pass B: orphans and unlisted children become top-level.
+  next.forEach((obj, id) => {
+    if (obj.parentId) {
+      const parent = next.get(obj.parentId);
+      const listed = !!parent && 'children' in parent && (parent as StudioModel).children.includes(id);
+      if (!listed) {
+        next.set(id, { ...obj, parentId: null } as StudioObject);
+      }
+    }
+  });
+  return next;
+}
+
 
 /** Compute the center position of a group from its leaf parts */
 export function computeGroupCenter(objects: Map<string, StudioObject>, groupId: string): Vector3 {
@@ -1034,7 +1101,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   brushPaintColor: '#ff6600',
   consoleMessages: [],
   screenMessages: [],
-  showGrid: true,
+  showGrid: false,
   snapToGrid: true,
   gridSize: 1,
   snapInvert: false,
@@ -1094,6 +1161,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   undoStack: [],
   redoStack: [],
   _playSnapshot: null,
+  _timeOfDayAtPlayStart: null,
   avatar: {
     skin: '#f8ff6d',
     face: 'FACE-1',
@@ -1281,59 +1349,70 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const state = get();
     const newObjects = new Map(state.objects);
     const newIds: string[] = [];
-    const offset = { x: 2, y: 0, z: 0 };
-    state.selectedIds.forEach((id) => {
+    // pass 26: the offset is the user's Dupe Offset setting (Settings →
+    // Editor; was hardcoded +2 x).
+    const offset = { x: getDupeOffset(), y: 0, z: 0 };
+    // pass 26 (ghost fix): duplicate only the TOP-MOST selected objects.
+    // A selection containing a group plus one of its own children used to
+    // clone the child twice (loose + inside the cloned group); nested
+    // groups double-cloned their subtrees the same way.
+    const topIds = topMostSelectedIds(state.objects, state.selectedIds);
+    // ONE shared remap for the whole operation, so an object can never be
+    // cloned twice (the old code built a fresh map per top-level id).
+    const idRemap = new Map<string, string>();
+    const cloneObjectTree = (sourceId: string): string | null => {
+      const source = newObjects.get(sourceId);
+      if (!source) return null;
+      if (isPart(source)) {
+        const newPart = deepClonePart(source, undefined, undefined, offset);
+        newObjects.set(newPart.id, newPart);
+        newIds.push(newPart.id);
+        idRemap.set(sourceId, newPart.id);
+        return newPart.id;
+      }
+      if ('children' in source) {
+        partCounter++;
+        const newModelId = generateId();
+        const clonedChildren: string[] = [];
+        source.children.forEach((childId) => {
+          const clonedChildId = cloneObjectTree(childId);
+          if (clonedChildId) clonedChildren.push(clonedChildId);
+        });
+        if (clonedChildren.length === 0) return null;
+        const newModel: StudioModel = {
+          id: newModelId,
+          name: `${source.name} (${partCounter})`,
+          children: clonedChildren,
+          parentId: null,
+        };
+        clonedChildren.forEach((cid) => {
+          const child = newObjects.get(cid);
+          if (child) {
+            newObjects.set(cid, { ...child, parentId: newModelId } as StudioObject);
+          }
+        });
+        newObjects.set(newModelId, newModel);
+        newIds.push(newModelId);
+        idRemap.set(sourceId, newModelId);
+        return newModelId;
+      }
+      return null;
+    };
+    topIds.forEach((id) => {
       const obj = newObjects.get(id);
-      if (obj && isPart(obj)) {
+      if (!obj) return;
+      if (isPart(obj)) {
         const newObj = deepClonePart(obj, undefined, undefined, offset);
         newObjects.set(newObj.id, newObj);
         newIds.push(newObj.id);
-      }
-      // Also handle models: duplicate the whole descendant tree (v1.1 FIX:
-      // nested models are now cloned recursively - the old code only copied
-      // one level of children, silently dropping nested groups).
-      if (obj && !isPart(obj) && 'children' in obj) {
-        const cloneObjectTree = (sourceId: string, idRemap: Map<string, string>): string | null => {
-          const source = newObjects.get(sourceId);
-          if (!source) return null;
-          if (isPart(source)) {
-            const newPart = deepClonePart(source, undefined, undefined, offset);
-            newObjects.set(newPart.id, newPart);
-            newIds.push(newPart.id);
-            idRemap.set(sourceId, newPart.id);
-            return newPart.id;
-          }
-          if ('children' in source) {
-            partCounter++;
-            const newModelId = generateId();
-            const clonedChildren: string[] = [];
-            source.children.forEach((childId) => {
-              const clonedChildId = cloneObjectTree(childId, idRemap);
-              if (clonedChildId) clonedChildren.push(clonedChildId);
-            });
-            if (clonedChildren.length === 0) return null;
-            const newModel: StudioModel = {
-              id: newModelId,
-              name: `${source.name} (${partCounter})`,
-              children: clonedChildren,
-              parentId: null,
-            };
-            clonedChildren.forEach((cid) => {
-              const child = newObjects.get(cid);
-              if (child) {
-                newObjects.set(cid, { ...child, parentId: newModelId } as StudioObject);
-              }
-            });
-            newObjects.set(newModelId, newModel);
-            newIds.push(newModelId);
-            return newModelId;
-          }
-          return null;
-        };
-        cloneObjectTree(id, new Map());
+      } else if ('children' in obj) {
+        cloneObjectTree(id);
       }
     });
-    set({ objects: newObjects, selectedIds: newIds });
+    // pass 26 (ghost fix): normalize the result so no loose/orphaned clone
+    // can leak through (defensive — the top-most pass already prevents them).
+    const repaired = repairObjectTreeData(newObjects);
+    set({ objects: repaired, selectedIds: newIds });
     if (newIds.length > 0) {
       state.addConsoleMessage('info', `Duplicated ${newIds.length} object(s)`);
     }
@@ -1342,22 +1421,34 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   copySelected: () => {
     const state = get();
     const clipboardObjects: StudioObject[] = [];
-    state.selectedIds.forEach((id) => {
+    // pass 26 (ghost fix): only the TOP-MOST selected objects. A selection
+    // that contains a group AND one of its children used to copy the child
+    // twice (once via the group's descendants, once standalone) — pasting
+    // then produced a loose, ungrouped extra copy.
+    const seen = new Set<string>();
+    topMostSelectedIds(state.objects, state.selectedIds).forEach((id) => {
+      if (seen.has(id)) return;
       const obj = state.objects.get(id);
       if (!obj) return;
       if (isPart(obj)) {
         // Single part - deep clone it
         clipboardObjects.push(JSON.parse(JSON.stringify(obj)));
+        seen.add(id);
       } else if ('children' in obj) {
         // Group (StudioModel) - deep clone the model AND all its descendant parts
         const model = JSON.parse(JSON.stringify(obj)) as StudioModel;
         clipboardObjects.push(model);
+        seen.add(id);
         // Also clone all descendant parts recursively
         const descendantIds = collectDescendants(state.objects, id);
         descendantIds.forEach(descId => {
           if (descId === id) return; // Skip the model itself
+          if (seen.has(descId)) return; // never copy an object twice
           const desc = state.objects.get(descId);
-          if (desc) clipboardObjects.push(JSON.parse(JSON.stringify(desc)));
+          if (desc) {
+            clipboardObjects.push(JSON.parse(JSON.stringify(desc)));
+            seen.add(descId);
+          }
         });
       }
     });
@@ -1375,8 +1466,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       const clipboardObjects: StudioObject[] = [];
       const cutFromIds: string[] = [];
       const allIdsToDelete = new Set<string>();
-
-      s.selectedIds.forEach(id => {
+      // pass 26 (ghost fix): cut only the TOP-MOST selected objects — the
+      // same dedupe copy/copy/paste got (a selected child of a selected
+      // group used to land in the clipboard twice).
+      const seen = new Set<string>();
+      topMostSelectedIds(s.objects, s.selectedIds).forEach(id => {
         const obj = s.objects.get(id);
         if (!obj) return;
         cutFromIds.push(id);
@@ -1384,15 +1478,21 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
         if (isPart(obj)) {
           clipboardObjects.push(JSON.parse(JSON.stringify(obj)));
+          seen.add(id);
         } else if ('children' in obj) {
           // Group - clone model and all descendants, then delete them all
           clipboardObjects.push(JSON.parse(JSON.stringify(obj)));
+          seen.add(id);
           const descendantIds = collectDescendants(s.objects, id);
           descendantIds.forEach(descId => {
             if (descId === id) return;
             allIdsToDelete.add(descId);
+            if (seen.has(descId)) return;
             const desc = s.objects.get(descId);
-            if (desc) clipboardObjects.push(JSON.parse(JSON.stringify(desc)));
+            if (desc) {
+              clipboardObjects.push(JSON.parse(JSON.stringify(desc)));
+              seen.add(descId);
+            }
           });
         }
       });
@@ -1438,12 +1538,20 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     _pushUndo(get, set);
     const newObjects = new Map(state.objects);
     const newIds: string[] = [];
-    const offset = { x: 3, y: 0, z: 0 };
+    // pass 26: the offset is the user's Dupe Offset setting (was +3 x).
+    const offset = { x: getDupeOffset(), y: 0, z: 0 };
     // Map old IDs → new IDs for rebuilding parent/child relationships
     const idMap = new Map<string, string>();
+    // pass 26 (ghost fix): a clipboard must never contain the same object
+    // twice (old clipboards from before the top-most copy fix could) — the
+    // second clone would overwrite the idMap entry and the first clone
+    // leaked out as a loose, ungrouped "ghost" object.
+    const seen = new Set<string>();
 
     // First pass: clone all objects with new IDs
     state.clipboard.objects.forEach((obj) => {
+      if (seen.has(obj.id)) return;
+      seen.add(obj.id);
       if (isPart(obj)) {
         const newObj = deepClonePart(obj, undefined, undefined, offset);
         idMap.set(obj.id, newObj.id);
@@ -1502,8 +1610,21 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       return obj && obj.parentId === null;
     });
 
-    set({ objects: newObjects, selectedIds: topLevelIds.length > 0 ? topLevelIds : newIds });
+    // pass 26 (ghost fix): normalize the pasted tree — every pasted object
+    // ends up either properly grouped under its pasted parent or honestly
+    // top-level. No invisible-to-the-Explorer orphans.
+    const repaired = repairObjectTreeData(newObjects);
+    set({ objects: repaired, selectedIds: topLevelIds.length > 0 ? topLevelIds : newIds });
     state.addConsoleMessage('info', `Pasted ${newIds.length} object(s) from clipboard`);
+  },
+
+  repairObjectTree: () => {
+    const state = get();
+    const repaired = repairObjectTreeData(state.objects);
+    if (repaired.size !== state.objects.size || Array.from(repaired.entries()).some(([id, o]) => state.objects.get(id) !== o)) {
+      set({ objects: repaired, objectsVersion: state.objectsVersion + 1 });
+      state.addConsoleMessage('info', 'Object tree repaired: orphaned parts returned to the top level.');
+    }
   },
 
   setShowGrid: (show) => set({ showGrid: show }),
@@ -3015,8 +3136,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const state = get();
     // Save snapshot of current state before any physics/modifications occur
     const snapshot = snapshotState(state.objects, state.joints);
+    // pass 26: remember the editor's time-of-day so a day/night cycle that
+    // runs during play can never leak back into the project.
+    const timeAtStart = state.worldSettings.timeOfDay;
     set({
       _playSnapshot: snapshot,
+      _timeOfDayAtPlayStart: timeAtStart,
       playState: {
         isPlaying: true,
         isTestPlay: false,
@@ -3063,10 +3188,18 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     // STEP 2: Now that all loops are stopped, safely restore the snapshot.
     // Nothing can overwrite this because isPlaying === false.
     const restored = restoreSnapshot(state._playSnapshot);
+    // pass 26: put the editor's clock back too — "test play it until it
+    // gets from midnight to noon, exit, and your project is still
+    // midnight" (the auto-cycle may only run inside games).
+    const timeAtStart = state._timeOfDayAtPlayStart;
     set({
       objects: restored.objects,
       joints: restored.joints,
       _playSnapshot: null,
+      _timeOfDayAtPlayStart: null,
+      worldSettings: timeAtStart !== null
+        ? { ...get().worldSettings, timeOfDay: timeAtStart }
+        : get().worldSettings,
       explosionVisuals: [],
       screenMessages: [],
       objectsVersion: get().objectsVersion + 1,
@@ -3077,8 +3210,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const state = get();
     // Save snapshot of current state before any physics/modifications occur
     const snapshot = snapshotState(state.objects, state.joints);
+    // pass 26: remember the editor's time-of-day (see startPlayMode).
+    const timeAtStart = state.worldSettings.timeOfDay;
     set({
       _playSnapshot: snapshot,
+      _timeOfDayAtPlayStart: timeAtStart,
       playState: {
         isPlaying: true,
         isTestPlay: true,

@@ -4,7 +4,10 @@ import { useRef, useEffect, useMemo, useCallback, useState, memo, Suspense } fro
 import { Canvas, useThree, useFrame, useLoader, ThreeEvent } from '@react-three/fiber';
 import { maxCanvasDpr } from '@/lib/mobile';
 import { useShadowsEnabled, useRenderDistance, useShadowsMode } from '@/lib/visual-settings';
-import { OrbitControls, GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
+import { GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
+// pass 26: the editor camera is the player's head — a first-person fly rig
+// with a focus-orbit mode (replaces OrbitControls; see EditorCameraRig).
+import { EditorCameraRig } from './EditorCameraRig';
 import * as THREE from 'three';
 import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
@@ -1299,7 +1302,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
         let dx = targetObject.position.x - start.anchorPos.x;
         let dy = targetObject.position.y - start.anchorPos.y;
         let dz = targetObject.position.z - start.anchorPos.z;
-        if (snapToGridRef.current) {
+        if (snapToGridRef.current && gridSizeRef.current > 0) {
           const g = gridSizeRef.current;
           dx = Math.round(dx / g) * g;
           dy = Math.round(dy / g) * g;
@@ -1344,7 +1347,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
         let sz = Number.isFinite(rawSz) && rawSz > 0.01 ? rawSz : 0.01;
         // Grid snap: snap each factor so the group's BOUNDS land on grid
         // multiples (much more intuitive than snapping the raw factor).
-        if (snapToGridRef.current) {
+        if (snapToGridRef.current && gridSizeRef.current > 0) {
           const g = gridSizeRef.current;
           const snapFactor = (s: number, bounds: number) => {
             if (bounds < 0.001) return s;
@@ -1420,7 +1423,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
       let x = targetObject.position.x;
       let y = targetObject.position.y;
       let z = targetObject.position.z;
-      if (snapToGridRef.current) {
+      if (snapToGridRef.current && gridSizeRef.current > 0) {
         const g = gridSizeRef.current;
         x = Math.round(x / g) * g;
         y = Math.round(y / g) * g;
@@ -1542,7 +1545,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
           z: clampPartSizeValue(start.size.z * sz),
         };
       }
-      if (snapToGridRef.current) {
+      if (snapToGridRef.current && gridSizeRef.current > 0) {
         const g = gridSizeRef.current;
         newSize.x = clampPartSizeValue(Math.round(newSize.x / g) * g);
         newSize.y = clampPartSizeValue(Math.round(newSize.y / g) * g);
@@ -1786,7 +1789,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
                     y: partStart.position.y + delta.y,
                     z: partStart.position.z + delta.z,
                   };
-                  if (snapToGridRef.current) {
+                  if (snapToGridRef.current && gridSizeRef.current > 0) {
                     const g = gridSizeRef.current;
                     newPos = {
                       x: Math.round(newPos.x / g) * g,
@@ -1921,9 +1924,9 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
       // v1.1 (user request): the effective snap state is snapToGrid XOR
       // snapInvert (G-held-to-invert). For groups we use the snapToGridRef
       // which already has the XORed value (set in the effect above).
-      translationSnap={snapToGridRef.current && !isGroupSelection ? gridSize : null}
+      translationSnap={snapToGrid && !isGroupSelection && gridSize > 0 ? gridSize : null}
       rotationSnap={snapToGridRef.current ? THREE.MathUtils.degToRad(15) : null}
-      scaleSnap={snapToGridRef.current && !isGroupSelection ? gridSize : null}
+      scaleSnap={snapToGrid && !isGroupSelection && gridSize > 0 ? gridSize : null}
     />
   );
 }
@@ -2085,7 +2088,35 @@ function FaceScaleHighlights() {
     // v1.0.2: while the handles are live, publish them as overlay pick
     // meshes so pressing one can't steal the selection (see
     // pointerPressTargetsGizmo in mesh-registry).
-    setOverlayPickMeshes(activeRef.current ? handleMeshesRef.current.filter((m): m is THREE.Mesh => !!m) : []);
+    setOverlayPickMeshes(activeRef.current ? handleMeshesRef.current.filter((m): m is THREE.Mesh => !!m && m.visible !== false) : []);
+  });
+
+  // pass 26 (user request): a face handle only exists while the camera is
+  // looking at that face — you can no longer grab the far side of a part
+  // through it by accident. Runs every frame so orbiting updates the set
+  // live; pickHandle applies the same test when a press comes in.
+  const _visN = useRef(new THREE.Vector3()).current;
+  const _visToCam = useRef(new THREE.Vector3()).current;
+  useFrame(() => {
+    if (!activeRef.current || !partRef.current) return;
+    const p = partRef.current;
+    const wt = partWorldTransform(p);
+    for (let i = 0; i < FACES.length; i++) {
+      const m = handleMeshesRef.current[i];
+      if (!m) continue;
+      const face = FACES[i];
+      _visN.set(
+        face.axis === 'x' ? face.sign : 0,
+        face.axis === 'y' ? face.sign : 0,
+        face.axis === 'z' ? face.sign : 0,
+      ).applyQuaternion(wt.quat).normalize();
+      _visToCam.set(
+        face.axis === 'x' ? face.sign * p.size.x / 2 : 0,
+        face.axis === 'y' ? face.sign * p.size.y / 2 : 0,
+        face.axis === 'z' ? face.sign * p.size.z / 2 : 0,
+      ).applyQuaternion(wt.quat).add(wt.center).sub(camera.position);
+      m.visible = _visN.dot(_visToCam) > 0.001;
+    }
   });
 
   useEffect(() => {
@@ -2173,7 +2204,9 @@ function FaceScaleHighlights() {
         -((clientY - rect.y) / rect.height) * 2 + 1,
       );
       raycaster.setFromCamera(ndc, camera);
-      const meshes = handleMeshesRef.current.filter((m): m is THREE.Mesh => !!m);
+      // pass 26: hidden (camera-facing) handles only.
+      const meshes = handleMeshesRef.current.filter((m): m is THREE.Mesh => !!m && m.visible !== false);
+      if (meshes.length === 0) return -1;
       const hits = raycaster.intersectObjects(meshes, false);
       if (hits.length === 0) return -1;
 
@@ -2245,7 +2278,7 @@ function FaceScaleHighlights() {
 
       // Grid snap snaps the SIZE (never the center - the anchor stays put)
       const { snapToGrid: snap, gridSize: g0 } = snapRef.current;
-      if (snap) {
+      if (snap && g0 > 0) { // pass 26: a snap unit of 0 means free sizing
         const g = Math.max(g0, 0.1);
         newSize = Math.round(newSize / g) * g;
       }
@@ -2594,7 +2627,7 @@ function GroupFaceScaleHighlights() {
       let newSize = startBoundsSize + alongPx / drag.pxPerUnit;
 
       const { snapToGrid: snap, gridSize: g0 } = snapRef.current;
-      if (snap) {
+      if (snap && g0 > 0) { // pass 26: a snap unit of 0 means free sizing
         const g = Math.max(g0, 0.1);
         newSize = Math.round(newSize / g) * g;
       }
@@ -4934,77 +4967,6 @@ export function VisibilityManager() {
 // This handler animates the editor camera: the orbit target glides to the
 // object's center while the camera keeps its viewing direction at a distance
 // that frames the object - the same behavior as classic studio editors' F key.
-function CameraFocusHandler({ orbitControlsRef }: { orbitControlsRef: React.MutableRefObject<any> }) {
-  const { camera } = useThree();
-  const animRef = useRef<{
-    active: boolean; t: number;
-    fromTarget: THREE.Vector3; toTarget: THREE.Vector3;
-    fromPos: THREE.Vector3; toPos: THREE.Vector3;
-  } | null>(null);
-  const lastNonceRef = useRef(0);
-  // Scratch objects (reused every frame - zero allocations)
-  const _dir = useRef(new THREE.Vector3());
-  const _target = useRef(new THREE.Vector3());
-
-  useFrame((_, delta) => {
-    const req = useStudioStore.getState().cameraFocusRequest;
-    if (req && req.nonce !== lastNonceRef.current) {
-      lastNonceRef.current = req.nonce;
-      const state = useStudioStore.getState();
-      const obj = state.objects.get(req.id);
-      let center: THREE.Vector3 | null = null;
-      let radius = 4;
-      if (obj && isPart(obj)) {
-        center = new THREE.Vector3(obj.position.x, obj.position.y, obj.position.z);
-        radius = Math.max(obj.size.x, obj.size.y, obj.size.z);
-      } else if (obj) {
-        // Group selection: frame the group's center
-        const c = computeGroupCenter(state.objects, req.id);
-        center = new THREE.Vector3(c.x, c.y, c.z);
-        radius = 8;
-      }
-      if (center) {
-        const controls = orbitControlsRef.current;
-        const dist = Math.max(radius * 2.5, 6);
-        // Keep the current viewing direction, just reframe
-        const dir = _dir.current;
-        if (controls && controls.target) {
-          dir.subVectors(camera.position, controls.target);
-        } else {
-          dir.set(1, 0.7, 1);
-        }
-        if (dir.lengthSq() < 0.0001) dir.set(1, 0.7, 1);
-        dir.normalize();
-        animRef.current = {
-          active: true, t: 0,
-          fromTarget: controls && controls.target ? controls.target.clone() : new THREE.Vector3(),
-          toTarget: center,
-          fromPos: camera.position.clone(),
-          toPos: center.clone().addScaledVector(dir, dist),
-        };
-      }
-    }
-
-    const anim = animRef.current;
-    if (anim && anim.active) {
-      anim.t = Math.min(1, anim.t + delta / 0.35);
-      const e = 1 - Math.pow(1 - anim.t, 3); // ease-out cubic
-      const controls = orbitControlsRef.current;
-      _target.current.lerpVectors(anim.fromTarget, anim.toTarget, e);
-      camera.position.lerpVectors(anim.fromPos, anim.toPos, e);
-      if (controls && controls.target) {
-        controls.target.copy(_target.current);
-        controls.update();
-      } else {
-        camera.lookAt(_target.current);
-      }
-      if (anim.t >= 1) anim.active = false;
-    }
-  });
-
-  return null;
-}
-
 // ─── v13.6: click-to-place spawning ───
 // beginPlacement(type) (the Part menu buttons) arms this component: a soft
 // ghost preview follows the surface under your cursor; a left click spawns
@@ -5066,7 +5028,7 @@ function PlacementGhost() {
           // v13.7: when Snap is on, spawned parts snap to the grid too -
           // the user asked for spawning + dragging to respect the snap
           // toggle. Snap the part CENTER on all axes (like classic studio editors).
-          if (store.snapToGrid) {
+          if (store.snapToGrid && store.gridSize > 0) {
             const g = store.gridSize;
             pos.set(Math.round(pos.x / g) * g, Math.round(pos.y / g) * g, Math.round(pos.z / g) * g);
           }
@@ -5129,7 +5091,7 @@ function PlacementGhost() {
       // v13.7: the ghost snaps to the grid too when Snap is on, so what you
       // preview is exactly where the part lands.
       const snapState = useStudioStore.getState();
-      if (snapState.snapToGrid) {
+      if (snapState.snapToGrid && snapState.gridSize > 0) {
         const g = snapState.gridSize;
         ghost.position.set(
           Math.round(ghost.position.x / g) * g,
@@ -5392,7 +5354,6 @@ function Scene() {
       <VisibilityManager />
 
       {/* v13.6: F-to-Focus camera animation + click-to-place ghost */}
-      <CameraFocusHandler orbitControlsRef={orbitControlsRef} />
       <PlacementGhost />
 
       <group onClick={handleBackgroundClick}>
@@ -5435,17 +5396,7 @@ function Scene() {
       <ExplosionVisuals />
       <NameLabels />
 
-      <OrbitControls
-        ref={orbitControlsRef}
-        makeDefault
-        minPolarAngle={0}
-        maxPolarAngle={Math.PI}
-        minDistance={0.1}
-        maxDistance={Infinity}
-        enableDamping
-        dampingFactor={0.25}
-        zoomSpeed={1.2}
-      />
+      <EditorCameraRig controlsRef={orbitControlsRef} />
 
       {showAxisGizmo && (
         <GizmoHelper alignment="bottom-right" margin={[80, 80]}>

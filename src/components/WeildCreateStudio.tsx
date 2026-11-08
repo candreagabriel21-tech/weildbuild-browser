@@ -433,38 +433,11 @@ export default function WeildCreateStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // AUTOSAVE: every 30s while building (and once on unmount) the current
-  // world is snapshotted to the device - encrypted, private, no network.
-  // Never during play/simulation (the store is mid-snapshot there).
-  const draftNameRef = useRef<string>('My Draft');
-  useEffect(() => {
-    const saveIfDirty = async (reason: 'interval' | 'exit') => {
-      const store = useStudioStore.getState();
-      if (store.playState.isPlaying || store.simulationState.isSimulating) return;
-      if (store.objects.size === 0) return; // nothing to keep
-      const universeName = store.currentUniverseId
-        ? (store.universes.get(store.currentUniverseId)?.name || '')
-        : '';
-      const name = store.editingPublishedGame?.name || universeName || draftNameRef.current;
-      draftNameRef.current = name;
-      try {
-        await saveLocalDraft({ id: getCurrentDraftId(), name, description: store.editingPublishedGame?.description || '' });
-      } catch {
-        /* storage full/unavailable - the manual Save Draft button reports details */
-      }
-      if (reason === 'exit') {
-        useStudioStore.getState().addConsoleMessage('info', 'Draft auto-saved on this device.');
-      }
-    };
-    const interval = setInterval(() => { void saveIfDirty('interval'); }, 30000);
-    const onExit = () => { void saveIfDirty('exit'); };
-    window.addEventListener('beforeunload', onExit);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('beforeunload', onExit);
-      void saveIfDirty('exit');
-    };
-  }, []);
+  // AUTOSAVE (pass 26): the old 30s single-slot autosave (which silently
+  // overwrote the current draft, manual saves included) is gone. The
+  // rotating Auto-Saves — AutoSave-1..5, every auto-save interval — are
+  // owned by AutoSaveManager inside StudioLayout, so they run on every
+  // route that mounts the studio. Manual saves are never auto-overwritten.
 
   // ─── v13.9: Edit session for an ALREADY-PUBLISHED game ───
   // Inventory ▸ Edit mounts the studio with editGameId set. We fetch the
@@ -542,8 +515,13 @@ export default function WeildCreateStudio({
       // Reuse the existing local-draft machinery (the same path File > My
       // Drafts > Save Draft uses) so the draft shows up in that list and
       // can be loaded back later.
-      await saveLocalDraft({ name, description: 'Saved as a guest' });
-      useStudioStore.getState().addConsoleMessage('success', `Saved draft "${name}" to this device. Sign up to publish it!`);
+      const s = useStudioStore.getState();
+      await saveLocalDraft({
+        id: getCurrentDraftId(),
+        name,
+        description: s.editingPublishedGame?.description || '',
+      });
+      useStudioStore.getState().addConsoleMessage('success', `Saved draft "${name}" on this device. (Publishing stays in File > Publish.)`);
       setGuestSaveOpen(false);
     } catch (e: any) {
       useStudioStore.getState().addConsoleMessage('error', `Could not save draft: ${e?.message || e}`);
@@ -553,52 +531,17 @@ export default function WeildCreateStudio({
   }, [guestSaveName, guestSaving]);
 
   const handleSave = useCallback(async () => {
-    if (saving) return;
-    // v1.1 (user request): guests can now SAVE (as a local draft) instead
-    // of being told "you can't". The popup below asks for a filename and
-    // routes the save into IndexedDB. Logged-in users still publish to
-    // the platform as before.
-    if (user.is_guest) {
-      setGuestSaveOpen(true);
-      return;
-    }
-    setSaving(true);
-    try {
-      const state = useStudioStore.getState();
-      const editing = state.editingPublishedGame;
-      // v2.0: the world ships as PLAIN studioState JSON (see
-      // buildPublishGameData). File > Export stays encrypted.
-      const gameData = await buildPublishGameData(
-        state.objects,
-        editing?.name || 'Untitled Game',
-        editing?.description || 'Created in WeildBuild Studio',
-        user.username,
-      );
-      // 1.0.2: refresh the studio-view thumbnail on every save so edits to
-      // the project update the lobby photo too.
-      const saveThumb = captureStudioThumbnail();
-      if (saveThumb) (gameData as any).thumbnail = saveThumb;
-      // v13.9: inside an edit session, Save UPDATES the published game.
-      let result: GameData | null = null;
-      if (editing && onUpdateGame) {
-        result = await onUpdateGame(editing.id, gameData);
-        if (result) {
-          useStudioStore.getState().addConsoleMessage('success', `Game updated: ${result.name} (${result.id})`);
-        } else {
-          useStudioStore.getState().addConsoleMessage('error', 'Failed to update game');
-        }
-      } else {
-        result = await onCreateGame(gameData);
-        if (result) {
-          useStudioStore.getState().addConsoleMessage('success', `Game saved: ${result.name} (${result.id})`);
-        } else {
-          useStudioStore.getState().addConsoleMessage('error', 'Failed to save game');
-        }
-      }
-    } finally {
-      setSaving(false);
-    }
-  }, [onCreateGame, onUpdateGame, user.username, saving]);
+    if (guestSaving) return;
+    // pass 26 (user request): the Save button NEVER publishes — everyone
+    // gets the named-draft popup (the guest behavior). Publishing stays a
+    // separate, explicit action (File > Publish / the Publish dialog).
+    const s = useStudioStore.getState();
+    const universeName = s.currentUniverseId
+      ? (s.universes.get(s.currentUniverseId)?.name || '')
+      : '';
+    setGuestSaveName((s.editingPublishedGame?.name || universeName || 'My Game').slice(0, 60));
+    setGuestSaveOpen(true);
+  }, [guestSaving]);
 
   const handleTestPlay = useCallback(() => {
     const state = useStudioStore.getState();
@@ -775,11 +718,7 @@ export default function WeildCreateStudio({
           disabled={saving}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${ saving ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-110 active:translate-y-0.5' }`}
           style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 100%)', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
-          title={
-            user.is_guest
-              ? 'Save this project as a local draft on your device (guests cannot publish to the platform - sign up for that)'
-              : (saving ? 'Saving...' : 'Save game (Ctrl+S)')
-          }
+          title="Save this project as a draft on this device (Ctrl+S). Publishing is a separate action: File > Publish."
         >
           {saving ? (
             <svg className="w-3.5 h-3.5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">

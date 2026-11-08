@@ -25,7 +25,7 @@ import type {
   PhysicsSettings,
   GlobalTimer,
 } from './studio-store';
-import { useStudioStore, isPart, clampPartSizeValue, normalizeRotationValue, clampUnitValue } from './studio-store';
+import { useStudioStore, isPart, clampPartSizeValue, normalizeRotationValue, clampUnitValue, repairObjectTreeData } from './studio-store';
 import type { WeildCodeRule } from './weildcode-types';
 import type {
   TerrainHeightmap as TerrainHeightmapV2,
@@ -180,6 +180,13 @@ export function restoreStudioState(state: StudioProjectState): void {
     newObjects.set(obj.id, cloned);
   }
 
+  // pass 26 (ghost-objects fix): heal the tree on every restore. Saves made
+  // before the top-most copy/dupe fix can carry parts whose parent is gone
+  // — invisible to the Explorer but still rendered by the game (the "ghost
+  // objects" report). repairObjectTreeData brings them back as honest
+  // top-level objects and drops stale child listings.
+  const repaired = repairObjectTreeData(newObjects);
+
   // v13.7 GRAVITY MIGRATION: projects saved before v13.7 carry the old
   // -9.81 default, which felt "moon-like". If the saved value is exactly
   // the old default, upgrade it to the new snappier -35. (A value the
@@ -202,7 +209,7 @@ export function restoreStudioState(state: StudioProjectState): void {
 
   // Single atomic setState so we don't trigger intermediate re-renders
   useStudioStore.setState({
-    objects: newObjects,
+    objects: repaired,
     objectsVersion: (useStudioStore.getState().objectsVersion || 0) + 1,
     joints: deepClone(state.joints),
     worldSettings: migratedWorld,

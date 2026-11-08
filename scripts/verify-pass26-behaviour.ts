@@ -1,0 +1,238 @@
+/**
+ * verify-pass26-behaviour.ts — the behavioural half of pass 26's proof:
+ * the pure helpers (top-most selection, tree repair, auto-save slot
+ * rotation, the sky lighting model), the REAL studio store driven through
+ * copy/dupe/paste/delete and the play-mode clock snapshot, and the
+ * day/night lighting model. Source invariants live in the root
+ * scripts/verify-pass26.ts, which also runs this file.
+ *
+ * Run:  npx tsx scripts/verify-pass26-behaviour.ts   (from platform/)
+ */
+import { useStudioStore, topMostSelectedIds, repairObjectTreeData } from '../src/lib/studio-store';
+import { pickAutoSlot, isAutoDraftId, AUTO_SAVE_SLOT_COUNT } from '../src/lib/local-drafts';
+import { computeSkyLighting, horizonFade } from '../src/components/studio/SkySystem';
+
+const store = useStudioStore;
+
+let pass = 0, fail = 0;
+const failures: string[] = [];
+function check(name: string, ok: boolean, detail?: string) {
+  if (ok) { pass++; console.log(`  ✓ ${name}`); }
+  else { fail++; failures.push(`${name}${detail ? ` — ${detail}` : ''}`); console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`); }
+}
+const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
+
+// ═══════════════════════════════════════════════════════════════════
+console.log('\n=== 1. Pure helpers: top-most selection + tree repair ===');
+{
+  // A little world: modelA { p1, p2, modelB { p3 } }, plus root part p0.
+  const mk = (id: string, parentId: string | null, children?: string[]) =>
+    children
+      ? { id, name: id, children, parentId, position: { x: 0, y: 0, z: 0 } }
+      : { id, name: id, type: 'Block', parentId, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 } };
+  const objs = () => new Map<string, any>([
+    ['modelA', mk('modelA', null, ['p1', 'p2', 'modelB'])],
+    ['modelB', mk('modelB', 'modelA', ['p3'])],
+    ['p1', mk('p1', 'modelA')],
+    ['p2', mk('p2', 'modelA')],
+    ['p3', mk('p3', 'modelB')],
+    ['p0', mk('p0', null)],
+  ]);
+
+  const ids = (a: string[]) => topMostSelectedIds(objs(), a);
+  check('group + its own child selected → only the group processed',
+    JSON.stringify(ids(['modelA', 'p1'])) === JSON.stringify(['modelA']));
+  check('nested groups + deep child → only the outer group',
+    JSON.stringify(ids(['modelA', 'modelB', 'p3'])) === JSON.stringify(['modelA']));
+  check('unrelated parts keep both', JSON.stringify(ids(['p0', 'p1'])) === JSON.stringify(['p0', 'p1']));
+  check('child alone (parent not selected) is fine',
+    JSON.stringify(ids(['modelB'])) === JSON.stringify(['modelB']));
+
+  // repairObjectTreeData
+  {
+    const m = objs();
+    // ghost: p3's parent modelB is gone entirely.
+    m.delete('modelB');
+    const r = repairObjectTreeData(m);
+    check('orphaned part (parent deleted) becomes a visible top-level object', r.get('p3')!.parentId === null);
+  }
+  {
+    const m = objs();
+    // stale listing: p0 is listed inside modelA but belongs to nobody.
+    m.set('modelA', { ...m.get('modelA')!, children: ['p1', 'p2', 'modelB', 'p0'] });
+    const r = repairObjectTreeData(m);
+    check('stale child listing dropped from the model it does not belong to',
+      !r.get('modelA')!.children.includes('p0') && r.get('p0')!.parentId === null);
+  }
+  {
+    const m = objs();
+    // part claims a parent that never listed it (invisible to the explorer,
+    // still rendered — the exact ghost report).
+    m.set('p0', { ...m.get('p0')!, parentId: 'modelA' });
+    const r = repairObjectTreeData(m);
+    check('unlisted child becomes top-level (visible again)', r.get('p0')!.parentId === null);
+  }
+  {
+    const m = objs();
+    const r = repairObjectTreeData(m);
+    check('healthy tree passes through unchanged',
+      r.get('modelA') === m.get('modelA') && r.get('p1') === m.get('p1'));
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+console.log('\n=== 2. The REAL store: copy / dupe / paste a group (+ its child) ===');
+{
+  const mkPart = (id: string, parentId: string | null) => ({
+    id, name: id, type: 'Block' as const, parentId,
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 },
+    color: '#fff', material: 'Plastic' as const, transparency: 0, reflectance: 0,
+    anchored: true, canCollide: true, friction: 0.5, elasticity: 0.2, density: 1,
+  });
+  const setup = () => {
+    store.setState({
+      objects: new Map<string, any>([
+        ['modelA', { id: 'modelA', name: 'A', children: ['p1', 'p2'], parentId: null }],
+        ['p1', mkPart('p1', 'modelA')],
+        ['p2', mkPart('p2', 'modelA')],
+        ['p0', mkPart('p0', null)],
+      ]),
+      selectedIds: [],
+      clipboard: null,
+      _playSnapshot: null,
+      consoleMessages: [],
+    } as any);
+  };
+  const countClones = (prefix: string) =>
+    Array.from(store.getState().objects.keys()).filter((id) => id !== prefix && true).length;
+  const isConsistent = () => {
+    const s = store.getState();
+    // every object with a parent is listed by it; every model child exists
+    // and points back.
+    for (const [id, obj] of s.objects) {
+      if (obj.parentId) {
+        const parent = s.objects.get(obj.parentId);
+        if (!parent || !(parent as any).children?.includes(id)) return `orphan/unlisted: ${id}`;
+      }
+      if ((obj as any).children) {
+        for (const c of (obj as any).children) {
+          if (!s.objects.has(c)) return `dead child id ${c}`;
+          if ((s.objects.get(c) as any).parentId !== id) return `child ${c} does not point back`;
+        }
+      }
+    }
+    return null;
+  };
+
+  // ── duplicate [group + its own child] — the old code produced a loose
+  //    ungrouped extra copy of the child. ──
+  setup();
+  store.setState({ selectedIds: ['modelA', 'p1'] } as any);
+  store.getState().duplicateSelected();
+  {
+    const s = store.getState();
+    const newParts = Array.from(s.objects.values()).filter((o: any) => o.type === 'Block' && o.id !== 'p1' && o.id !== 'p2' && o.id !== 'p0');
+    const loose = newParts.filter((o: any) => o.parentId === null);
+    check('dupe [group + child]: the child exists exactly ONCE (grouped, no loose copy)',
+      newParts.length === 2 && loose.length === 0, `${newParts.length} parts, ${loose.length} loose`);
+    check('dupe [group + child]: tree is consistent', isConsistent() === null, isConsistent() || '');
+  }
+
+  // ── copy [group + its own child] then paste — the clipboard must hold
+  //    each object once and the pasted tree must be consistent. ──
+  setup();
+  store.setState({ selectedIds: ['modelA', 'p1'] } as any);
+  store.getState().copySelected();
+  {
+    const clip = store.getState().clipboard!;
+    const ids = clip.objects.map((o: any) => o.id);
+    check('copy [group + child]: clipboard holds each object exactly once',
+      new Set(ids).size === ids.length && ids.length === 3, JSON.stringify(ids));
+    store.getState().pasteClipboard();
+    const s = store.getState();
+    check('paste: tree is consistent (no ghosts, nothing ungrouped)', isConsistent() === null, isConsistent() || '');
+    check('paste: selection is the pasted top-level objects',
+      s.selectedIds.length === 1 && (s.objects.get(s.selectedIds[0]) as any)?.children?.length === 2);
+  }
+
+  // ── duping TWO groups where one is nested inside the other ──
+  setup();
+  store.setState({
+    objects: new Map<string, any>([
+      ['modelA', { id: 'modelA', name: 'A', children: ['p1', 'modelB'], parentId: null }],
+      ['modelB', { id: 'modelB', name: 'B', children: ['p2'], parentId: 'modelA' }],
+      ['p1', mkPart('p1', 'modelA')],
+      ['p2', mkPart('p2', 'modelB')],
+    ]),
+    selectedIds: ['modelA', 'modelB'],
+  } as any);
+  store.getState().duplicateSelected();
+  {
+    const s = store.getState();
+    // NOTE: cloned parts carry a (truthy) empty children array — filter
+    // by "is a model" (has children, is not a part). A nested dupe
+    // legitimately produces TWO new models: the outer clone and the inner
+    // one, cloned exactly once each.
+    const newModels = Array.from(s.objects.values()).filter((o: any) => o.children && !o.type && o.id !== 'modelA' && o.id !== 'modelB');
+    check('dupe [group + nested group]: outer + inner models cloned exactly once each',
+      newModels.length === 2, `${newModels.length} new models`);
+    check('dupe [group + nested group]: tree is consistent', isConsistent() === null, isConsistent() || '');
+  }
+
+  // ── delete a group removes its whole subtree ──
+  setup();
+  store.setState({ selectedIds: ['modelA'] } as any);
+  store.getState().deleteSelected();
+  check('delete group removes descendants too', store.getState().objects.size === 1);
+
+  // ── play mode snapshots the editor clock: test-play from midnight to
+  //    noon leaves the project at midnight. ──
+  setup();
+  store.getState().setWorldSettings({ timeOfDay: 0 }); // midnight
+  store.getState().startTestPlayMode({ x: 0, y: 5, z: 0 });
+  store.getState().setWorldSettings({ timeOfDay: 12 }); // the cycle ran
+  check('during play the clock may advance', store.getState().worldSettings.timeOfDay === 12);
+  store.getState().stopPlayMode();
+  check('stop play restores the EDITOR clock (project stays at midnight)',
+    store.getState().worldSettings.timeOfDay === 0, `t=${store.getState().worldSettings.timeOfDay}`);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+console.log('\n=== 3. Auto-Save rotation (pure slot picker) ===');
+{
+  const meta = (id: string, updatedAt: number) => ({ id, name: id, description: '', createdAt: updatedAt, updatedAt, objectCount: 1, bytesLen: 1 });
+  check('5 rotating slots', AUTO_SAVE_SLOT_COUNT === 5);
+  check('empty store → slot 1', pickAutoSlot([], 1000) === 1);
+  check('slots 1,2 taken → slot 3', pickAutoSlot([meta('wb-autosave-1', 500), meta('wb-autosave-2', 400)], 1000) === 3);
+  check('all taken → the OLDEST is overwritten', pickAutoSlot([
+    meta('wb-autosave-1', 500), meta('wb-autosave-2', 400), meta('wb-autosave-3', 100),
+    meta('wb-autosave-4', 300), meta('wb-autosave-5', 200),
+  ], 1000) === 3);
+  check('manual drafts never take an auto slot', pickAutoSlot([meta('draft_x', 1)], 1000) === 1);
+  check('isAutoDraftId recognizes only wb-autosave-1..5',
+    isAutoDraftId('wb-autosave-3') && !isAutoDraftId('draft_1') && !isAutoDraftId('wb-autosave-6'));
+}
+
+// ═══════════════════════════════════════════════════════════════════
+console.log('\n=== 4. Day/night lighting (pure model) ===');
+{
+  const noon = computeSkyLighting(12, 0.4);
+  const midnight = computeSkyLighting(0, 0.4);
+  check('noon: full sun, no moon', near(noon.sunIntensity, 1.5, 1e-6) && midnight.moonIntensity > noon.moonIntensity);
+  check('midnight: moon is the light source, REDUCED vs the sun',
+    near(midnight.moonIntensity, 0.45, 1e-6) && midnight.moonIntensity < noon.sunIntensity);
+  check('night ambient never pitch black (moonlit floor)', midnight.ambientIntensity >= 0.42 - 1e-9);
+  // No cliffs: sun/ambient move smoothly across the whole day.
+  let maxSunStep = 0, maxAmbStep = 0;
+  for (let t = 0; t < 24; t += 0.01) {
+    const a = computeSkyLighting(t, 0.4);
+    const b = computeSkyLighting(t + 0.01, 0.4);
+    maxSunStep = Math.max(maxSunStep, Math.abs(b.sunIntensity - a.sunIntensity));
+    maxAmbStep = Math.max(maxAmbStep, Math.abs(b.ambientIntensity - a.ambientIntensity));
+  }
+  check(`no sunset cliff (max 0.01h sun step ${maxSunStep.toFixed(4)} < 0.05)`, maxSunStep < 0.05);
+  check(`no ambient cliff (max 0.01h step ${maxAmbStep.toFixed(4)} < 0.05)`, maxAmbStep < 0.05);
+  check('horizon fade: gone below, full above, half at the line',
+    horizonFade(-1) === 0 && horizonFade(1) === 1 && near(horizonFade(0), 0.5, 1e-9));
+}
+

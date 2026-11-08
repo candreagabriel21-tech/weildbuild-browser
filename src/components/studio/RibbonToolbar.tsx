@@ -9,10 +9,11 @@ import {
 } from '@/lib/wbworld';
 import {
   listLocalDrafts, saveLocalDraft, loadLocalDraft, deleteLocalDraft,
-  renameLocalDraft, getCurrentDraftId,
+  renameLocalDraft, getCurrentDraftId, isAutoDraftId,
   type DraftMeta,
 } from '@/lib/local-drafts';
 import { useAuth, useGames, apiFetch } from '@/lib/store';
+import { loadEditorSettings, saveEditorSettings, EDITOR_SETTINGS_CHANGED } from '@/lib/editor-settings';
 import {
   MousePointer2,
   Move,
@@ -70,6 +71,7 @@ import {
   FileUp,
   X,
   Trash2,
+  Clock,
   Pencil,
   Check,
   Undo2,
@@ -1996,7 +1998,115 @@ function NewUniverseDialog({ onClose }: { onClose: () => void }) {
 // Lists every draft saved on THIS device (IndexedDB). Drafts are private
 // by design: plain local data that never touches a WeildBuild server.
 // Load restores the world 1:1 into the editor.
-function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSaveDraft: () => void }) {
+// ─── pass 26: Snap Unit input (empty-able, 0 = free) ───
+function SnapUnitInput() {
+  const gridSize = useStudioStore((s) => s.gridSize);
+  const setGridSize = useStudioStore((s) => s.setGridSize);
+  const [text, setText] = useState(String(gridSize));
+  const [focused, setFocused] = useState(false);
+  // While not editing, the field shows the store value directly (external
+  // changes from loaded projects / presets appear live); `text` only
+  // matters while the field is focused.
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed === '') {
+      setGridSize(0); // empty = no snapping
+    } else {
+      const v = parseFloat(trimmed);
+      setGridSize(Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/5 border border-white/10">
+      <span className="text-[9px] text-white/40 uppercase tracking-wider">Snap Unit</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={focused ? text : String(gridSize)}
+        onChange={(e) => setText(e.target.value)}
+        onFocus={() => { setFocused(true); setText(String(gridSize)); }}
+        onBlur={() => { setFocused(false); commit(text); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { commit(text); (e.target as HTMLInputElement).blur(); } }}
+        className="w-16 h-6 px-1.5 text-[10px] bg-white/5 border border-white/10 focus:border-white/30 text-white rounded font-mono outline-none"
+        title="How many studs each snap step is. 0 or empty = no snapping (hold G while dragging to invert)"
+      />
+      <span className="text-[9px] text-white/30">studs</span>
+    </div>
+  );
+}
+
+// ─── pass 26: Editor settings (device-level) ───
+// Auto-Save Interval drives the rotating AutoSave-1..5 snapshots; Dupe
+// Offset is how far a duplicated/pasted object lands from its original.
+function EditorSettingsSection() {
+  const [settings, setSettings] = useState(loadEditorSettings);
+  const [intervalText, setIntervalText] = useState(String(loadEditorSettings().autoSaveIntervalMin));
+  const [dupeText, setDupeText] = useState(String(loadEditorSettings().dupeOffset));
+
+  useEffect(() => {
+    const on = () => setSettings(loadEditorSettings());
+    window.addEventListener(EDITOR_SETTINGS_CHANGED, on);
+    return () => window.removeEventListener(EDITOR_SETTINGS_CHANGED, on);
+  }, []);
+
+  const commitInterval = (raw: string) => {
+    const trimmed = raw.trim();
+    const next = saveEditorSettings({
+      autoSaveIntervalMin: trimmed === '' ? 0 : Math.min(60, Math.max(0, parseFloat(trimmed) || 0)),
+    });
+    setIntervalText(String(next.autoSaveIntervalMin));
+    setSettings(next);
+  };
+
+  const commitDupe = (raw: string) => {
+    const trimmed = raw.trim();
+    const next = saveEditorSettings({
+      dupeOffset: trimmed === '' ? 0 : Math.min(50, Math.max(0, parseFloat(trimmed) || 0)),
+    });
+    setDupeText(String(next.dupeOffset));
+    setSettings(next);
+  };
+
+  return (
+    <SettingsSection title="Editor" defaultOpen>
+      <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/5 border border-white/10">
+        <Clock className="w-3.5 h-3.5 text-amber-400" />
+        <span className="text-[9px] text-white/40 uppercase tracking-wider">Auto-Save Interval</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={intervalText}
+          onChange={(e) => setIntervalText(e.target.value)}
+          onBlur={(e) => commitInterval(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') commitInterval((e.target as HTMLInputElement).value); }}
+          className="w-14 h-6 px-1.5 text-[10px] bg-white/5 border border-white/10 focus:border-white/30 text-white rounded font-mono outline-none"
+          title="Minutes between Auto-Saves (the 5 rotating AutoSave-1..5 slots). 0 turns auto-saving off."
+        />
+        <span className="text-[9px] text-white/30">min</span>
+        <span className="text-[9px] text-white/25">{settings.autoSaveIntervalMin === 0 ? 'off' : 'rotating ×5'}</span>
+      </div>
+      <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/5 border border-white/10">
+        <Files className="w-3.5 h-3.5 text-emerald-400" />
+        <span className="text-[9px] text-white/40 uppercase tracking-wider">Dupe Offset</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={dupeText}
+          onChange={(e) => setDupeText(e.target.value)}
+          onBlur={(e) => commitDupe(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') commitDupe((e.target as HTMLInputElement).value); }}
+          className="w-14 h-6 px-1.5 text-[10px] bg-white/5 border border-white/10 focus:border-white/30 text-white rounded font-mono outline-none"
+          title="How far (studs) a duplicated or pasted object lands from its original"
+        />
+        <span className="text-[9px] text-white/30">studs</span>
+      </div>
+    </SettingsSection>
+  );
+}
+
+function LocalDraftsDialog({ onClose }: { onClose: () => void }) {
   const { addConsoleMessage } = useStudioStore();
   const [drafts, setDrafts] = useState<DraftMeta[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2004,6 +2114,43 @@ function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSa
   const [renameText, setRenameText] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const currentId = getCurrentDraftId();
+  // pass 26: Save asks for a name (the user's "save a draft with a desired
+  // name") and splits the list into My Saves (manual) and Auto-Saves (the
+  // 5 rotating slots).
+  const [saveName, setSaveName] = useState(() => {
+    const s = useStudioStore.getState();
+    const universeName = s.currentUniverseId
+      ? (s.universes.get(s.currentUniverseId)?.name || '')
+      : '';
+    return (s.editingPublishedGame?.name || universeName || 'My Game').slice(0, 60);
+  });
+  const [savingDraft, setSavingDraft] = useState(false);
+
+  const handleSaveNamed = async () => {
+    if (savingDraft) return;
+    setSavingDraft(true);
+    try {
+      const s = useStudioStore.getState();
+      const name = (saveName || '').trim() || 'My Game';
+      const meta = await saveLocalDraft({
+        id: getCurrentDraftId(),
+        name,
+        description: s.editingPublishedGame?.description || '',
+      });
+      addConsoleMessage('success', `Draft "${meta.name}" saved on this device (${meta.objectCount} objects, ${(meta.bytesLen / 1024).toFixed(1)} KB).`);
+      await refresh();
+    } catch (e: any) {
+      addConsoleMessage('error', `Draft save failed: ${e?.message || e}`);
+    }
+    setSavingDraft(false);
+  };
+
+  const mySaves = drafts.filter((d) => !isAutoDraftId(d.id));
+  const autoSaves = drafts.filter((d) => isAutoDraftId(d.id)).sort((a, b) => {
+    // Auto-Saves read in slot order: AutoSave-1, -2, ... (the rotation).
+    const slot = (m: DraftMeta) => parseInt((/^wb-autosave-(\d)$/.exec(m.id)?.[1] || '9'), 10);
+    return slot(a) - slot(b);
+  });
 
   // `loading` starts true and flips false after the initial mount load
   // below (state is only set from the promise continuation, never
@@ -2078,14 +2225,25 @@ function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSa
         <p className="text-[9px] text-white/35 leading-relaxed">
           Drafts live in this browser only (saved on this device, never uploaded). Publish from the File tab to share a game with everyone.
         </p>
-        {/* v1.6: Save Draft lives INSIDE this dialog now (user request) */}
-        <button
-          onClick={onSaveDraft}
-          className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/25 text-[11px] font-semibold transition-colors"
-          title="Save the current world as a draft on this device"
-        >
-          <Save className="w-3.5 h-3.5" /> Save the current world as a draft
-        </button>
+        {/* pass 26: save a draft with the name you choose. */}
+        <div className="flex items-center gap-1.5">
+          <input
+            value={saveName}
+            onChange={(e) => setSaveName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveNamed(); }}
+            maxLength={60}
+            className="flex-1 h-8 px-2.5 text-xs bg-white/5 border border-white/10 focus:border-emerald-500/40 text-white rounded outline-none"
+            placeholder="Draft name..."
+          />
+          <button
+            onClick={() => void handleSaveNamed()}
+            disabled={savingDraft}
+            className="flex items-center justify-center gap-1.5 px-3 h-8 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
+            title="Save the current world as a draft on this device"
+          >
+            <Save className="w-3.5 h-3.5" /> {savingDraft ? 'Saving...' : 'Save Draft'}
+          </button>
+        </div>
         {loading ? (
           <div className="py-6 text-center text-[10px] text-white/30">Loading drafts...</div>
         ) : drafts.length === 0 ? (
@@ -2096,7 +2254,11 @@ function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSa
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto studio-panel space-y-1 pr-1">
-            {drafts.map((d) => (
+            <div className="flex items-center gap-1.5 pt-1 pb-0.5">
+              <span className="text-[10px] font-bold text-white/60 uppercase tracking-wider">My Saves</span>
+              <span className="text-[9px] text-white/25">{mySaves.length}</span>
+            </div>
+            {mySaves.map((d) => (
               <div key={d.id}
                 className={`flex items-center gap-2 px-2 py-1.5 rounded border transition-colors ${d.id === currentId ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-white/[0.03] border-white/5 hover:bg-white/5'}`}
               >
@@ -2130,6 +2292,39 @@ function LocalDraftsDialog({ onClose, onSaveDraft }: { onClose: () => void; onSa
                   </button>
                   <button onClick={() => void handleLoad(d.id)} disabled={busyId === d.id}
                     className="text-[9px] px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/20 transition-colors disabled:opacity-40">
+                    {busyId === d.id ? '...' : 'Load'}
+                  </button>
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center gap-1.5 pt-2 pb-0.5">
+              <span className="text-[10px] font-bold text-amber-300/70 uppercase tracking-wider">Auto-Saves</span>
+              <span className="text-[9px] text-white/25">{autoSaves.length}/5</span>
+            </div>
+            <p className="text-[9px] text-white/25 leading-snug pb-1">
+              A rotating snapshot every auto-save interval (max 5, then they overwrite the oldest). Loading one never overwrites the slot it came from.
+            </p>
+            {autoSaves.length === 0 && (
+              <p className="text-[10px] text-white/20 pl-1">No auto-saves yet</p>
+            )}
+            {autoSaves.map((d) => (
+              <div key={d.id}
+                className={`flex items-center gap-2 px-2 py-1.5 rounded border transition-colors ${d.id === currentId ? 'bg-amber-500/10 border-amber-500/30' : 'bg-white/[0.03] border-white/5 hover:bg-white/5'}`}
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-400/60 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-white/80 truncate">{d.name}</span>
+                  </div>
+                  <span className="text-[9px] text-white/30">{d.objectCount} objects · {(d.bytesLen / 1024).toFixed(1)} KB · {fmtTime(d.updatedAt)}</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button onClick={() => void handleDelete(d.id, d.name)} disabled={busyId === d.id}
+                    className="text-white/30 hover:text-red-400 transition-colors disabled:opacity-40" title="Delete from this device">
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                  <button onClick={() => void handleLoad(d.id)} disabled={busyId === d.id}
+                    className="text-[9px] px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/20 transition-colors disabled:opacity-40">
                     {busyId === d.id ? '...' : 'Load'}
                   </button>
                 </div>
@@ -2477,7 +2672,7 @@ export function RibbonToolbar() {
   const {
     activeTool, setActiveTool, activeTab, setActiveTab,
     addPart, duplicateSelected, deleteSelected, groupSelected, ungroupSelected,
-    selectedIds, playState, showGrid, setShowGrid,
+    selectedIds, playState,
     snapToGrid, setSnapToGrid, addConsoleMessage, objects,
     physicsSettings, setPhysicsSettings, terrainSettings, setTerrainSettings,
     setShowTerrain, groupModeIds, setGroupModeIds, unionModeIds, setUnionModeIds, clearSelection,
@@ -2877,29 +3072,8 @@ export function RibbonToolbar() {
     }
   };
 
-  // ─── v1.4: on-device private drafts (IndexedDB) ───
-  // Saves the current world privately on THIS device as plain local
-  // data. Nothing is uploaded - the server never sees it.
-  const handleSaveDraft = async () => {
-    try {
-      const s = useStudioStore.getState();
-      const universeName = s.currentUniverseId
-        ? (s.universes.get(s.currentUniverseId)?.name || "")
-        : "";
-      const name = s.editingPublishedGame?.name || universeName || "My Draft";
-      const meta = await saveLocalDraft({
-        id: getCurrentDraftId(),
-        name,
-        description: s.editingPublishedGame?.description || "",
-      });
-      addConsoleMessage(
-        "success",
-        `Draft "${meta.name}" saved on this device (${meta.objectCount} objects, ${(meta.bytesLen / 1024).toFixed(1)} KB). Private drafts never leave your device.`,
-      );
-    } catch (err: any) {
-      addConsoleMessage("error", `Draft save failed: ${err?.message || err}`);
-    }
-  };
+  // ─── v1.4→pass 26: on-device private drafts (IndexedDB) ───
+  // The drafts dialog owns the named save now (see LocalDraftsDialog).
 
   // v1.0 (r12): File > Import reads .wbworld files (the new encrypted
   // binary format) AND legacy .json project files from the old Save to
@@ -3623,35 +3797,13 @@ export function RibbonToolbar() {
           <>
             {/* Display & Snapping */}
             <SettingsSection title="Display & Snapping" defaultOpen>
-              <ToggleSetting icon={<Grid3X3 className="w-3.5 h-3.5" />} label="Show Grid" active={showGrid} onClick={() => setShowGrid(!showGrid)} />
               <ToggleSetting icon={<Magnet className="w-3.5 h-3.5" />} label="Toggle Snapping" active={snapToGrid} onClick={() => setSnapToGrid(!snapToGrid)} />
-              {/* v1.2 (user request): the snap-unit is now a TYPEABLE input
-                  instead of a fixed-preset slider. Users can type any value
-                  (0.1, 0.25, 0.5, 1, 2, 5, 10, etc.). Clamped to [0.05, 100]
-                  on blur. Hold G while dragging to invert the snap setting. */}
-              <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/5 border border-white/10">
-                <span className="text-[9px] text-white/40 uppercase tracking-wider">Snap Unit</span>
-                <input
-                  type="number"
-                  min={0.05}
-                  max={100}
-                  step={0.05}
-                  value={gridSize}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value);
-                    if (Number.isFinite(v)) setGridSize(v);
-                  }}
-                  onBlur={(e) => {
-                    const v = parseFloat(e.target.value);
-                    if (!Number.isFinite(v) || v < 0.05) setGridSize(0.05);
-                    else if (v > 100) setGridSize(100);
-                    else setGridSize(v);
-                  }}
-                  className="w-16 h-6 px-1.5 text-[10px] bg-white/5 border border-white/10 text-white rounded font-mono"
-                  title="How many studs each snap step is (hold G while dragging to invert)"
-                />
-                <span className="text-[9px] text-white/30">studs</span>
-              </div>
+              {/* v1.2: typeable snap unit. pass 26 (user request): the
+                  field can be EMPTIED while typing and accepts 0 (0 = no
+                  snapping — free movement/placement; every snap site treats
+                  a zero step as a no-op). Range [0, 100]. Hold G while
+                  dragging to invert the snap setting. */}
+              <SnapUnitInput />
               <ToggleSetting icon={<Compass className="w-3.5 h-3.5" />} label="Show XYZ Axis" active={showAxisGizmo} onClick={() => setShowAxisGizmo(!showAxisGizmo)} />
               <ToggleSetting icon={<User className="w-3.5 h-3.5" />} label="Render Studio Character" active={showCharacterPreview} onClick={() => setShowCharacterPreview(!showCharacterPreview)} />
             </SettingsSection>
@@ -3683,13 +3835,13 @@ export function RibbonToolbar() {
                   value={physicsSettings.gravity}
                   onChange={(e) => setPhysicsSettings({ gravity: parseFloat(e.target.value) })}
                   className="w-28 accent-amber-500"
-                  title="World gravity in studs/s². Default is -9.81 (Earth)."
+                  title="World gravity in studs/s². Default is -35.0 (game default)."
                 />
                 <span className="text-[10px] text-amber-400/80 font-mono w-10">{physicsSettings.gravity.toFixed(1)}</span>
                 <button
-                  onClick={() => { setPhysicsSettings({ gravity: -9.81 }); addConsoleMessage('info', 'Gravity set to default: -9.81'); }}
+                  onClick={() => { setPhysicsSettings({ gravity: -35.0 }); addConsoleMessage('info', 'Gravity set to default: -35.0'); }}
                   className="text-[9px] px-2 py-0.5 bg-white/5 hover:bg-white/10 rounded text-white/60 hover:text-white"
-                  title="Reset gravity to Earth default (-9.81)"
+                  title="Reset gravity to the game default (-35.0)"
                 >
                   Default
                 </button>
@@ -3700,6 +3852,9 @@ export function RibbonToolbar() {
                 addConsoleMessage('info', `Physics Stats: ${partCount} parts, ${unanchored} unanchored, Gravity: ${physicsSettings.gravity.toFixed(1)}`);
               }} />
             </SettingsSection>
+
+            {/* pass 26 (user request): device-level editor settings. */}
+            <EditorSettingsSection />
           </>
         )}
       </div>
@@ -3715,7 +3870,7 @@ export function RibbonToolbar() {
 
       {/* Load Published dialog */}
       {activePopup === 'loadPublished' && <LoadPublishedDialog onClose={closePopup} />}
-      {activePopup === 'localDrafts' && <LocalDraftsDialog onClose={closePopup} onSaveDraft={() => { void handleSaveDraft(); }} />}
+      {activePopup === 'localDrafts' && <LocalDraftsDialog onClose={closePopup} />}
       {activePopup === 'blockEditor' && createPortal(<CodeEditorDialog onClose={closePopup} />, document.body)}
 
     </div>
