@@ -1,9 +1,19 @@
 /**
- * verify-pass23-camera.ts — numerical proof that the pass-22 + pass-23
+ * verify-pass24-camera.ts — numerical proof that the pass-22/23/24
  * camera collision code behaves correctly. The occlusion functions are
  * extracted VERBATIM from StudioPlayViewport.tsx (string slice), written
  * to a temp module, imported and driven through the owner's reported
  * scenarios, so this tests the real shipping code, not a copy.
+ *
+ * pass 24 changes verified here:
+ *   - the stood-on-floor exemption is GONE: the floor occludes like any
+ *     other solid, but a nearly-horizontal skim segment (standing on the
+ *     floor, anchor a full stud above its top) still passes clean via the
+ *     pass-23 initial-overlap rule (new scenarios 17-19);
+ *   - the final-placement validation NUDGES around the intended spot
+ *     instead of scanning from the anchor (steep down-looks keep their
+ *     ~0.1-above-the-floor placement instead of being dragged 2 studs to
+ *     the chest).
  *
  * Scenarios:
  *   1-11: the pass-22 set (simple wall, boxed in, bugged-beyond, low
@@ -26,7 +36,7 @@
  *         now applies in FP too) pulls an FP point that is inside a wall
  *         back in front of the wall face.
  *
- * Run:  npx tsx scripts/verify-pass23-camera.ts   (from platform/)
+ * Run:  npx tsx scripts/verify-pass24-camera.ts   (from platform/)
  */
 import { readFileSync, writeFileSync, rmSync, mkdirSync } from 'fs';
 import { resolve, dirname } from 'path';
@@ -87,8 +97,8 @@ const req = createRequire(import.meta.url);
 type Api = {
   rayVsAABB: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number) => number | null;
   pointInAnySolidPart: (x: number, y: number, z: number, parts: Part[], radius?: number) => boolean;
-  cameraSegmentClearDistance: (ox: number, oy: number, oz: number, ndx: number, ndy: number, ndz: number, maxDist: number, charX: number, charZ: number, feetY: number, parts: Part[]) => number;
-  retractCameraToClearSegment: (camX: number, camY: number, camZ: number, ox: number, oy: number, oz: number, charX: number, charZ: number, feetY: number, parts: Part[]) => { x: number; y: number; z: number };
+  cameraSegmentClearDistance: (ox: number, oy: number, oz: number, ndx: number, ndy: number, ndz: number, maxDist: number, parts: Part[]) => number;
+  retractCameraToClearSegment: (camX: number, camY: number, camZ: number, ox: number, oy: number, oz: number, parts: Part[]) => { x: number; y: number; z: number };
   CAM_SURFACE_MARGIN_: number;
   CAM_SPHERE_RADIUS_: number;
   CAM_NEAR_CLEARANCE_: number;
@@ -152,7 +162,7 @@ check(`CAM_NEAR_CLEARANCE = 0.06 (pass 23; > near plane 0.01)`, NEAR_C === 0.06 
 console.log('\n=== 1. Simple wall between character and camera ===');
 {
   const wall = [mkPart({ px: 0, py: 3, pz: 8, hw: 4, hh: 4, hd: 0.5 })];
-  const out = retractCameraToClearSegment(0, 4, 12, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], wall);
+  const out = retractCameraToClearSegment(0, 4, 12, CHEST[0], CHEST[1], CHEST[2], wall);
   check('camera retracted in front of the wall', out.z < 7.5 - 0.3, `z=${out.z.toFixed(3)}`);
   check('camera did not teleport to the character', out.z > 2, `z=${out.z.toFixed(3)}`);
   check('retracted point near-clear of the wall', !sphereHits(out, NEAR_C, wall), `z=${out.z.toFixed(3)}`);
@@ -168,7 +178,7 @@ console.log('\n=== 2. Boxed in (walls on every side) ===');
     mkPart({ px: 0, py: 8.5, pz: 0, hw: 10, hh: 0.5, hd: 10 }),
     mkPart({ px: 0, py: -0.5, pz: 0, hw: 10, hh: 0.5, hd: 10 }),
   ];
-  const out = retractCameraToClearSegment(0, 4, 12, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], room);
+  const out = retractCameraToClearSegment(0, 4, 12, CHEST[0], CHEST[1], CHEST[2], room);
   const d = dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] });
   check('camera pulled close to the character (≤ ~7.2 from chest)', d <= 7.5, `d=${d.toFixed(3)} out.z=${out.z.toFixed(3)}`);
   check('camera on the character side of the back wall (z < 7.5)', out.z < 7.5, `z=${out.z.toFixed(3)}`);
@@ -179,7 +189,7 @@ console.log('\n=== 2. Boxed in (walls on every side) ===');
 console.log('\n=== 3. Camera bugged beyond the wall (spring overshoot) ===');
 {
   const wall = [mkPart({ px: 0, py: 3, pz: 8, hw: 4, hh: 4, hd: 0.5 })];
-  const out = retractCameraToClearSegment(0, 4, 12, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], wall);
+  const out = retractCameraToClearSegment(0, 4, 12, CHEST[0], CHEST[1], CHEST[2], wall);
   check('pulled back to the character side (z < 7.5)', out.z < 7.5 - 0.3, `z=${out.z.toFixed(3)}`);
   check('still a usable distance (not snapped to the chest)', out.z > 2, `z=${out.z.toFixed(3)}`);
   check('result near-clear', !sphereHits(out, NEAR_C, wall), `z=${out.z.toFixed(3)}`);
@@ -188,7 +198,7 @@ console.log('\n=== 3. Camera bugged beyond the wall (spring overshoot) ===');
 console.log('\n=== 4. Low ceiling just above the chest ===');
 {
   const roof = [mkPart({ px: 0, py: 4.5, pz: 0, hw: 10, hh: 1.0, hd: 10 })];
-  const out = retractCameraToClearSegment(0, 5.5, 12, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], roof);
+  const out = retractCameraToClearSegment(0, 5.5, 12, CHEST[0], CHEST[1], CHEST[2], roof);
   check('camera retracted under the roof', out.y <= 3.5 - 0.3, `y=${out.y.toFixed(3)}`);
   check('camera pulled to a shoulder distance (0.2 < z < 0.8)', out.z > 0.2 && out.z < 0.8, `z=${out.z.toFixed(3)}`);
   check('result near-clear of the roof', !sphereHits(out, NEAR_C, roof), `out=(${out.x.toFixed(2)},${out.y.toFixed(2)},${out.z.toFixed(2)})`);
@@ -201,10 +211,10 @@ console.log('\n=== 5. Rotated wall (rotY 45°) crossing the segment ===');
   const len = Math.hypot(cam.x, cam.y - 3, cam.z);
   const ndx = 0, ndy = (cam.y - 3) / len, ndz = cam.z / len;
   const gt = sweepGroundTruth(CHEST, [ndx, ndy, ndz], len, 0.35, wall);
-  const got = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], ndx, ndy, ndz, len, FEET[0], FEET[2], FEET[1], wall);
+  const got = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], ndx, ndy, ndz, len, wall);
   check('sphere sweep finds the rotated wall', gt < len, `gt=${gt.toFixed(3)}`);
   check('reported contact matches ground truth (±0.05)', Math.abs(got - gt) <= 0.05, `got=${got.toFixed(3)} gt=${gt.toFixed(3)}`);
-  const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], wall);
+  const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], wall);
   check('camera retracted by the rotated wall', dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }) < len - 1, `d=${dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }).toFixed(3)}`);
   check('result near-clear', !sphereHits(out, NEAR_C, wall), `out=(${out.x.toFixed(2)},${out.y.toFixed(2)},${out.z.toFixed(2)})`);
 }
@@ -212,7 +222,7 @@ console.log('\n=== 5. Rotated wall (rotY 45°) crossing the segment ===');
 console.log('\n=== 6. Wall only in the MIDDLE of the segment ===');
 {
   const wall = [mkPart({ px: 0, py: 3, pz: 4.7, hw: 4, hh: 4, hd: 0.7 })];
-  const out = retractCameraToClearSegment(0, 3, 12, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], wall);
+  const out = retractCameraToClearSegment(0, 3, 12, CHEST[0], CHEST[1], CHEST[2], wall);
   check('mid-segment wall retracts the camera (z < 4.0)', out.z < 4.0 - 0.3, `z=${out.z.toFixed(3)}`);
   check('result near-clear', !sphereHits(out, NEAR_C, wall), `z=${out.z.toFixed(3)}`);
 }
@@ -222,7 +232,7 @@ console.log('\n=== 7. Open room: NO false retraction ===');
   const floor = [mkPart({ px: 0, py: -0.5, pz: 0, hw: 50, hh: 0.5, hd: 50 })];
   for (const [camY, camZ] of [[2.0, 12], [1.0, 8], [0.4, 3]] as [number, number][]) {
     const cam = { x: 0, y: camY, z: camZ };
-    const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], floor);
+    const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], floor);
     const len = Math.hypot(cam.x - CHEST[0], cam.y - CHEST[1], cam.z - CHEST[2]);
     const d = dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] });
     check(`no fake retraction (camY=${camY}, camZ=${camZ}): d≈len`, Math.abs(d - len) < 0.06, `d=${d.toFixed(3)} len=${len.toFixed(3)}`);
@@ -233,7 +243,7 @@ console.log('\n=== 8. Very close target respected ===');
 {
   const noParts: Part[] = [];
   const cam = { x: 0, y: 3.2, z: 0.4 };
-  const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], noParts);
+  const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], noParts);
   const len = Math.hypot(cam.x - CHEST[0], cam.y - CHEST[1], cam.z - CHEST[2]);
   check('close target kept as-is', Math.abs(dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }) - len) < 0.02, `d=${dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }).toFixed(3)}`);
 }
@@ -249,10 +259,10 @@ console.log('\n=== 9. Sphere thickness: grazing wall ===');
   // the owner reported.
   const wall = [mkPart({ px: 0.55, py: 3, pz: 2.525, hw: 0.5, hh: 4, hd: 0.525 })]; // x 0.05..1.05, z 2..3.05
   const rayOnly = rayVsAABB(CHEST[0], CHEST[1], CHEST[2], 0, 0, 1, 0.05, -1, 2, 1.05, 7, 3.05);
-  const seg = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 0, 0, 1, 12, FEET[0], FEET[2], FEET[1], wall);
+  const seg = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 0, 0, 1, 12, wall);
   check('zero-thickness ray misses the grazing wall (control)', rayOnly === null, `ray=${rayOnly}`);
   check('sphere sweep CATCHES the grazing wall (contact ≈ 1.65)', seg < 2.0, `clear=${seg.toFixed(3)}`);
-  const out = retractCameraToClearSegment(0, 3, 12, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], wall);
+  const out = retractCameraToClearSegment(0, 3, 12, CHEST[0], CHEST[1], CHEST[2], wall);
   check('camera retracted before the grazing wall (z < 1.65)', out.z < 1.65, `z=${out.z.toFixed(3)}`);
   check('camera near-clear of the wall', !sphereHits(out, NEAR_C, wall), `out=(${out.x.toFixed(3)},${out.y.toFixed(3)},${out.z.toFixed(3)})`);
 }
@@ -271,7 +281,7 @@ console.log('\n=== 11. cameraSeeThrough parts are air ===');
 {
   const stWall = [mkPart({ px: 0, py: 3, pz: 8, hw: 4, hh: 4, hd: 0.5, cameraSeeThrough: true })];
   const cam = { x: 0, y: 3, z: 12 };
-  const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], stWall);
+  const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], stWall);
   const len = Math.hypot(cam.x - CHEST[0], cam.y - CHEST[1], cam.z - CHEST[2]);
   check('see-through wall never retracts (d≈len)', Math.abs(dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }) - len) < 0.02, `d=${dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }).toFixed(3)}`);
 }
@@ -334,19 +344,15 @@ console.log('\n=== 12. Randomized fuzz vs ground truth (500 sweeps + retracts) =
         rotY: rnd() * Math.PI, cameraSeeThrough: rnd() < 0.15,
       }));
     }
-    const feet: [number, number, number] = [a[0], 0, a[2]];
-    const skippable = parts.some(p => !p.cameraSeeThrough &&
-      Math.abs(p.px - feet[0]) < p.hw + 0.75 && Math.abs(p.pz - feet[2]) < p.hd + 0.75 &&
-      p.py + p.hh <= feet[1] + 0.35);
-    const got = cameraSegmentClearDistance(a[0], a[1], a[2], dx, dy, dz, maxDist, feet[0], feet[2], feet[1], parts);
+    const got = cameraSegmentClearDistance(a[0], a[1], a[2], dx, dy, dz, maxDist, parts);
     const expect = expectFor(a, [dx, dy, dz], maxDist, parts);
-    if (!skippable) {
+    {
       const err = Math.abs(got - expect);
       if (err > worstSweepErr) worstSweepErr = err;
       if (err > 0.08) { sweepMismatchCount++; console.log(`    sweep mismatch: got=${got.toFixed(3)} expect=${expect.toFixed(3)}\n      a=${a.map(v => v.toFixed(1))} d=${[dx, dy, dz].map(v => v.toFixed(2))} max=${maxDist.toFixed(1)}\n      ${fmtParts(parts)}`); }
     }
     const camPt = { x: a[0] + dx * maxDist, y: a[1] + dy * maxDist, z: a[2] + dz * maxDist };
-    const out = retractCameraToClearSegment(camPt.x, camPt.y, camPt.z, a[0], a[1], a[2], feet[0], feet[2], feet[1], parts);
+    const out = retractCameraToClearSegment(camPt.x, camPt.y, camPt.z, a[0], a[1], a[2], parts);
     // invariant: near-clear, or center-clear-only (hairline), or forced.
     if (!sphereHits(out, NEAR_C, parts)) { /* good */ }
     else {
@@ -373,7 +379,7 @@ console.log('\n=== 12. Randomized fuzz vs ground truth (500 sweeps + retracts) =
     }
     const gtSphereFull = sweepGroundTruth(a, [dx, dy, dz], maxDist + 0.36, 0.35, parts);
     const noneBlocked = gtSphereFull >= maxDist + 0.35 &&
-      !sphereHits(camPt, 0.35, parts) && !skippable;
+      !sphereHits(camPt, 0.35, parts);
     if (noneBlocked) {
       const dOut = dist(out, { x: a[0], y: a[1], z: a[2] });
       const dCam = dist(camPt, { x: a[0], y: a[1], z: a[2] });
@@ -385,7 +391,7 @@ console.log('\n=== 12. Randomized fuzz vs ground truth (500 sweeps + retracts) =
   check('no false retraction in unobstructed samples', falseRetract === 0, `false=${falseRetract}`);
 }
 
-console.log('\n=== 13. pass 23: pressed tight to a wall (initial sphere overlap) ===');
+console.log('\n=== 13. pressed tight to a wall (initial sphere overlap) ===');
 {
   // The character capsule (radius ~0.24) presses against a wall face at
   // z=0.45 (wall from z=0.45). The chest anchor is at z=0; the 0.35 anchor
@@ -400,26 +406,26 @@ console.log('\n=== 13. pass 23: pressed tight to a wall (initial sphere overlap)
   // sphere separates from the face going sideways? Along +x the sphere stays
   // overlapping (the face is infinite in x within the wall's extent) - the
   // center path never enters (dMin > 0), so NO contact: camera may extend.
-  const lookAlong = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 1, 0, 0, 10, FEET[0], FEET[2], FEET[1], pressed);
+  const lookAlong = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 1, 0, 0, 10, pressed);
   check('looking ALONG the pressed wall: no contact (camera may extend)', lookAlong >= 10, `clear=${lookAlong.toFixed(3)}`);
   // Full retract: desired camera 10 studs out along +x (parallel to wall) - must NOT glue to the character.
-  const outParallel = retractCameraToClearSegment(10, 3, 0, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], pressed);
+  const outParallel = retractCameraToClearSegment(10, 3, 0, CHEST[0], CHEST[1], CHEST[2], pressed);
   check('retract along the wall: camera NOT glued to the character (d > 5)', dist(outParallel, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }) > 5, `d=${dist(outParallel, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }).toFixed(3)} out=(${outParallel.x.toFixed(2)},${outParallel.y.toFixed(2)},${outParallel.z.toFixed(2)})`);
   // Looking INTO the wall (+z): contact at the CENTER-ENTRY - the wall
   // face (z=0.30), not the old 0.15 floor. The camera then sits between
   // the anchor and the face.
-  const intoWall = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 0, 0, 1, 10, FEET[0], FEET[2], FEET[1], pressed);
+  const intoWall = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 0, 0, 1, 10, pressed);
   check('looking INTO the pressed wall: contact at the wall face (≈0.30 ±0.06)', Math.abs(intoWall - 0.30) <= 0.06, `clear=${intoWall.toFixed(3)}`);
-  const outInto = retractCameraToClearSegment(0, 3.2, 10, CHEST[0], CHEST[1], CHEST[2], FEET[0], FEET[2], FEET[1], pressed);
+  const outInto = retractCameraToClearSegment(0, 3.2, 10, CHEST[0], CHEST[1], CHEST[2], pressed);
   // expected: near-clear spot just in front of the face (0.30 face - 0.06 clearance + step)
   check('retract into the wall: lands in FRONT of the wall face (z < 0.30)', outInto.z < 0.30, `z=${outInto.z.toFixed(3)}`);
   check('retract into the wall: near-clear in front of the face', !sphereHits(outInto, NEAR_C, pressed), `z=${outInto.z.toFixed(3)}`);
   // And looking AWAY from the wall (-z): no contact at all.
-  const away = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 0, 0, -1, 10, FEET[0], FEET[2], FEET[1], pressed);
+  const away = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], 0, 0, -1, 10, pressed);
   check('looking AWAY from the pressed wall: no contact', away >= 10, `clear=${away.toFixed(3)}`);
 }
 
-console.log('\n=== 14. pass 23: near-plane clearance at a wall corner ===');
+console.log('\n=== 14. near-plane clearance at a wall corner ===');
 {
   // A wall corner: two walls meeting at 90°, the segment exits at a grazing
   // angle across the corner line. The old 0.001 validation could land the
@@ -433,7 +439,7 @@ console.log('\n=== 14. pass 23: near-plane clearance at a wall corner ===');
   // inside the corner; camera looks out diagonally.
   const anchor: [number, number, number] = [3.3, 3, 3.3];
   const camPt = { x: 10, y: 4, z: 2 };
-  const out = retractCameraToClearSegment(camPt.x, camPt.y, camPt.z, anchor[0], anchor[1], anchor[2], anchor[0], anchor[2], 0, corner);
+  const out = retractCameraToClearSegment(camPt.x, camPt.y, camPt.z, anchor[0], anchor[1], anchor[2], corner);
   check('corner retract: camera CENTER not inside either wall', !sphereHits(out, 0.001, corner), `out=(${out.x.toFixed(3)},${out.y.toFixed(3)},${out.z.toFixed(3)})`);
   const nearD = Math.min(
     sphereHits(out, NEAR_C, corner) ? Infinity : 0,
@@ -442,7 +448,7 @@ console.log('\n=== 14. pass 23: near-plane clearance at a wall corner ===');
   check('corner retract: every wall surface ≥ 0.06 outside the camera', !sphereHits(out, NEAR_C, corner), `out=(${out.x.toFixed(3)},${out.y.toFixed(3)},${out.z.toFixed(3)})`);
 }
 
-console.log('\n=== 15. pass 23: walking INTO a wall (pressed face-on, thin wall) ===');
+console.log('\n=== 15. walking INTO a wall (pressed face-on, thin wall) ===');
 {
   // The character walks into a wall face-on: the capsule (radius 0.24)
   // presses against the face; the chest anchor is 0.24 from it, with the
@@ -453,17 +459,17 @@ console.log('\n=== 15. pass 23: walking INTO a wall (pressed face-on, thin wall)
   const wall = [mkPart({ px: 0, py: 3, pz: 0.74, hw: 8, hh: 5, hd: 0.5 })]; // face at z=0.24, far face 1.24
   const anchor: [number, number, number] = [0, 3, 0]; // chest, 0.24 from the face
   // Desired camera 10 studs out on a slightly rising line (typical orbit):
-  const out = retractCameraToClearSegment(0, 4, 10, anchor[0], anchor[1], anchor[2], anchor[0], anchor[2], 0, wall);
+  const out = retractCameraToClearSegment(0, 4, 10, anchor[0], anchor[1], anchor[2], wall);
   check('walked-into wall: camera stays in front of the face (z < 0.24)', out.z < 0.24, `z=${out.z.toFixed(3)}`);
   check('walked-into wall: camera near-clear of the face (0.06+)', !sphereHits(out, NEAR_C, wall), `out=(${out.x.toFixed(3)},${out.y.toFixed(3)},${out.z.toFixed(3)})`);
   check('walked-into wall: camera NOT past the far face (z < 1.24 - it must not go through the wall)', out.z < 1.24 - 0.06, `z=${out.z.toFixed(3)}`);
   // And from the other side: desired camera BEHIND the character (looking
   // back over the shoulder, away from the wall): free extension.
-  const outBack = retractCameraToClearSegment(0, 4, -10, anchor[0], anchor[1], anchor[2], anchor[0], anchor[2], 0, wall);
+  const outBack = retractCameraToClearSegment(0, 4, -10, anchor[0], anchor[1], anchor[2], wall);
   check('looking away from the pressed wall: camera extends freely (d≈10)', Math.abs(dist(outBack, { x: 0, y: 3, z: 0 }) - Math.hypot(10, 1)) < 0.1, `d=${dist(outBack, { x: 0, y: 3, z: 0 }).toFixed(3)}`);
 }
 
-console.log('\n=== 16. pass 23: first person - FP point inside a wall pulls in front ===');
+console.log('\n=== 16. first person - FP point inside a wall pulls in front ===');
 {
   // In FP the camera point is 0.3 in front of the head. Pressing face-on
   // into a wall (face at z=0.24 - just past the head sphere), the FP point
@@ -476,9 +482,96 @@ console.log('\n=== 16. pass 23: first person - FP point inside a wall pulls in f
   // desired FP point: 0.3 in front of head (head ≈ chest+0.2 for this test
   // at height 4.8): point at (0, 4.8, 0.55) - inside the wall (face 0.25).
   const fpPoint = { x: 0, y: 4.6, z: 0.55 };
-  const out = retractCameraToClearSegment(fpPoint.x, fpPoint.y, fpPoint.z, fpAnchor[0], fpAnchor[1], fpAnchor[2], fpAnchor[0], fpAnchor[2], 0, wall);
+  const out = retractCameraToClearSegment(fpPoint.x, fpPoint.y, fpPoint.z, fpAnchor[0], fpAnchor[1], fpAnchor[2], wall);
   check('FP point inside the wall pulled back in front of the face', out.z < 0.25, `z=${out.z.toFixed(3)}`);
   check('FP result near-clear of the wall face', !sphereHits(out, NEAR_C, wall), `out=(${out.x.toFixed(3)},${out.y.toFixed(3)},${out.z.toFixed(3)})`);
+}
+
+console.log('\n=== 17. pass 24: steep down-look — the camera may NOT glitch through the floor ===');
+{
+  // The owner's report: "looking right under the character, the camera
+  // glitches through the floor". The pass-21 stood-on-floor exemption
+  // skipped the WHOLE floor part from the sweep, so a steeply-downward
+  // anchor->camera segment ran through the baseplate unchecked. With the
+  // exemption gone, the segment's center path enters the floor top face
+  // and the contact is reported there (pass-23 initial-overlap rule: the
+  // anchor center is ~1 stud above the face but the 0.35 sphere overlaps
+  // it - center-entry is the floor top).
+  // Geometry: feet at y=0 on a 1-thick floor slab (top face y=0), chest
+  // anchor at (0,3,0) - 3 above the top face (the hitbox torso point).
+  const floor = [mkPart({ px: 0, py: -1, pz: 0, hw: 30, hh: 1, hd: 30 })]; // top face y=0
+  // Desired camera 12 out, pitched steeply down: cam at (0, 0.2, 11.9) -
+  // the segment from (0,3,0) crosses y=0 (the floor top) at ~2.86.
+  const out = retractCameraToClearSegment(0, 0.2, 11.9, CHEST[0], CHEST[1], CHEST[2], floor);
+  check('steep down-look: camera stays ABOVE the floor top face (y > -0.05)', out.y > -0.05, `y=${out.y.toFixed(3)}`);
+  check('steep down-look: camera not buried in the slab (y > -1)', out.y > -1, `y=${out.y.toFixed(3)}`);
+  check('steep down-look: camera kept a usable distance (d > 2 from the chest)', dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }) > 2, `d=${dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] }).toFixed(3)}`);
+  check('steep down-look: camera near-clear of the floor', !sphereHits(out, NEAR_C, floor), `out=(${out.x.toFixed(3)},${out.y.toFixed(3)},${out.z.toFixed(3)})`);
+  // Even EXTREME: desired camera below the slab (y=-5) - the retract must
+  // still land above/at the top face, never under the floor.
+  const under = retractCameraToClearSegment(0, -5, 6, CHEST[0], CHEST[1], CHEST[2], floor);
+  check('camera pulled below floor level never goes under (y ≥ -0.05)', under.y >= -0.05, `y=${under.y.toFixed(3)}`);
+  check('extreme down-look near-clear of the slab', !sphereHits(under, NEAR_C, floor), `y=${under.y.toFixed(3)}`);
+}
+
+console.log('\n=== 18. pass 24: standing on the floor — horizontal skims still pass clean ===');
+{
+  // The reason the exemption existed. Standing on the floor, the camera
+  // orbits NEARLY HORIZONTALLY (slightly down, e.g. cam 12 out at y=2.4):
+  // the segment stays above the floor top face the whole way - the center
+  // path never enters the part, so the pass-23 initial-overlap rule
+  // reports NO contact and the camera skims freely. This MUST still work
+  // now that the blanket exemption is gone.
+  const floor = [mkPart({ px: 0, py: -1, pz: 0, hw: 30, hh: 1, hd: 30 })]; // top face y=0, chest (0,3,0)
+  for (const [camY, camZ] of [[2.4, 12], [2.9, 12], [3.0, 12], [2.6, 6]] as [number, number][]) {
+    const cam = { x: 0, y: camY, z: camZ };
+    const len = Math.hypot(cam.x - CHEST[0], cam.y - CHEST[1], cam.z - CHEST[2]);
+    const seg = cameraSegmentClearDistance(CHEST[0], CHEST[1], CHEST[2], (cam.x - CHEST[0]) / len, (cam.y - CHEST[1]) / len, (cam.z - CHEST[2]) / len, len, floor);
+    check(`horizontal skim (camY=${camY}): no contact (clear = len)`, Math.abs(seg - len) < 1e-6, `clear=${seg.toFixed(3)} len=${len.toFixed(3)}`);
+    const out = retractCameraToClearSegment(cam.x, cam.y, cam.z, CHEST[0], CHEST[1], CHEST[2], floor);
+    const d = dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] });
+    check(`horizontal skim (camY=${camY}): camera kept at full length (d≈len)`, Math.abs(d - len) < 0.06, `d=${d.toFixed(3)} len=${len.toFixed(3)}`);
+  }
+  // Sanity for the same case with the camera ABOVE the anchor (looking
+  // slightly up): also free.
+  const up = retractCameraToClearSegment(0, 3.6, 12, CHEST[0], CHEST[1], CHEST[2], floor);
+  const dUp = dist(up, { x: CHEST[0], y: CHEST[1], z: CHEST[2] });
+  check('slightly-up look: free extension (d≈len)', Math.abs(dUp - Math.hypot(0.6, 12)) < 0.06, `d=${dUp.toFixed(3)}`);
+}
+
+console.log('\n=== 19. pass 24: validation keeps the intended spot (no from-anchor re-gluing) ===');
+{
+  // The pass-23 validation scanned from the ANCHOR outward; on a steep
+  // down-look the first near-clear d from the anchor is only ~0.35 up
+  // (the head is clear of the floor immediately) - the camera would be
+  // dragged from its intended ~3-above-the-floor spot to ~0.35 from the
+  // chest: glued to the character again. The pass-24 nudge keeps the
+  // intended spot whenever its center is clear; it only moves when the
+  // center itself is inside a solid.
+  const floor = [mkPart({ px: 0, py: -1, pz: 0, hw: 30, hh: 1, hd: 30 })];
+  // Steep down: intended safe spot = contact(top face y=0 minus sphere
+  // 0.35) - margin 0.3 → ~0.1 above the face, then nudged up by the
+  // near-clearance if needed. Expected d ≈ 2.5-3.5 from the chest (along
+  // the steep line) - NOT ≤ 1.
+  const out = retractCameraToClearSegment(0, 0.5, 11.5, CHEST[0], CHEST[1], CHEST[2], floor);
+  const d = dist(out, { x: CHEST[0], y: CHEST[1], z: CHEST[2] });
+  check('steep down-look: camera NOT glued to the chest (d > 2)', d > 2, `d=${d.toFixed(3)} out=(${out.x.toFixed(2)},${out.y.toFixed(2)},${out.z.toFixed(2)})`);
+  check('steep down-look: placement near-clear', !sphereHits(out, NEAR_C, floor), `out=(${out.x.toFixed(2)},${out.y.toFixed(2)},${out.z.toFixed(2)})`);
+  // A grazing corner case that DOES need a move: intended spot center
+  // inside a thin slab crossing the segment at a hairline angle - the
+  // nudge must find a near-clear spot within 0.5 of the intended one.
+  const slab = [mkPart({ px: 0, py: 1.45, pz: 5, hw: 8, hh: 0.3, hd: 0.3 })];
+  // anchor (0,3,0) → cam (0, 0.5, 11.5): the line crosses y≈1.45 at
+  // z≈8.85 - the slab z∈[4.7,5.3]: y at z=5: 3-2.5*(5/11.5)=1.913;
+  // slab y∈[1.15,1.75]: the line at z=5 is ABOVE the slab. Crossing y=1.75
+  // at z≈5.8. So the segment passes over the slab - no interaction. Force
+  // interaction instead: slab at the exact crossing height.
+  const slab2 = [mkPart({ px: 0, py: 1.9, pz: 6, hw: 8, hh: 0.3, hd: 0.3 })]; // y∈[1.6,2.2], line crosses 1.9 at z≈5.06... in range [5.7,6.3]: line y at z=6: 3-2.5*6/11.5=1.696 - inside slab2's y-range [1.6,2.2] at z 5.7-6.3? y(z=5.7)=1.76, y(z=6.3)=1.63 - both inside. The sphere (0.35) surely dips.
+  const out2 = retractCameraToClearSegment(0, 0.5, 11.5, CHEST[0], CHEST[1], CHEST[2], slab2);
+  const d2 = dist(out2, { x: CHEST[0], y: CHEST[1], z: CHEST[2] });
+  check('hairline slab crossing: camera pulled up short of the slab (d < 7)', d2 < 7, `d=${d2.toFixed(3)} out=(${out2.x.toFixed(2)},${out2.y.toFixed(2)},${out2.z.toFixed(2)})`);
+  check('hairline slab: placement near-clear of the slab', !sphereHits(out2, NEAR_C, slab2), `out=(${out2.x.toFixed(2)},${out2.y.toFixed(2)},${out2.z.toFixed(2)})`);
+  check('hairline slab: still not glued to the chest (d > 1.5)', d2 > 1.5, `d=${d2.toFixed(3)}`);
 }
 
 console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed`);

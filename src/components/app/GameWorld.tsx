@@ -18,13 +18,14 @@ import {
   mobileInputRef, DPAD_BTN_SIZE, DPAD_GAP,
   MATERIAL_ROUGHNESS, MATERIAL_EMISSIVE, MATERIAL_METALNESS,
   MATERIAL_COLOR_TINT, MATERIAL_OPACITY,
-  MATERIAL_TEXTURE_SET, MATERIAL_USE_ALBEDO, MATERIAL_TEXTURE_TILE_STUDS, MATERIAL_TEXTURE_REPEAT, MATERIAL_EMISSIVE_MATCHES_COLOR, TEXTURE_EXT,
+  MATERIAL_TEXTURE_SET, MATERIAL_TEXTURE_TILE_STUDS, MATERIAL_TEXTURE_REPEAT, MATERIAL_EMISSIVE_MATCHES_COLOR, TEXTURE_EXT,
   rgbToHex,
   type RemotePlayerData, type ScriptRule,
   moderateText,
 } from "./shared";
 import { WeildBuildCharacter, darkenColor,
 } from "./AvatarComponents";
+import { getDetailTexture, ALBEDO_DETAIL_EXEMPT } from '@/lib/texture-detail';
 import { playSound, preloadSounds, setMasterVolume } from "@/lib/sounds";
 import { loadMobileControlStyle, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { useStudioStore } from "@/lib/studio-store";
@@ -645,7 +646,12 @@ function useWorldPartTextures(textureSet: string, repeatX: number, repeatY: numb
     `${base}/roughness.${ext}`,
   ]);
   const { albedo, normal, roughness } = useMemo(() => {
-    const a = albedoSrc.clone();
+    // pass 24 (reduce the textures): albedo remapped to a greyscale detail
+    // map (lib/texture-detail.ts); the part's colour is the only hue
+    // source. Wireframe keeps its as-shipped albedo (the grid lines).
+    const a = ALBEDO_DETAIL_EXEMPT.has(textureSet)
+      ? albedoSrc.clone()
+      : getDetailTexture(textureSet, albedoSrc).clone();
     const n = normalSrc.clone();
     const r = roughnessSrc.clone();
     a.colorSpace = THREE.SRGBColorSpace;
@@ -864,11 +870,16 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   // pass 17: PBR texture set for the standard shapes. The Wireframe
   // material now renders via the wireframe_grid texture (a baked baseplate
   // grid) instead of the built-in `wireframe` flag — that flag drew
-  // triangle outlines, not a grid. Surface materials (grass, brick, …)
-  // bind only the normal + roughness maps so the part's `color` tints the
-  // surface; the Wireframe material binds the albedo too (it IS the grid).
+  // triangle outlines, not a grid.
+  // pass 24: the albedo is now a greyscale DETAIL map for every textured
+  // material (the part's `color` is the only hue source - grass on a white
+  // part renders white with grass shading, not photo-green), so there is
+  // no "drop the albedo for surface materials" case any more: every
+  // textured material binds it. Same rule as Viewport3D and
+  // CharacterPartsRenderer (the three renderers were inconsistent here -
+  // the studio bound the photo albedo while the game-world dropped it).
   const textureSet = MATERIAL_TEXTURE_SET[mat];
-  const useAlbedo = !!MATERIAL_USE_ALBEDO[mat];
+  const useAlbedo = !!textureSet;
   // Tile size in world studs. Fixed override (e.g. wireframe = 10) wins;
   // otherwise grow with the part's longest axis. pass 20 doubled every
   // surface tile (the owner: "textures too small, make them double") — the

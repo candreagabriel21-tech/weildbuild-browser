@@ -613,7 +613,6 @@ function cameraSegmentClearDistance(
   ox: number, oy: number, oz: number,   // anchor (segment origin)
   ndx: number, ndy: number, ndz: number, // normalized segment direction
   maxDist: number,
-  charX: number, charZ: number, feetY: number, // for the stood-on skip
   parts: CollisionPart[],
 ): number {
   const r = CAM_SPHERE_RADIUS;
@@ -622,12 +621,23 @@ function cameraSegmentClearDistance(
   for (const part of parts) {
     if (part.cameraSeeThrough) continue;
     const { px, py, pz, hw, hh, hd, rotY } = part;
-    // Skip ONLY the genuine floor part the player stands on: its top sits
-    // at foot level AND it is horizontally under the player. Everything
-    // else - walls, ceilings, the far side of the room you're boxed in -
-    // occludes.
-    if (Math.abs(px - charX) < hw + 0.75 && Math.abs(pz - charZ) < hd + 0.75 &&
-        py + hh <= feetY + 0.35) continue;
+    // ── pass 24: NO stood-on-floor exemption. The blanket skip (pass 21:
+    // top at foot level AND horizontally under the player) was meant to
+    // let the camera skim the ground it stands on, but it exempted the
+    // WHOLE part from the sweep in EVERY direction - including steeply
+    // DOWN, where the anchor->camera segment runs through the baseplate:
+    // the camera glitched under the floor (the owner's "looking right
+    // under the character"). The ground is now occluded like every other
+    // solid. The flat skim case still works through the rule that already
+    // exists: standing on the floor, the anchor center is a full stud
+    // above its top face, so a nearly-horizontal segment never enters the
+    // part - the pass-23 initial-overlap rule reports no contact and the
+    // camera skims freely. Only a segment that actually dips INTO the
+    // floor (steep down-looks) gets pulled up short of its top face. This
+    // is the standard SphereCast technique (a thick raycast from the
+    // anchor toward the desired camera, placed at the hit distance minus
+    // a skin margin) with no "floor you may ignore" carve-out - see the
+    // Unity docs note on SphereCast initial overlap.
 
     // ── Exact sphere sweep against this one part, in the PART's local
     // frame (undo rotY - there the part is an axis-aligned box, so the
@@ -727,7 +737,6 @@ const MIN_CAMERA_DIST = 0.6; // walk-back floor when the camera is inside a soli
 function retractCameraToClearSegment(
   camX: number, camY: number, camZ: number,
   ox: number, oy: number, oz: number,   // anchor
-  charX: number, charZ: number, feetY: number,
   parts: CollisionPart[],
 ): { x: number; y: number; z: number } {
   const dx = camX - ox, dy = camY - oy, dz = camZ - oz;
@@ -774,7 +783,7 @@ function retractCameraToClearSegment(
   // beyond that part - retract to just in front of the FIRST obstruction
   // (the "touching the invisible line" rule from the owner's spec, now
   // with thickness and the pass-23 initial-overlap rule).
-  const clear = cameraSegmentClearDistance(ox, oy, oz, ndx, ndy, ndz, target, charX, charZ, feetY, parts);
+  const clear = cameraSegmentClearDistance(ox, oy, oz, ndx, ndy, ndz, target, parts);
   let safe: number;
   if (clear >= target) {
     // Fully clear segment - keep the point exactly where it is (NO margin
@@ -792,47 +801,79 @@ function retractCameraToClearSegment(
     // look-through).
     safe = Math.max(0.1, clear - CAM_SURFACE_MARGIN);
   }
-  // ── Final placement validation (pass 22/23) ──
-  // Degenerate geometry (an anchor buried inside a wall while the character
-  // walks into it, a wall corner the segment exits at a grazing angle) can
-  // still land the camera with its CENTER inside a part, or with a wall
-  // surface within the RENDER NEAR PLANE (near = 0.01): a surface inside
-  // the near plane is clipped away by the renderer and the wall turns
-  // invisible right there - the see-through. Three tiers, first match
-  // wins, always the SMALLEST d (closest to the anchor - never inward,
-  // the anchor is buried; never past the far side when a near-side spot
-  // exists):
-  //   1. first d ≥ 0.02 that is NEAR-clear (every surface ≥ 0.06 outside);
-  //   2. else first d whose CENTER is merely clear (a hairline gap to a
-  //      face is honest - it renders, unlike an inside placement);
-  //   3. else 0.1 from the anchor (fully boxed, no valid spot exists - it
-  //      clears the moment the character walks out).
-  if (pointInAnySolidPart(ox + ndx * safe, oy + ndy * safe, oz + ndz * safe, parts, CAM_NEAR_CLEARANCE)) {
-    let nearClearD = -1;
-    let centerClearD = -1;
-    for (let d = 0.02; d <= len; d += 0.02) {
-      if (nearClearD < 0 && !pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts, CAM_NEAR_CLEARANCE)) {
-        nearClearD = d;
-        break; // smallest near-clear d; tier 2 only matters if none exists
-      }
-    }
-    if (nearClearD > 0) {
-      safe = nearClearD;
-    } else {
-      for (let d = 0.02; d <= len; d += 0.02) {
-        if (!pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts, 0.001)) {
-          centerClearD = d;
-          break;
+  // ── Final placement validation (pass 24) ──
+  // Degenerate geometry (a grazing corner exit, a wall face meeting the
+  // segment at a hairline angle) can still land the camera with its
+  // CENTER inside a part, or with a wall surface within the RENDER NEAR
+  // PLANE (near = 0.01) - a surface inside the near plane is clipped away
+  // by the renderer and the wall turns invisible right there (the
+  // see-through).
+  //
+  // pass 24 changed WHERE the rescue searches. The pass-23 rescue scanned
+  // from the ANCHOR outward (first clear d from 0.02) - but with the
+  // stood-on-floor exemption gone, a steep down-look lands the intended
+  // spot ~0.1 above the floor top face, and that spot is what must be
+  // KEPT: a from-anchor scan would walk PAST it, up to 2 studs closer to
+  // the character's chest (the head/feet eat most of the segment), i.e.
+  // re-glue the camera to the character exactly as the owner reported in
+  // pass 23. The rescue now NUDGES AROUND the intended spot `safe` (which
+  // the sweep already computed as "in front of the first blocker, margin
+  // short of it" - a sound base):
+  //   1. first check the intended spot's CENTER with the near clearance:
+  //      if only the view-margin sphere is tight but the center is clear,
+  //      KEEP the spot (a hairline gap to a face renders honestly; pulling
+  //      away for it is the gluing);
+  //   2. else step AWAY from the intended spot in 0.02 increments -
+  //      toward the anchor FIRST (higher, away from the floor face), then
+  //      outward if that fails - and take the first spot whose center is
+  //      clear at the near clearance;
+  //   3. else fall back to the pass-23 from-anchor tiers (fully-buried
+  //      segments still need them; see the notes there).
+  {
+    const clearAt = (d: number, radius: number) =>
+      !pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts, radius);
+    if (pointInAnySolidPart(ox + ndx * safe, oy + ndy * safe, oz + ndz * safe, parts, CAM_NEAR_CLEARANCE)) {
+      if (!clearAt(safe, 0.001)) {
+        // Center inside a solid at the intended spot - nudge around it.
+        let placed = -1;
+        // Toward the anchor first (up off the floor face, back from a wall).
+        for (let step = 1; step <= 25 && placed < 0; step++) {
+          const d = safe - 0.02 * step;
+          if (d < 0.02) break;
+          if (clearAt(d, CAM_NEAR_CLEARANCE)) { placed = d; break; }
+        }
+        // Still nothing - try outward (some geometries exit a thin slab
+        // just past the intended spot).
+        if (placed < 0) {
+          for (let step = 1; step <= 25 && placed < 0; step++) {
+            const d = safe + 0.02 * step;
+            if (d > len) break;
+            if (clearAt(d, CAM_NEAR_CLEARANCE)) { placed = d; break; }
+          }
+        }
+        if (placed > 0) {
+          safe = placed;
+        } else {
+          // No nudge works - fall back to the from-anchor tiers (pass 23):
+          // first near-clear d, else first center-clear d, else 0.1 (fully
+          // boxed; it clears the moment the character walks out).
+          let nearClearD = -1;
+          for (let d = 0.02; d <= len; d += 0.02) {
+            if (clearAt(d, CAM_NEAR_CLEARANCE)) { nearClearD = d; break; }
+          }
+          if (nearClearD > 0) {
+            safe = nearClearD;
+          } else {
+            let centerClearD = -1;
+            for (let d = 0.02; d <= len; d += 0.02) {
+              if (clearAt(d, 0.001)) { centerClearD = d; break; }
+            }
+            safe = centerClearD > 0 ? centerClearD : 0.1;
+          }
         }
       }
-      if (centerClearD > 0) {
-        safe = centerClearD;
-      } else {
-        // Whole segment buried (fully boxed with no exit): no valid
-        // placement exists; stay near the chest until the character walks
-        // out.
-        safe = 0.1;
-      }
+      // else: only the view-margin sphere is tight, the center is clear -
+      // keep the intended spot (see tier 1).
     }
   }
   return { x: ox + ndx * safe, y: oy + ndy * safe, z: oz + ndz * safe };
@@ -2268,7 +2309,6 @@ function GamePlayerCharacter({
         const desiredRetracted = retractCameraToClearSegment(
           _desiredCamPos.current.x, _desiredCamPos.current.y, _desiredCamPos.current.z,
           charX, charY, charZ,
-          charX, charZ, feetY,
           collisionParts,
         );
         _desiredCamPos.current.set(desiredRetracted.x, desiredRetracted.y, desiredRetracted.z);
@@ -2315,7 +2355,6 @@ function GamePlayerCharacter({
         const retracted = retractCameraToClearSegment(
           camPosRef.current.x, camPosRef.current.y, camPosRef.current.z,
           charX, charY, charZ,
-          charX, charZ, feetY,
           collisionParts,
         );
         camPosRef.current.set(retracted.x, retracted.y, retracted.z);

@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { useStudioStore, isPart, type StudioPart } from '@/lib/studio-store';
 import { getMaterialProps } from '@/lib/game-engine/materials';
 import { TEXTURE_EXT } from '@/components/app/shared';
+import { getDetailTexture, ALBEDO_DETAIL_EXEMPT } from '@/lib/texture-detail';
 import { applyBoxFaceUVs } from './Viewport3D';
 import {
   registerMeshRef,
@@ -46,7 +47,12 @@ function useCharPartTextures(textureSet: string, repeatX: number, repeatY: numbe
     `${base}/roughness.${ext}`,
   ]);
   const { albedo, normal, roughness } = useMemo(() => {
-    const a = albedoSrc.clone();
+    // pass 24 (reduce the textures): albedo remapped to a greyscale detail
+    // map (lib/texture-detail.ts); the part's colour is the only hue
+    // source. Wireframe keeps its as-shipped albedo (the grid lines).
+    const a = ALBEDO_DETAIL_EXEMPT.has(textureSet)
+      ? albedoSrc.clone()
+      : getDetailTexture(textureSet, albedoSrc).clone();
     const n = normalSrc.clone();
     const r = roughnessSrc.clone();
     a.colorSpace = THREE.SRGBColorSpace;

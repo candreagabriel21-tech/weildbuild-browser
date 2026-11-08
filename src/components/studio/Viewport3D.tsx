@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { TEXTURE_EXT } from '@/components/app/shared';
+import { getDetailTexture, ALBEDO_DETAIL_EXEMPT } from '@/lib/texture-detail';
 import { PhysicsWorld, CharacterController, CharacterInput, PhysicsBody, computeAABB, aabbOverlap } from '@/lib/game-engine/physics';
 import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
 import { SkySystem } from '@/components/studio/SkySystem';
@@ -124,7 +125,15 @@ function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
   // GPU upload stay shared (TextureLoader cache + WebGL backend source
   // keying), so the cost is one extra Texture wrapper per part.
   const { albedo, normal, roughness } = useMemo(() => {
-    const a = albedoSrc.clone();
+    // pass 24 (reduce the textures): the albedo is remapped to a GREYSCALE
+    // DETAIL map (luminance pattern around the set's mean, clamped to
+    // 60-140%) - see lib/texture-detail.ts. The part's `color` is then the
+    // only hue source, so grass on a WHITE part renders white with grass
+    // shading (the owner's report: it used to render as the photo's green).
+    // Wireframe keeps its albedo as-shipped (the grid IS the product).
+    const a = ALBEDO_DETAIL_EXEMPT.has(textureSet)
+      ? albedoSrc.clone()
+      : getDetailTexture(textureSet, albedoSrc).clone();
     const n = normalSrc.clone();
     const r = roughnessSrc.clone();
     a.colorSpace = THREE.SRGBColorSpace;
