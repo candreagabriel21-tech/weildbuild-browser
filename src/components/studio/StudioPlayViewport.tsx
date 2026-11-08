@@ -117,6 +117,11 @@ import { generateTreeBlocks } from '@/lib/terrain-v2';
 import type { TreeBlock } from '@/lib/terrain-v2';
 import type { PhysicsWorld } from '@/lib/game-engine/physics';
 import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
+// pass 25: the camera occlusion is Roblox's Popper.lua, ported — see
+// lib/game-engine/camera-popper.ts for the algorithm and the part-state
+// guarantees (shape/size/full-rotation-exact raycasts).
+import { CameraPopper, makePopperPart } from '@/lib/game-engine/camera-popper';
+import type { PopperPart, PopperShape } from '@/lib/game-engine/camera-popper';
 
 // ─── v13.7: CharacterRoot movement tuning (per SECOND, not per frame) ───
 // Gravity is -35 now (v13.7 - the old -9.81 was "moon-like"), so the jump
@@ -304,6 +309,15 @@ interface CollisionPart {
 class CollisionCache {
   staticParts: CollisionPart[] = [];
   dynamicIds: string[] = [];
+  /** pass 25: dynamic parts' real shape (the physics mirror carries no
+   *  type; remembered at rebuild so the popper's live read raycasts the
+   *  actual sphere/cylinder/wedge, not a box). */
+  dynamicShapes = new Map<string, PopperShape>();
+  /** pass 25: the camera popper's occluder list (statics + tree blocks,
+   *  filtered to canCollide ∧ opaque ∧ !cameraCanLookThrough, with FULL
+   *  Euler rotation and the real shape — rebuilt with the same cadence as
+   *  staticParts). */
+  popperStatics: PopperPart[] = [];
   private lastObjectCount = -1;
   private lastRebuildAt = 0;
   // pass 13 (rotate hitbox): the partsTransformVersion we last built for. A
@@ -312,8 +326,8 @@ class CollisionCache {
   private lastTransformVersion = -1;
   nearParts: CollisionPart[] = [];
   /** Parts that can't be walked on but CAN be touched (canCollide=false,
-   *  e.g. the arena's teleport pads since pass 4). Kept separate from the
-   *  collision list - the when_touched probe uses BOTH, the movement/camera
+   *  e.g. the arena's teleport pads since pass 4). Kept separate from
+   *  the collision list - the when_touched probe uses BOTH, the movement/camera
    *  systems use only the collidable set. */
   touchOnlyParts: CollisionPart[] = [];
 
@@ -331,7 +345,9 @@ class CollisionCache {
 
     const staticParts: CollisionPart[] = [];
     const dynamicIds: string[] = [];
+    const dynamicShapes = new Map<string, PopperShape>();
     const touchOnly: CollisionPart[] = [];
+    const popperStatics: PopperPart[] = [];
 
     state.objects.forEach((obj) => {
       if (!isPart(obj)) return;
@@ -357,6 +373,22 @@ class CollisionCache {
         return;
       }
 
+      // pass 25: the camera popper's occluder filter (popper.lua
+      // canOcclude): collidable ∧ opaque (transparency < 0.2 — glass you
+      // are meant to see through) ∧ not the per-part "Camera Can Look
+      // Through" flag. Shape + FULL Euler rotation go in so the popper
+      // raycasts the part exactly where it renders (the old code ignored
+      // X/Z rotation and treated spheres/cylinders/wedges as boxes).
+      if (!obj.cameraCanLookThrough && (obj.transparency ?? 0) < 0.2) {
+        popperStatics.push(makePopperPart(
+          obj.position.x, obj.position.y, obj.position.z,
+          obj.size.x, obj.size.y, obj.size.z,
+          obj.rotation.x, obj.rotation.y, obj.rotation.z,
+          (shapeType === 'sphere' || shapeType === 'cylinder' || shapeType === 'wedge') ? shapeType : 'block',
+          obj.id,
+        ));
+      }
+
       if (obj.anchored) {
         staticParts.push({
           id: obj.id,
@@ -368,10 +400,11 @@ class CollisionCache {
         });
       } else {
         dynamicIds.push(obj.id);
+        dynamicShapes.set(obj.id, (shapeType === 'sphere' || shapeType === 'cylinder' || shapeType === 'wedge') ? shapeType : 'block');
       }
     });
 
-    // Tree blocks are static collision boxes
+    // Tree blocks are static collision boxes (solid to the camera too).
     if (state.treeInstances.length > 0) {
       for (const tree of state.treeInstances) {
         const blocks: TreeBlock[] = generateTreeBlocks(tree);
@@ -382,13 +415,20 @@ class CollisionCache {
             rotY: 0,
             shapeType: 'block',
           });
+          popperStatics.push(makePopperPart(
+            block.position.x, block.position.y, block.position.z,
+            block.size.x, block.size.y, block.size.z,
+            0, 0, 0, 'block',
+          ));
         }
       }
     }
 
     this.staticParts = staticParts;
     this.dynamicIds = dynamicIds;
+    this.dynamicShapes = dynamicShapes;
     this.touchOnlyParts = touchOnly;
+    this.popperStatics = popperStatics;
   }
 
   /** Reused output array - call each frame with the player position.
@@ -421,10 +461,52 @@ class CollisionCache {
         id,
         px: body.position.x, py: body.position.y, pz: body.position.z,
         hw, hh, hd,
-        rotY: body.rotation.y,
+        // pass 25 fix: the physics mirror's rotation is DEGREES (synced
+        // from the cannon quaternion with a rad→deg conversion) — the old
+        // code copied it as-if radians, so any rotated dynamic part had a
+        // wildly wrong collider in when_touched.
+        rotY: body.rotation.y * Math.PI / 180,
         shapeType: 'block',
         cameraSeeThrough: false, // dynamic bodies have no store flag; solid to the camera
       });
+    }
+
+    return near;
+  }
+
+  /** pass 25: nearby occluders for the camera popper. Statics come from the
+   *  prebuilt popperStatics (shape + full rotation baked in); dynamic parts
+   *  are read live from the physics mirror (positions AND rotation update
+   *  as they tumble). Reuses the same output array each call. */
+  popperNear: PopperPart[] = [];
+  collectPopperNear(px: number, py: number, pz: number, physicsWorld: any, radius = 10): PopperPart[] {
+    const near = this.popperNear;
+    near.length = 0;
+    const R = Math.min(40, Math.max(10, radius));
+
+    for (let i = 0; i < this.popperStatics.length; i++) {
+      const p = this.popperStatics[i];
+      // conservative reject: bounding sphere around the OBB
+      const br = Math.sqrt(p.hw * p.hw + p.hh * p.hh + p.hd * p.hd);
+      const dx = p.px - px, dy = p.py - py, dz = p.pz - pz;
+      if (dx * dx + dy * dy + dz * dz > (R + br) * (R + br)) continue;
+      near.push(p);
+    }
+
+    for (const id of this.dynamicIds) {
+      const body = physicsWorld?.bodies?.get(id);
+      if (!body) continue;
+      const hw = body.size.x / 2, hh = body.size.y / 2, hd = body.size.z / 2;
+      if (Math.abs(body.position.x - px) > R + hw) continue;
+      if (Math.abs(body.position.y - py) > R + hh) continue;
+      if (Math.abs(body.position.z - pz) > R + hd) continue;
+      near.push(makePopperPart(
+        body.position.x, body.position.y, body.position.z,
+        body.size.x, body.size.y, body.size.z,
+        body.rotation.x, body.rotation.y, body.rotation.z, // degrees (physics mirror)
+        this.dynamicShapes.get(id) ?? 'block',
+        id,
+      ));
     }
 
     return near;
@@ -439,445 +521,6 @@ const NON_SOLID = new Set([
   'spawn_point', 'speed_pad',
 ]);
 
-// ═══════════════════════════════════════════════════════════════════
-// CAMERA COLLISION - Ray vs AABB
-// ═══════════════════════════════════════════════════════════════════
-
-function rayVsAABB(
-  ox: number, oy: number, oz: number,
-  dx: number, dy: number, dz: number,
-  minX: number, minY: number, minZ: number,
-  maxX: number, maxY: number, maxZ: number,
-): number | null {
-  let tmin = -Infinity, tmax = Infinity;
-  // X
-  if (Math.abs(dx) < 1e-8) {
-    if (ox < minX || ox > maxX) return null;
-  } else {
-    const t1 = (minX - ox) / dx;
-    const t2 = (maxX - ox) / dx;
-    tmin = Math.max(tmin, Math.min(t1, t2));
-    tmax = Math.min(tmax, Math.max(t1, t2));
-  }
-  // Y
-  if (Math.abs(dy) < 1e-8) {
-    if (oy < minY || oy > maxY) return null;
-  } else {
-    const t1 = (minY - oy) / dy;
-    const t2 = (maxY - oy) / dy;
-    tmin = Math.max(tmin, Math.min(t1, t2));
-    tmax = Math.min(tmax, Math.max(t1, t2));
-  }
-  // Z
-  if (Math.abs(dz) < 1e-8) {
-    if (oz < minZ || oz > maxZ) return null;
-  } else {
-    const t1 = (minZ - oz) / dz;
-    const t2 = (maxZ - oz) / dz;
-    tmin = Math.max(tmin, Math.min(t1, t2));
-    tmax = Math.min(tmax, Math.max(t1, t2));
-  }
-  if (tmax < tmin) return null;
-  // pass 22 (origin-inside fix): tmin < 0 < tmax means the ray STARTS
-  // inside the box. The old code returned tmax - the FAR face - so a cast
-  // from a torso that is inside a part (low ceiling over the chest, tight
-  // corridor) reported the obstruction at the far face and the camera was
-  // retracted ONTO THE WRONG SIDE of that part (the "boxed in, watching
-  // your character through the wall" lockout, and walls silently stopped
-  // occluding). The contact is at the origin: the obstruction starts at
-  // distance 0 and the camera may not extend past the anchor at all.
-  if (tmin >= 0) return tmin;
-  if (tmax >= 0) return 0;
-  return null; // box entirely behind the origin
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// pass 21 CAMERA OCCLUSION - "the camera is a tiny invisible object
-// connected by an invisible line to the character's torso"
-// ═══════════════════════════════════════════════════════════════════
-//
-// The owner's model, implemented literally:
-//   - The CAMERA POINT is a tiny invisible object/point in the world. It is
-//     never rendered (it exists only inside this client's frame loop - no
-//     mesh, no store object, nothing replicated to the server) but it has
-//     "the same attributes and functions as now" (yaw/pitch/distance, the
-//     worldSettings camera flags, per-part cameraCanLookThrough).
-//   - An INVISIBLE LINE connects it to the character's torso (chest).
-//   - "Can't look through solid objects" becomes two segment tests:
-//       1. POINT: if the camera point is inside (or touches) a solid part,
-//          it retracts along the line toward the torso until it is clear.
-//       2. SEGMENT: if any solid part intersects the torso->camera line
-//          ANYWHERE between the two (the camera "bugged beyond" a wall),
-//          the camera retracts to just in front of the FIRST obstruction.
-//     Retraction is along the torso->camera ray only - the camera can
-//     therefore never be pushed through to the far side of a wall, which
-//     is exactly what the old push-out code did (see below).
-//
-// WHY THE v13.10/v13.11 MACHINERY WAS REPLACED: the old approach layered a
-// raycast pull-in, a "ground-ride" clamp, an inside-push (pop-to-top /
-// least-penetration), an asymmetric spring and three last-resort snaps on
-// top of each other. The inside-push pushed the camera along the axis of
-// least penetration - which for a camera that had crossed a wall was the
-// FAR face - expelling it out the wrong side; the raycast then no longer
-// saw the wall (its origin was on the wrong side), so nothing pulled it
-// back: the classic "boxed in, watching your character through the wall"
-// lockout. Every patch added another special case; the owner asked for the
-// model above instead, which has ONE rule with NO exceptions: the camera
-// lives on the clear part of the torso->camera segment.
-//
-// Skips (parts that do NOT occlude):
-//   - cameraCanLookThrough parts (the per-part "Camera Can Look Through"
-//     checkbox - character parts default to true: the camera orbits its
-//     own character and the body must never retract it).
-//   - The one genuine floor part the player STANDS ON (top at foot level,
-//     horizontally under the player): skipping ONLY that one keeps low
-//     camera angles possible without making every nearby wall invisible
-//     (v13.10 skipped any low-top part in a 1-unit radius - that was the
-//     original boxed-in bug).
-
-const CAM_SURFACE_MARGIN = 0.3; // retract this much short of an obstruction
-// (head bob adds ~0.05 and camera shake up to ~0.15 on top of the spring
-//  position - the margin keeps the final rendered point clear of the
-//  surface even while those effects are active)
-
-// pass 22 (SphereCast): the camera point is a tiny invisible OBJECT with a
-// collision radius, not a zero-thickness ray - Check B sweeps the
-// ANCHOR->CAMERA segment as a sphere, so a wall that merely grazes the line
-// (but would clip the camera's near frame edges) still retracts it.
-const CAM_SPHERE_RADIUS = 0.35;
-
-// pass 23 (near-plane clearance): the FINAL camera placement must keep
-// every wall surface comfortably in front of the render near plane
-// (Canvas near = 0.01). A clearance below the near plane (the pass-22
-// validation used 0.001) lets a wall face sit INSIDE the near plane, where
-// the renderer clips it away - the wall turns invisible exactly there and
-// you see the world through it (the owner's "look through wall corners"
-// and "walk into a wall and look through it" reports). 0.06 is 6x the near
-// plane and above the 0.05 step of the placement searches.
-const CAM_NEAR_CLEARANCE = 0.06;
-
-/** pass 22: does the camera sphere (center x,y,z, radius `radius`, by
- *  default the view-margin sphere CAM_SPHERE_RADIUS) sit inside (or touch
- *  the boundary of) a solid, camera-opaque part? Exact sphere-vs-OBB
- *  overlap, evaluated in the part's local frame so rotY is honored
- *  exactly (pass 21 ignored rotation and used a zero-thickness point).
- *  Pass a small radius (~0) for a pure center-inside-a-solid test. */
-function pointInAnySolidPart(
-  x: number, y: number, z: number,
-  parts: CollisionPart[],
-  radius: number = CAM_SPHERE_RADIUS,
-): boolean {
-  const r = radius;
-  for (const part of parts) {
-    if (part.cameraSeeThrough) continue;
-    const c = Math.cos(part.rotY), s = Math.sin(part.rotY);
-    const dx = x - part.px, dy = y - part.py, dz = z - part.pz;
-    // world -> part-local (inverse Y rotation)
-    const lx = dx * c - dz * s;
-    const ly = dy;
-    const lz = dx * s + dz * c;
-    // closest point on the OBB to the sphere center, local frame
-    const cx = Math.max(-part.hw, Math.min(part.hw, lx));
-    const cy = Math.max(-part.hh, Math.min(part.hh, ly));
-    const cz = Math.max(-part.hd, Math.min(part.hd, lz));
-    const ex = lx - cx, ey = ly - cy, ez = lz - cz;
-    if (ex * ex + ey * ey + ez * ez <= r * r) return true;
-  }
-  return false;
-}
-
-/** pass 22/23: the distance from the anchor to the FIRST camera-opaque
- *  obstruction along the normalized direction (ndx,ndy,ndz), up to
- *  maxDist, as a SPHERE SWEEP of radius CAM_SPHERE_RADIUS (Check B).
- *  Rotated parts (rotY != 0) are tested exactly, in the part's local
- *  frame. Returns maxDist when the swept segment is fully clear. This is
- *  the ONE occlusion primitive both the desired-position pull-in and the
- *  post-spring clamp use.
- *
- *  pass 23 (initial-overlap rule - real SphereCast semantics): when the
- *  cast STARTS already overlapping a part (the character pressed tight
- *  against a wall - the capsule radius is ~0.24, so the 0.35 anchor
- *  sphere overlaps the wall face while the anchor CENTER is still outside
- *  it), pass 22 reported the contact at t=0, which dragged the camera to
- *  ~0.15 from the chest from EVERY view direction (the owner's "pressed
- *  tight to a wall, no matter where you look, the camera brings you back
- *  to the character"). The contact is now direction-aware:
- *    - center path ENTERS the part anywhere (heading into the wall, or
- *      the anchor is buried inside it): contact at 0 - the camera may not
- *      extend past the body (unchanged, correct).
- *    - only the SPHERE overlaps and the path SEPARATES from the part
- *      within maxDist (looking along/away from the wall): NO contact -
- *      the wall is being un-pressed, never crossed; the camera may extend
- *      freely. */
-function cameraSegmentClearDistance(
-  ox: number, oy: number, oz: number,   // anchor (segment origin)
-  ndx: number, ndy: number, ndz: number, // normalized segment direction
-  maxDist: number,
-  parts: CollisionPart[],
-): number {
-  const r = CAM_SPHERE_RADIUS;
-  const rr = r * r;
-  let clear = maxDist;
-  for (const part of parts) {
-    if (part.cameraSeeThrough) continue;
-    const { px, py, pz, hw, hh, hd, rotY } = part;
-    // ── pass 24: NO stood-on-floor exemption. The blanket skip (pass 21:
-    // top at foot level AND horizontally under the player) was meant to
-    // let the camera skim the ground it stands on, but it exempted the
-    // WHOLE part from the sweep in EVERY direction - including steeply
-    // DOWN, where the anchor->camera segment runs through the baseplate:
-    // the camera glitched under the floor (the owner's "looking right
-    // under the character"). The ground is now occluded like every other
-    // solid. The flat skim case still works through the rule that already
-    // exists: standing on the floor, the anchor center is a full stud
-    // above its top face, so a nearly-horizontal segment never enters the
-    // part - the pass-23 initial-overlap rule reports no contact and the
-    // camera skims freely. Only a segment that actually dips INTO the
-    // floor (steep down-looks) gets pulled up short of its top face. This
-    // is the standard SphereCast technique (a thick raycast from the
-    // anchor toward the desired camera, placed at the hit distance minus
-    // a skin margin) with no "floor you may ignore" carve-out - see the
-    // Unity docs note on SphereCast initial overlap.
-
-    // ── Exact sphere sweep against this one part, in the PART's local
-    // frame (undo rotY - there the part is an axis-aligned box, so the
-    // point-to-box distance is three per-axis gaps; exact for any
-    // rotation, no corner-AABB over-conservatism).
-    const c = Math.cos(rotY), s = Math.sin(rotY);
-    const ax = (ox - px) * c - (oz - pz) * s;
-    const ay = oy - py;
-    const az = (ox - px) * s + (oz - pz) * c;
-    const adx = ndx * c - ndz * s;
-    const ady = ndy;
-    const adz = ndx * s + ndz * c;
-
-    // Squared distance from the sphere center at parameter t to the local
-    // AABB. Convex in t (each axis gap is convex piecewise-linear) - the
-    // searches below rely on it.
-    const distTo2 = (t: number) => {
-      const gx = Math.max(Math.abs(ax + adx * t) - hw, 0);
-      const gy = Math.max(Math.abs(ay + ady * t) - hh, 0);
-      const gz = Math.max(Math.abs(az + adz * t) - hd, 0);
-      return gx * gx + gy * gy + gz * gz;
-    };
-
-    const d0 = distTo2(0);
-    if (d0 > rr) {
-      // Clean start outside the part: a wall in the MIDDLE of the segment
-      // dips the distance below r^2 even when BOTH endpoints are clear
-      // (endpoint-only checks miss exactly those). Locate the valley by
-      // ternary search, then bisect the monotone descent for the first
-      // crossing.
-      let a = 0, b = maxDist;
-      for (let i = 0; i < 40; i++) {
-        const m1 = a + (b - a) / 3;
-        const m2 = b - (b - a) / 3;
-        if (distTo2(m1) <= distTo2(m2)) b = m2; else a = m1;
-      }
-      const tMin = (a + b) / 2;
-      if (distTo2(tMin) <= rr) {
-        let l = 0, h = tMin;
-        for (let i = 0; i < 40; i++) {
-          const m = (l + h) / 2;
-          if (distTo2(m) <= rr) h = m; else l = m;
-        }
-        const tHit = h;
-        if (tHit < clear) clear = Math.max(0.15, tHit);
-      }
-      continue;
-    }
-
-    // Initial overlap (d0 <= r^2): the cast starts already touching this
-    // part (the character pressed tight against a wall - the capsule
-    // radius ~0.24 puts the chest 0.24 from the face while the 0.35
-    // sphere overlaps it). Rule (pass 23): the contact parameter is where
-    // the CENTER path enters the part - the wall face. If the center path
-    // NEVER enters within maxDist (sliding along/away from the face, or
-    // fully buried with the exit beyond the segment), there is NO
-    // contact: pulling the camera to the chest for a wall it never
-    // crosses is exactly the gluing the owner reported.
-    let a = 0, b = maxDist;
-    for (let i = 0; i < 40; i++) {
-      const m1 = a + (b - a) / 3;
-      const m2 = b - (b - a) / 3;
-      if (distTo2(m1) <= distTo2(m2)) b = m2; else a = m1;
-    }
-    const tMin = (a + b) / 2;
-    const dMin = distTo2(tMin);
-    if (dMin > 1e-8) {
-      // The center path never enters the part: no contact (see the note
-      // above) - regardless of whether the sphere separates or stays
-      // overlapped along the whole segment (a wall the segment runs
-      // parallel to never crosses the line).
-      continue;
-    }
-    // The center path enters: the contact is at the center-entry t (the
-    // wall face), found on the monotone descent [0, tMin].
-    {
-      let l = 0, h = tMin;
-      for (let i = 0; i < 40; i++) {
-        const m = (l + h) / 2;
-        if (distTo2(m) <= 1e-8) h = m; else l = m;
-      }
-      const tHit = Math.max(0.15, h);
-      if (tHit < clear) clear = tHit;
-    }
-  }
-  return clear;
-}
-
-/** pass 22/23: retract a camera point to the clear part of the
- *  anchor->camera segment. This is the whole "can't look through solid
- *  objects" rule: sphere-sweep from the anchor toward the point; if
- *  anything camera-opaque blocks the swept segment (or the camera sphere
- *  itself sits inside a solid), pull the point back to just in front of
- *  the first obstruction. The returned point is on the ray from the
- *  anchor, at least CAM_SURFACE_MARGIN short of the first blocker. */
-const MIN_CAMERA_DIST = 0.6; // walk-back floor when the camera is inside a solid
-function retractCameraToClearSegment(
-  camX: number, camY: number, camZ: number,
-  ox: number, oy: number, oz: number,   // anchor
-  parts: CollisionPart[],
-): { x: number; y: number; z: number } {
-  const dx = camX - ox, dy = camY - oy, dz = camZ - oz;
-  const len = Math.hypot(dx, dy, dz);
-  if (len < 1e-6) return { x: camX, y: camY, z: camZ };
-  const ndx = dx / len, ndy = dy / len, ndz = dz / len;
-  // Point check first (Check A): a camera sphere sitting inside a solid
-  // (it "bugged beyond" the wall - spring overshoot, teleport, rule
-  // set_camera_position...) retracts along the line toward the anchor
-  // until clear.
-  let target = len;
-  if (pointInAnySolidPart(camX, camY, camZ, parts)) {
-    // Walk back along the segment toward the anchor until outside every
-    // solid (any wall thickness is covered by a handful of 0.25 steps).
-    let found = false;
-    for (let d = len; d > MIN_CAMERA_DIST; d -= 0.25) {
-      if (!pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts)) {
-        target = d;
-        found = true;
-        break;
-      }
-    }
-    // pass 22 (buried anchor): the ANCHOR itself sits inside a solid (a
-    // covering wall over the chest, the character clipped into geometry).
-    // No clear spot exists between here and the anchor, so "retract
-    // toward the character" has nowhere to land - the old code floored at
-    // MIN_CAMERA_DIST, leaving the camera INSIDE the covering part for as
-    // long as it takes the character to walk out (the boxed-in
-    // look-through). Continue OUTWARD instead: the segment exits the
-    // covering part at some point; land just short of that exit.
-    if (!found) {
-      for (let d = MIN_CAMERA_DIST; d < len; d += 0.1) {
-        if (!pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts)) {
-          target = d;
-          found = true;
-          break;
-        }
-      }
-      if (!found) target = len; // buried the whole way out (fully boxed) - the sweep floors it
-    }
-  }
-  // Segment check (Check B): even when the endpoint is clear, anything
-  // intersecting the swept anchor->camera volume means the camera is
-  // beyond that part - retract to just in front of the FIRST obstruction
-  // (the "touching the invisible line" rule from the owner's spec, now
-  // with thickness and the pass-23 initial-overlap rule).
-  const clear = cameraSegmentClearDistance(ox, oy, oz, ndx, ndy, ndz, target, parts);
-  let safe: number;
-  if (clear >= target) {
-    // Fully clear segment - keep the point exactly where it is (NO margin
-    // subtraction: the margin is clearance for a surface we're being pulled
-    // IN FRONT of, not a tax on free space).
-    safe = target;
-  } else {
-    // Obstructed: sit just in front of the FIRST blocker, margin short of
-    // it. pass 23: the floor is 0.1 (was 0.15) - pressed face-on into a
-    // wall, the capsule keeps the anchor ~0.24 from the face; the camera
-    // at 0.1 then sits ~0.14 IN FRONT of the face, near-clear of it, with
-    // the wall properly in front of the lens (no see-through, and the
-    // 0.15 floor would have pushed it 0.06 PAST the face - inside the
-    // wall, backfaces culled, invisible from inside: the walk-into-a-wall
-    // look-through).
-    safe = Math.max(0.1, clear - CAM_SURFACE_MARGIN);
-  }
-  // ── Final placement validation (pass 24) ──
-  // Degenerate geometry (a grazing corner exit, a wall face meeting the
-  // segment at a hairline angle) can still land the camera with its
-  // CENTER inside a part, or with a wall surface within the RENDER NEAR
-  // PLANE (near = 0.01) - a surface inside the near plane is clipped away
-  // by the renderer and the wall turns invisible right there (the
-  // see-through).
-  //
-  // pass 24 changed WHERE the rescue searches. The pass-23 rescue scanned
-  // from the ANCHOR outward (first clear d from 0.02) - but with the
-  // stood-on-floor exemption gone, a steep down-look lands the intended
-  // spot ~0.1 above the floor top face, and that spot is what must be
-  // KEPT: a from-anchor scan would walk PAST it, up to 2 studs closer to
-  // the character's chest (the head/feet eat most of the segment), i.e.
-  // re-glue the camera to the character exactly as the owner reported in
-  // pass 23. The rescue now NUDGES AROUND the intended spot `safe` (which
-  // the sweep already computed as "in front of the first blocker, margin
-  // short of it" - a sound base):
-  //   1. first check the intended spot's CENTER with the near clearance:
-  //      if only the view-margin sphere is tight but the center is clear,
-  //      KEEP the spot (a hairline gap to a face renders honestly; pulling
-  //      away for it is the gluing);
-  //   2. else step AWAY from the intended spot in 0.02 increments -
-  //      toward the anchor FIRST (higher, away from the floor face), then
-  //      outward if that fails - and take the first spot whose center is
-  //      clear at the near clearance;
-  //   3. else fall back to the pass-23 from-anchor tiers (fully-buried
-  //      segments still need them; see the notes there).
-  {
-    const clearAt = (d: number, radius: number) =>
-      !pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts, radius);
-    if (pointInAnySolidPart(ox + ndx * safe, oy + ndy * safe, oz + ndz * safe, parts, CAM_NEAR_CLEARANCE)) {
-      if (!clearAt(safe, 0.001)) {
-        // Center inside a solid at the intended spot - nudge around it.
-        let placed = -1;
-        // Toward the anchor first (up off the floor face, back from a wall).
-        for (let step = 1; step <= 25 && placed < 0; step++) {
-          const d = safe - 0.02 * step;
-          if (d < 0.02) break;
-          if (clearAt(d, CAM_NEAR_CLEARANCE)) { placed = d; break; }
-        }
-        // Still nothing - try outward (some geometries exit a thin slab
-        // just past the intended spot).
-        if (placed < 0) {
-          for (let step = 1; step <= 25 && placed < 0; step++) {
-            const d = safe + 0.02 * step;
-            if (d > len) break;
-            if (clearAt(d, CAM_NEAR_CLEARANCE)) { placed = d; break; }
-          }
-        }
-        if (placed > 0) {
-          safe = placed;
-        } else {
-          // No nudge works - fall back to the from-anchor tiers (pass 23):
-          // first near-clear d, else first center-clear d, else 0.1 (fully
-          // boxed; it clears the moment the character walks out).
-          let nearClearD = -1;
-          for (let d = 0.02; d <= len; d += 0.02) {
-            if (clearAt(d, CAM_NEAR_CLEARANCE)) { nearClearD = d; break; }
-          }
-          if (nearClearD > 0) {
-            safe = nearClearD;
-          } else {
-            let centerClearD = -1;
-            for (let d = 0.02; d <= len; d += 0.02) {
-              if (clearAt(d, 0.001)) { centerClearD = d; break; }
-            }
-            safe = centerClearD > 0 ? centerClearD : 0.1;
-          }
-        }
-      }
-      // else: only the view-margin sphere is tight, the center is clear -
-      // keep the intended spot (see tier 1).
-    }
-  }
-  return { x: ox + ndx * safe, y: oy + ndy * safe, z: oz + ndz * safe };
-}
 
 // ═══════════════════════════════════════════════════════════════════
 // Build collision parts from the studio store + physics world
@@ -998,6 +641,12 @@ function GamePlayerCharacter({
   const cameraYaw = useRef(0);
   const cameraPitch = useRef(0.5);
   const cameraDist = useRef(12);
+  // pass 25: the popper instance (remembers the previous camera transform
+  // for soft→hard promotion and the look rates for dead reckoning) and the
+  // effective (popped) camera distance. Replaces the pass-21..24 retract
+  // machinery + position spring entirely.
+  const popperRef = useRef(new CameraPopper());
+  const camEffDistRef = useRef(12);
   const cameraDistTarget = useRef(12);
   const isRightDragging = useRef(false);
   const lastMouse = useRef<[number, number]>([0, 0]);
@@ -1024,7 +673,7 @@ function GamePlayerCharacter({
   // ─── Reusable vectors (avoid GC pressure) ───
   const _forward = useRef(new THREE.Vector3());
   const _right = useRef(new THREE.Vector3());
-  const _desiredCamPos = useRef(new THREE.Vector3());
+  const _popperFwd = useRef(new THREE.Vector3()); // pass 25: final camera forward for the popper
   const _desiredLook = useRef(new THREE.Vector3());
   const _dir = useRef(new THREE.Vector3());
   const _shake = useRef(new THREE.Vector3());
@@ -2277,87 +1926,71 @@ function GamePlayerCharacter({
     const desiredY = tpY * (1 - blend) + fpY * blend;
     const desiredZ = tpZ * (1 - blend) + fpZ * blend;
 
-    _desiredCamPos.current.set(desiredX, desiredY, desiredZ);
-
-    // ─── pass 21 camera rebuild ───
-    // The camera is a tiny invisible point on an invisible line to the
-    // torso; "can't look through solid objects" = the torso->camera segment
-    // must be clear (see retractCameraToClearSegment). The worldSettings
-    // flags (cameraFollowCharacter / cameraCharacterLookLock /
-    // cameraCanOrbit / cameraCanLookThroughObjects) all default to the
-    // classic behaviour, so existing worlds are unchanged.
+    // ─── pass 25 camera occlusion — Roblox Popper.lua, ported ───
+    // The camera keeps the classic Roblox formula: position = subject +
+    // direction * distance, with the distance clamped by the popper (see
+    // lib/game-engine/camera-popper.ts). Pull-ins (hard limits, and soft
+    // limits that pass the persistence test) apply INSTANTLY — the Roblox
+    // "pop"; re-extension eases back out so zooming out feels like the old
+    // spring. The pass-21..24 position spring is GONE: a spring chases its
+    // target through walls (the source of the boxed-in lockout that code
+    // kept patching), while a popped distance is safe by construction,
+    // every frame, from the CURRENT anchor.
     const camFlags = useStudioStore.getState().worldSettings;
     const cameraFollow = camFlags.cameraFollowCharacter !== false;
     const cameraLookLock = camFlags.cameraCharacterLookLock !== false;
     const cameraOcclusion = camFlags.cameraCanLookThroughObjects !== false;
-    // pass 23: occlusion runs in FIRST PERSON too (the pass-21/22 code
-    // gated it to blend < 0.5, so in FP there was NO occlusion at all).
-    // The FP camera point sits 0.3 in front of the head; when the
-    // character presses into a wall face-on, that point is INSIDE the
-    // wall and, with nothing checking it, the wall renders invisible from
-    // inside it (the owner's "in first person and pressing into a wall
-    // makes it so you can look through that wall"). The same chest-anchored
-    // retract covers it: the segment chest->fp-point crosses the wall
-    // face, so the point pulls back to just in front of it.
     {
-      const feetY = playerPos.current[1];
-      if (cameraOcclusion) {
-        // Retract the DESIRED point onto the clear part of the segment: if
-        // the point itself is inside a solid, or any solid touches the
-        // invisible torso->camera line, pull it back to just in front of
-        // the first obstruction (never pushed through to a far side).
-        const desiredRetracted = retractCameraToClearSegment(
-          _desiredCamPos.current.x, _desiredCamPos.current.y, _desiredCamPos.current.z,
-          charX, charY, charZ,
-          collisionParts,
-        );
-        _desiredCamPos.current.set(desiredRetracted.x, desiredRetracted.y, desiredRetracted.z);
-      }
-    }
-
-    // ─── Spring-damper toward desired position (smooth, no jitter) ───
-    // ASYMMETRIC (kept from v13.11 - it was the one part of the old
-    // machinery that worked): fast when an obstruction pulls the camera in
-    // (it never lingers inside a wall), gentle when extending back out (no
-    // whip). With cameraFollow off the camera ignores the character
-    // entirely: it stays where it is (a rule can still drive it via the
-    // placeholder camera_position/camera_yaw actions the owner will wire).
-    {
-      if (cameraFollow) {
-        const curDistToChar = Math.hypot(
-          camPosRef.current.x - charX,
-          camPosRef.current.y - charY,
-          camPosRef.current.z - charZ,
-        );
-        const desDistToChar = Math.hypot(
-          _desiredCamPos.current.x - charX,
-          _desiredCamPos.current.y - charY,
-          _desiredCamPos.current.z - charZ,
-        );
-        const pulling = desDistToChar < curDistToChar - 0.001;
-        const springT = pulling ? 1 - Math.exp(-40 * dt) : 1 - Math.exp(-18 * dt);
-        camPosRef.current.lerp(_desiredCamPos.current, springT);
-      }
-    }
-
-    if (cameraFollow) {
-      const feetY = playerPos.current[1];
-
-      // THE GUARANTEE (pass 21): the camera may never END a frame beyond
-      // an obstruction on its own line from the torso. The spring can jump
-      // a whole wall in one frame; instead of pushing the camera out along
-      // some other axis (the old inside-push, which expelled it through the
-      // FAR side and caused the boxed-in lockout), retract it along the
-      // torso->camera ray to the provably-clear segment. One rule, no
-      // exceptions, both point-in-solid and segment-intersection cases.
-      // pass 23: no blend gate - the guarantee holds in first person too.
-      if (cameraOcclusion) {
-        const retracted = retractCameraToClearSegment(
-          camPosRef.current.x, camPosRef.current.y, camPosRef.current.z,
-          charX, charY, charZ,
-          collisionParts,
-        );
-        camPosRef.current.set(retracted.x, retracted.y, retracted.z);
+      const dx = desiredX - charX, dy = desiredY - charY, dz = desiredZ - charZ;
+      const targetDist = Math.hypot(dx, dy, dz);
+      if (targetDist > 1e-6) {
+        const ndx = dx / targetDist, ndy = dy / targetDist, ndz = dz / targetDist;
+        let effDist: number;
+        if (cameraFollow && cameraOcclusion) {
+          const popperParts = collisionCache.collectPopperNear(
+            playerPos.current[0], playerPos.current[1] + 1, playerPos.current[2],
+            physicsWorldRef.current,
+            2 + Math.max(targetDist, cameraDist.current, cameraDistTarget.current),
+          );
+          const charSize = charBodyWorldRef.current?.characterSize ?? DEFAULT_CHARACTER_HITBOX_SIZE;
+          const popped = popperRef.current.compute(
+            charX, charY, charZ, ndx, ndy, ndz, targetDist,
+            (camera as THREE.PerspectiveCamera).fov,
+            (camera as THREE.PerspectiveCamera).aspect,
+            popperParts,
+            playerVelX.current, playerVelY.current, playerVelZ.current,
+            {
+              x: charSize.x / DEFAULT_CHARACTER_HITBOX_SIZE.x,
+              y: charSize.y / DEFAULT_CHARACTER_HITBOX_SIZE.y,
+              z: charSize.z / DEFAULT_CHARACTER_HITBOX_SIZE.z,
+            },
+          );
+          // popper can go negative when the subject itself is inside
+          // geometry — the camera then collapses onto the subject and
+          // clears the moment the character walks out.
+          const clamped = Math.max(0.15, popped);
+          if (blend > 0.7) {
+            // First person: the eye is rigid — apply the clamp instantly in
+            // BOTH directions (an eased eye inside a wall is see-through).
+            effDist = Math.min(clamped, targetDist);
+          } else if (clamped < camEffDistRef.current) {
+            // Hard/soft pull-in: instant (the Roblox pop).
+            effDist = clamped;
+          } else {
+            // Clear again: ease back out toward the desired distance.
+            const goal = Math.min(clamped, targetDist);
+            effDist = camEffDistRef.current + (goal - camEffDistRef.current) * (1 - Math.exp(-8 * dt));
+          }
+        } else {
+          // Occlusion off (or a free camera): no clamp, no pop — exactly
+          // the desired distance, like the old code with occlusion off.
+          effDist = targetDist;
+        }
+        camEffDistRef.current = effDist;
+        if (cameraFollow) {
+          camPosRef.current.set(charX + ndx * effDist, charY + ndy * effDist, charZ + ndz * effDist);
+        }
+        // cameraFollow off: camPosRef stays where it is (free camera).
       }
     }
 
@@ -2409,6 +2042,26 @@ function GamePlayerCharacter({
       camLookRef.current.y + _shake.current.y * 0.3,
       camLookRef.current.z + _shake.current.z * 0.3,
     );
+
+    // ─── pass 25: feed the popper the FINAL camera transform ───
+    // Soft→hard promotion compares against the current camera's near-plane
+    // corners, and the dead-reckoning extrapolation needs the look rates.
+    {
+      const fwd = camera.getWorldDirection(_popperFwd.current);
+      let rx = -fwd.z, ry = 0, rz = fwd.x; // cross(forward, worldUp)
+      const rl = Math.hypot(rx, ry, rz);
+      if (rl < 1e-6) { rx = 1; ry = 0; rz = 0; } else { rx /= rl; rz /= rl; }
+      const ux = ry * fwd.z - rz * fwd.y; // cross(right, forward)
+      const uy = rz * fwd.x - rx * fwd.z;
+      const uz = rx * fwd.y - ry * fwd.x;
+      popperRef.current.notifyCameraPlaced(
+        camera.position.x, camera.position.y, camera.position.z,
+        fwd.x, fwd.y, fwd.z,
+        rx, ry, rz,
+        ux, uy, uz,
+      );
+      popperRef.current.notifyLook(cameraYaw.current, cameraPitch.current, now);
+    }
 
     // ─── FOV kick on sprint (keyboard Shift or mobile SPRINT) ───
     const targetFOV = animationsEnabled && effectiveSprint && effectiveWalking ? 65 : 50;
