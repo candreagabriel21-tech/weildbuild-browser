@@ -211,6 +211,8 @@ export function restoreStudioState(state: StudioProjectState): void {
   useStudioStore.setState({
     objects: repaired,
     objectsVersion: (useStudioStore.getState().objectsVersion || 0) + 1,
+    // pass 26.1: a fresh world load — the explorer collapses every folder.
+    worldLoadNonce: (useStudioStore.getState().worldLoadNonce || 0) + 1,
     joints: deepClone(state.joints),
     worldSettings: migratedWorld,
     physicsSettings: migratedPhysics,

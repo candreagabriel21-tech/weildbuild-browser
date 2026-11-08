@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import * as THREE from 'three';
 import { WeildCodeRule } from './weildcode-types';
-import { getDupeOffset } from './editor-settings';
+import { getDupeOffset, loadEditorSettings, saveEditorSettings } from './editor-settings';
 // v13.4: the store fires WeildCode events (when_destroyed, on_property_change).
 // Circular import is safe: both modules only touch each other INSIDE functions
 // at runtime, never during module initialization.
@@ -571,6 +571,10 @@ export interface StudioStore {
    *  Position/rotation/size-only writes do NOT bump it, so the explorer tree
    *  doesn't re-render while you drag parts (v13.6 editor lag fix). */
   objectsVersion: number;
+  /** pass 26.1: bumped whenever a whole world is (re)loaded — the
+   *  explorer uses it to remount its nodes so every folder comes back
+   * COLLAPSED (user request). */
+  worldLoadNonce: number;
   /** pass 13 (rotate hitbox): bumped ONLY when a part's rotation or size
    *  changes (not position drags). The play-mode collision cache watches it so
    *  the wrench rotate tool updates a block's collider immediately, instead of
@@ -615,6 +619,12 @@ export interface StudioStore {
   /** pass 26: normalize parent/child links — orphaned parts (parent gone)
    *  become visible top-level objects, models drop dead/stale child ids. */
   repairObjectTree: () => void;
+  /** pass 26.1: move objects into a group (parentId) or to the top level
+   *  (null), optionally at a child index. Powers explorer drag-and-drop. */
+  reparentObjects: (ids: string[], parentId: string | null, index?: number) => void;
+  /** pass 26.1: move the (single) selected object up (-1) / down (+1)
+   *  among its siblings. Powers the explorer's arrow-key reordering. */
+  moveSelectionInTree: (direction: -1 | 1) => void;
   deleteSelected: () => void;
   groupSelected: () => void;
   ungroupSelected: () => void;
@@ -827,6 +837,73 @@ export function topMostSelectedIds(objects: Map<string, StudioObject>, selectedI
   return keep;
 }
 
+/** pass 26.1 (user request — better naming): strip copy-number suffixes
+ *  from an object name: "Block (7) (8)" / "Block 7" → "Block". Repeated
+ *  suffixes from the old clone chain collapse in one go. */
+export function stripObjectNameSuffix(name: string): string {
+  let out = name.trim();
+  for (let i = 0; i < 10; i++) {
+    const next = out.replace(/\s*\(\d+\)\s*$/, '').replace(/\s+\d+$/, '').trim();
+    if (next === out || !next) break;
+    out = next;
+  }
+  return out || name.trim();
+}
+
+/** pass 26.1 (user request — better naming): the next free copy name for
+ *  `base` among `objects` — "Block" → "Block 2", "Block 3", … instead of
+ *  the old ever-growing "Block6 (7) (8) … (89)" pile. Old-style names
+ *  ("Block (7)", "Block 7") still count as occupied numbers for their
+ *  base, so renumbering never collides. */
+export function nextObjectName(base: string, objects: Map<string, StudioObject>): string {
+  const clean = stripObjectNameSuffix(base);
+  // Which FAMILY SLOTS are taken? Every object whose name reduces to the
+  // same base occupies its number slot ("Wall" = 1, "Wall 2" = 2,
+  // "Wall (4)" = 4 — old-style names count too, so renumbering never
+  // collides). The first free slot wins: a fresh family starts at the
+  // plain base name, otherwise the first free "base N" from 2 up.
+  const taken = new Set<number>();
+  objects.forEach((o) => {
+    if (stripObjectNameSuffix(o.name) !== clean) return;
+    if (o.name === clean) { taken.add(1); return; }
+    const spaced = /^(.*)\s+(\d+)$/.exec(o.name.trim());
+    if (spaced) { taken.add(parseInt(spaced[2], 10)); return; }
+    const parens = /^(.*)\s*\((\d+)\)$/.exec(o.name.trim());
+    if (parens) taken.add(parseInt(parens[2], 10));
+  });
+  if (!taken.has(1)) return clean;
+  let n = 2;
+  while (taken.has(n)) n++;
+  return `${clean} ${n}`;
+}
+
+/** pass 26.1: rebuild the objects map so ROOT objects iterate in the given
+ *  order (the explorer renders roots in map order). Children keep their
+ *  entries; only the root sequence changes. */
+function reorderRootsInMap(
+  objects: Map<string, StudioObject>,
+  rootOrder: string[],
+): Map<string, StudioObject> {
+  const next = new Map<string, StudioObject>();
+  for (const id of rootOrder) {
+    const o = objects.get(id);
+    if (o) next.set(id, o);
+  }
+  objects.forEach((o, id) => {
+    if (!next.has(id)) next.set(id, o);
+  });
+  return next;
+}
+
+/** pass 26.1: the ids of the root-level objects, in map (= display) order. */
+export function rootOrderOf(objects: Map<string, StudioObject>): string[] {
+  const ids: string[] = [];
+  objects.forEach((o, id) => {
+    if (o.parentId === null) ids.push(id);
+  });
+  return ids;
+}
+
 /** pass 26 (ghost-objects fix): normalizes the parent/child tree both ways.
  *  - A model's children list drops ids that don't exist, or that point at
  *    a different parent (stale listings rendered + dragged objects twice).
@@ -901,12 +978,13 @@ export function computePartsBoundsCenter(parts: StudioPart[]): Vector3 {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
 }
 
-function deepClonePart(part: StudioPart, idOverride?: string, nameOverride?: string, positionOffset?: Vector3): StudioPart {
+function deepClonePart(part: StudioPart, objects: Map<string, StudioObject>, idOverride?: string, nameOverride?: string, positionOffset?: Vector3): StudioPart {
   partCounter++;
   return {
     ...part,
     id: idOverride || generateId(),
-    name: nameOverride || `${part.name} (${partCounter})`,
+    // pass 26.1: the next free copy of the source's BASE name.
+    name: nameOverride || nextObjectName(part.name, objects),
     position: positionOffset
       ? { x: part.position.x + positionOffset.x, y: part.position.y + positionOffset.y, z: part.position.z + positionOffset.z }
       : { ...part.position },
@@ -1103,7 +1181,9 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   screenMessages: [],
   showGrid: false,
   snapToGrid: true,
-  gridSize: 1,
+  // pass 26.1: the snap unit is a saved device setting now.
+  gridSize: loadEditorSettings().snapUnit,
+  worldLoadNonce: 0,
   snapInvert: false,
   showExplorer: true,
   showProperties: true,
@@ -1364,7 +1444,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       const source = newObjects.get(sourceId);
       if (!source) return null;
       if (isPart(source)) {
-        const newPart = deepClonePart(source, undefined, undefined, offset);
+        const newPart = deepClonePart(source, newObjects, undefined, undefined, offset);
         newObjects.set(newPart.id, newPart);
         newIds.push(newPart.id);
         idRemap.set(sourceId, newPart.id);
@@ -1381,7 +1461,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         if (clonedChildren.length === 0) return null;
         const newModel: StudioModel = {
           id: newModelId,
-          name: `${source.name} (${partCounter})`,
+          name: nextObjectName(source.name, newObjects),
           children: clonedChildren,
           parentId: null,
         };
@@ -1402,7 +1482,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       const obj = newObjects.get(id);
       if (!obj) return;
       if (isPart(obj)) {
-        const newObj = deepClonePart(obj, undefined, undefined, offset);
+        const newObj = deepClonePart(obj, newObjects, undefined, undefined, offset);
         newObjects.set(newObj.id, newObj);
         newIds.push(newObj.id);
       } else if ('children' in obj) {
@@ -1553,7 +1633,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       if (seen.has(obj.id)) return;
       seen.add(obj.id);
       if (isPart(obj)) {
-        const newObj = deepClonePart(obj, undefined, undefined, offset);
+        const newObj = deepClonePart(obj, newObjects, undefined, undefined, offset);
         idMap.set(obj.id, newObj.id);
         newObjects.set(newObj.id, newObj);
         newIds.push(newObj.id);
@@ -1564,7 +1644,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         idMap.set(obj.id, newId);
         const newModel: StudioModel = {
           id: newId,
-          name: `${obj.name} (${partCounter})`,
+          name: nextObjectName(obj.name, newObjects),
           children: [], // Will be remapped in second pass
           parentId: null,
         };
@@ -1616,6 +1696,108 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const repaired = repairObjectTreeData(newObjects);
     set({ objects: repaired, selectedIds: topLevelIds.length > 0 ? topLevelIds : newIds });
     state.addConsoleMessage('info', `Pasted ${newIds.length} object(s) from clipboard`);
+  },
+
+  reparentObjects: (ids, parentId, index) => {
+    const state = get();
+    if (ids.length === 0) return;
+    // Only groups can hold children.
+    if (parentId !== null) {
+      const target = state.objects.get(parentId);
+      if (!target || isPart(target)) {
+        state.addConsoleMessage('warn', 'Objects can only be moved into groups.');
+        return;
+      }
+      // Never allow a group to be dropped inside itself or its own subtree.
+      for (const id of ids) {
+        let walker: string | null = parentId;
+        while (walker) {
+          if (walker === id) {
+            state.addConsoleMessage('warn', "A group can't be moved inside itself.");
+            return;
+          }
+          walker = state.objects.get(walker)?.parentId ?? null;
+        }
+      }
+    }
+    // A multi-drag moves the top-most dragged objects (dragging a group
+    // drags its contents with it — a separately dragged child is skipped).
+    const moving = topMostSelectedIds(state.objects, ids);
+    if (moving.length === 0) return;
+    _pushUndo(get, set);
+
+    const newObjects = new Map(state.objects);
+    // 1) detach from the old parent's children list
+    moving.forEach((id) => {
+      const o = newObjects.get(id);
+      if (o?.parentId) {
+        const oldParent = newObjects.get(o.parentId);
+        if (oldParent && 'children' in oldParent) {
+          newObjects.set(oldParent.id, { ...oldParent, children: oldParent.children.filter((c) => c !== id) } as StudioObject);
+        }
+      }
+    });
+    // 2) attach
+    if (parentId === null) {
+      // to the top level — insert at a root position when given, else append.
+      let rootOrder = rootOrderOf(newObjects).filter((id) => !moving.includes(id));
+      if (typeof index === 'number' && index >= 0 && index <= rootOrder.length) {
+        rootOrder = [...rootOrder.slice(0, index), ...moving, ...rootOrder.slice(index)];
+      } else {
+        rootOrder = [...rootOrder, ...moving];
+      }
+      const reordered = reorderRootsInMap(newObjects, rootOrder);
+      moving.forEach((id) => {
+        const o = reordered.get(id);
+        if (o) reordered.set(id, { ...o, parentId: null } as StudioObject);
+      });
+      set({ objects: reorderRootsInMap(reordered, rootOrder), objectsVersion: get().objectsVersion + 1 });
+    } else {
+      const parent = newObjects.get(parentId);
+      if (parent && 'children' in parent) {
+        const children = [...(parent as StudioModel).children.filter((c) => !moving.includes(c))];
+        const at = typeof index === 'number' ? Math.max(0, Math.min(index, children.length)) : children.length;
+        children.splice(at, 0, ...moving);
+        newObjects.set(parentId, { ...parent, children } as StudioObject);
+        moving.forEach((id) => {
+          const o = newObjects.get(id);
+          if (o) newObjects.set(id, { ...o, parentId } as StudioObject);
+        });
+        set({ objects: repairObjectTreeData(newObjects), objectsVersion: get().objectsVersion + 1 });
+      }
+    }
+    state.addConsoleMessage('info', `Moved ${moving.length} object${moving.length > 1 ? 's' : ''} ${parentId === null ? 'to the top level' : 'into "' + (state.objects.get(parentId)?.name ?? 'group') + '"'}.`);
+  },
+
+  moveSelectionInTree: (direction) => {
+    const state = get();
+    const id = state.selectedIds[0];
+    if (!id) return;
+    const obj = state.objects.get(id);
+    if (!obj) return;
+    // Siblings: the parent's children list, or the root order.
+    const siblings = obj.parentId
+      ? ((state.objects.get(obj.parentId) as StudioModel | undefined)?.children ?? [])
+      : rootOrderOf(state.objects);
+    const i = siblings.indexOf(id);
+    const j = i + direction;
+    if (i < 0 || j < 0 || j >= siblings.length) return;
+    _pushUndo(get, set);
+    if (obj.parentId) {
+      const parent = state.objects.get(obj.parentId);
+      if (parent && 'children' in parent) {
+        const children = [...(parent as StudioModel).children];
+        [children[i], children[j]] = [children[j], children[i]];
+        const newObjects = new Map(state.objects);
+        newObjects.set(parent.id, { ...parent, children } as StudioObject);
+        set({ objects: newObjects, objectsVersion: get().objectsVersion + 1 });
+      }
+    } else {
+      // Roots render in map order — rebuild the map with the two swapped.
+      const rootOrder = rootOrderOf(state.objects);
+      [rootOrder[i], rootOrder[j]] = [rootOrder[j], rootOrder[i]];
+      set({ objects: reorderRootsInMap(state.objects, rootOrder), objectsVersion: get().objectsVersion + 1 });
+    }
   },
 
   repairObjectTree: () => {
@@ -1688,7 +1870,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const modelId = generateId();
     const model: StudioModel = {
       id: modelId,
-      name: 'Model',
+      name: nextObjectName('Model', state.objects),
       children: [...state.selectedIds],
       parentId: null,
     };
@@ -1777,7 +1959,8 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const yPos = groundY + size.y / 2;
     const part: StudioPart = {
       id,
-      name: `${type}${partCounter}`,
+      // pass 26.1: number new parts against existing names ("Block 2"…)
+      name: nextObjectName(type, state.objects),
       type,
       position: { x: 0, y: yPos, z: 0 },
       size,
@@ -2223,7 +2406,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set({ loadProgress: { ...lp, physicsPending: pending } });
   },
 
-  setGridSize: (size) => set({ gridSize: Number.isFinite(size) ? Math.min(Math.max(size, 0.1), 100) : 1 }),
+  setGridSize: (size) => {
+    // pass 26.1: 0 is valid (no snapping) and the value is SAVED on this
+    // device (it used to clamp to a 0.1 minimum and reset on reload).
+    const v = Number.isFinite(size) ? Math.min(Math.max(size, 0), 100) : 1;
+    set({ gridSize: v });
+    saveEditorSettings({ snapUnit: v });
+  },
 
   getObjectById: (id) => get().objects.get(id),
 
@@ -2309,6 +2498,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       partRevealLimit: progressive ? 0 : Infinity,
       loadProgress: { active: progressive, total: partCount, mounted: 0 },
       objectsVersion: get().objectsVersion + 1,
+      worldLoadNonce: get().worldLoadNonce + 1,
     });
   },
 
@@ -2595,7 +2785,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const spawnColor = team === 'Blue' ? '#3366cc' : team === 'Red' ? '#cc3333' : '#4a90d9';
     const spawnPart: StudioPart = {
       id,
-      name: 'Spawn_Location',
+      name: nextObjectName('Spawn_Location', get().objects),
       type: 'Spawn',
       // v13.6: spawn spawns exactly at 0, 0.5, 0 - resting on the default
       // baseplate's surface (baseplate at 0,0,0 with height 1 -> top at 0.5)
@@ -2939,6 +3129,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       partRevealLimit: Infinity,
       loadProgress: { active: false, total: 0, mounted: 0 },
       objectsVersion: get().objectsVersion + 1,
+      worldLoadNonce: get().worldLoadNonce + 1,
       pendingPlacement: null,
       _transformGesture: false,
       playState: {

@@ -1,36 +1,45 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// EditorCameraRig (pass 26) — the editor camera is the player's head
+// EditorCameraRig (pass 26, fixed in 26.1) — the camera is your head
 // ═══════════════════════════════════════════════════════════════════
-// Replaces the old OrbitControls. The user's spec:
+// Replaces OrbitControls. The camera IS the player's head (AvatarHead:
+// skin color + face decal) sitting at the camera position, rotated to
+// face wherever you look — invisible from your own viewpoint (you are
+// inside it), exactly the shape multiplayer needs later.
 //
-//   "The camera is the player's head with their face and skin color. It
-//    rotates to face the direction they are looking (this will be great
-//    for multiplayer)."
-//   • WASD or Arrow Keys — move (relative to where you look)
-//   • Left drag — look around
-//   • Right drag — move diagonally (left/right/up/down, screen-space pan)
-//   • Zoom (wheel) — move forward/backwards
-//   • Focus (F on a selection) — orbit that object: the camera is fixed
-//     to it and you look around it (right-drag orbits, wheel zooms)
-//     until you de-select the object, press WASD or any arrow key, or
-//     left drag. Any of those breaks the fix and returns to free fly.
+//   • WASD — move relative to where you look
+//   • Arrow Keys — also move, EXCEPT while an object is selected: then
+//     ArrowUp/ArrowDown reorder the selection in the explorer instead
+//     (the user's tree-reorder shortcut).
+//   • Space / Shift — fly straight up / straight down
+//   • Left drag — look around (drag up = look down, drag down = look up —
+//     the user's requested convention, pass 26.1)
+//   • Right drag — pan diagonally (screen-space left/right/up/down)
+//   • Wheel — move forward/backwards along the view
+//   • Focus (F on a selection) — ONE-SHOT (pass 26.1): glide close to the
+//     object and end up facing it. No lock, no orbit mode — afterwards
+//     you are back in normal free-fly.
 //
-// The head (AvatarHead: skin color + face decal) sits AT the camera and
-// rotates with the look direction. It is invisible from your own
-// viewpoint (single-sided materials backface-cull from inside) but is
-// right there in the scene — multiplayer will render other players'
-// heads exactly where their cameras are, facing where they look.
+// pass 26.1 bug fixes baked in:
+//   • The camera ORIENTATION is absorbed as a full quaternion: while an
+//     external animation moves the camera (the axis gizmo's tween), the
+//     rig stands down for that frame instead of re-projecting yaw/pitch
+//     onto a mid-tween (possibly rolled) orientation — that fight was the
+//     "XYZ axis is bugged when clicking" report.
+//   • `minPolarAngle` exists on the rig object so drei's GizmoHelper
+//     recognizes it as orbit-style and RESETS camera.up after its tween.
+//   • Presses in the bottom-right corner (the axis gizmo) never start a
+//     look-drag.
+//   • The camera state survives remounts in a module-level cache (Test
+//     Play unmounts the editor canvas) — re-entering the editor no longer
+//     snaps you to the default "looking down at the baseplate" view.
 //
-// Compatibility: drei's TransformControls, the face-resize handles,
+// Compatibility: TransformControls, the face-resize handles,
 // PhysicsSimulation and the axis gizmo all talk to "the controls"
-// (state.controls / the orbitControlsRef). This rig registers itself as
-// the default controls with the OrbitControls-shaped surface they use:
-// `.enabled` (drag/play freezes the rig), `.target` (a Vector3) and
-// `.update()`. External camera animations (the axis gizmo's tween) are
-// ABSORBED: any frame where someone else moved the camera, the rig
-// adopts the new position + orientation instead of snapping it back.
+// (state.controls / orbitControlsRef). The rig registers itself as the
+// default controls with the OrbitControls-shaped surface they use:
+// `.enabled` (drag/play freezes the rig), `.target`, `.update()`.
 
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -42,12 +51,13 @@ import { pointerPressTargetsGizmo, editorGizmoInteractionActive } from '@/lib/ga
 
 const LOOK_SENSITIVITY = 0.0045; // radians per pixel of drag
 const PAN_STUDS_PER_PIXEL = 0.04; // right-drag pan speed
-const MOVE_SPEED = 20; // studs per second (WASD / arrows)
+const MOVE_SPEED = 20; // studs per second (WASD)
 const MOVE_SMOOTHING = 12; // velocity approach rate (1/s)
 const DOLLY_STUDS_PER_WHEEL_UNIT = 0.03; // wheel dolly (forward/backwards)
-const FOCUS_MIN_DIST = 1;
-const FOCUS_MAX_DIST = 300;
 const FOCUS_FLY_SECONDS = 0.35;
+/** The axis gizmo lives in this corner (margin 80px + the axes). Presses
+ *  inside it belong to the gizmo, never to a look-drag. */
+const GIZMO_CORNER_PX = 110;
 
 function clampPitch(p: number): number {
   return Math.min(1.55, Math.max(-1.55, p));
@@ -75,6 +85,18 @@ function groupCenter(objects: Map<string, StudioObject>, id: string): THREE.Vect
   return c.multiplyScalar(1 / n);
 }
 
+// ─── Session camera cache (pass 26.1) ───
+// Test Play unmounts the editor canvas; without this, remounting reset
+// the view to the default "high above the baseplate, looking down" shot —
+// the "when you're looking up and enter first person, it looks down"
+// report. Module scope, so it survives unmount/remount within the tab.
+const sessionCamera = {
+  pos: new THREE.Vector3(20, 15, 20),
+  yaw: 0,
+  pitch: 0,
+  has: false,
+};
+
 interface RigState {
   pos: THREE.Vector3;
   yaw: number;
@@ -82,28 +104,33 @@ interface RigState {
   vel: THREE.Vector3;
   keys: Set<string>;
   drag: null | { button: 0 | 2; lastX: number; lastY: number };
-  focus: null | {
-    id: string;
-    center: THREE.Vector3;
-    dist: number;
-    anim: null | { t: number; fromPos: THREE.Vector3; toPos: THREE.Vector3 };
+  /** The one-shot focus glide (F key): position + orientation eased over
+   *  FOCUS_FLY_SECONDS, then the rig resumes free-fly from there. */
+  focusAnim: null | {
+    t: number;
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    fromQuat: THREE.Quaternion;
+    toQuat: THREE.Quaternion;
   };
   lastFocusNonce: number;
   wrotePos: THREE.Vector3;
+  wroteQuat: THREE.Quaternion;
   initialized: boolean;
 }
 
 function makeRigState(): RigState {
   return {
-    pos: new THREE.Vector3(20, 15, 20),
-    yaw: 0,
-    pitch: 0,
+    pos: sessionCamera.pos.clone(),
+    yaw: sessionCamera.yaw,
+    pitch: sessionCamera.pitch,
     vel: new THREE.Vector3(),
     keys: new Set<string>(),
     drag: null,
-    focus: null,
+    focusAnim: null,
     lastFocusNonce: 0,
-    wrotePos: new THREE.Vector3(20, 15, 20),
+    wrotePos: sessionCamera.pos.clone(),
+    wroteQuat: new THREE.Quaternion(),
     initialized: false,
   };
 }
@@ -118,9 +145,12 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
   const stRef = useRef<RigState | null>(null);
 
   // ── The controls object (OrbitControls-shaped surface) ──
+  // minPolarAngle exists on purpose: drei's GizmoHelper treats controls
+  // that have it as orbit-style and RESETS camera.up after its tween.
   const rig = useMemo(() => ({
     enabled: true,
     target: new THREE.Vector3(),
+    minPolarAngle: 0,
     update: (_delta?: number) => {
       /* nothing to update — the rig drives the camera in useFrame */
     },
@@ -137,7 +167,8 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     };
   }, [rig, set, controlsRef]);
 
-  // ── Keyboard: WASD / arrows move; movement keys + Escape leave focus ──
+  // ── Keyboard: WASD moves, Space/Shift fly vertically, arrows yield to
+  //    the explorer's tree-reorder while a selection exists ──
   useEffect(() => {
     if (!stRef.current) stRef.current = makeRigState();
     const st = stRef.current;
@@ -145,24 +176,19 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       const el = document.activeElement as HTMLElement | null;
       return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     };
-    const isMoveKey = (code: string) =>
-      code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' || code.startsWith('Arrow');
+    const isCameraKey = (code: string) =>
+      code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD'
+      || code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight'
+      || code.startsWith('Arrow');
     const onDown = (e: KeyboardEvent) => {
       if (isTyping() || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!isMoveKey(e.code)) {
-        if (e.code === 'Escape' && st.focus) {
-          st.focus = null;
-          st.pos.copy(camera.position);
-        }
-        return;
-      }
-      // Any movement key breaks the focus fix (user spec).
-      if (st.focus) {
-        st.focus = null;
-        st.pos.copy(camera.position);
-      }
+      if (!isCameraKey(e.code)) return;
+      // pass 26.1: with a selection, the vertical arrows belong to the
+      // explorer's move-up/down-in-tree shortcut — don't move the camera.
+      if (e.code.startsWith('Arrow') && useStudioStore.getState().selectedIds.length > 0) return;
       st.keys.add(e.code);
-      e.preventDefault(); // arrows must not scroll the page
+      if (st.focusAnim) st.focusAnim = null; // input cancels the focus glide
+      e.preventDefault(); // arrows/space must not scroll the page
     };
     const onUp = (e: KeyboardEvent) => { st.keys.delete(e.code); };
     const onBlur = () => { st.keys.clear(); };
@@ -176,7 +202,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     };
   }, [camera]);
 
-  // ── Pointer: left drag looks, right drag pans (or orbits in focus) ──
+  // ── Pointer: left drag looks, right drag pans ──
   useEffect(() => {
     if (!stRef.current) stRef.current = makeRigState();
     const st = stRef.current;
@@ -195,20 +221,22 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       return pointerPressTargetsGizmo(raycaster.ray);
     };
 
+    /** True when the press is in the bottom-right axis-gizmo corner. */
+    const pressInGizmoCorner = (e: PointerEvent): boolean => {
+      const rect = canvas.getBoundingClientRect();
+      return (rect.right - e.clientX) < GIZMO_CORNER_PX
+        && (rect.bottom - e.clientY) < GIZMO_CORNER_PX;
+    };
+
     const onDown = (e: PointerEvent) => {
       if (!rig.enabled) return;
       if (e.button !== 0 && e.button !== 2) return;
       if (useStudioStore.getState().playState.isPlaying) return;
-      // Never steal presses that belong to a move/rotate gizmo or a
-      // face-resize handle.
-      if (editorGizmoInteractionActive() || pressTargetsOverlay(e)) return;
-      if (e.button === 0 && st.focus) {
-        // Left drag breaks the focus fix (user spec).
-        st.focus = null;
-        st.pos.copy(camera.position);
-        return;
-      }
+      // Never steal presses that belong to a move/rotate gizmo, a
+      // face-resize handle, or the corner axis gizmo.
+      if (editorGizmoInteractionActive() || pressTargetsOverlay(e) || pressInGizmoCorner(e)) return;
       st.drag = { button: e.button as 0 | 2, lastX: e.clientX, lastY: e.clientY };
+      if (st.focusAnim) st.focusAnim = null;
       if (e.button === 2) e.preventDefault();
     };
 
@@ -220,16 +248,12 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       st.drag.lastY = e.clientY;
 
       if (st.drag.button === 0) {
-        // Look around (free-fly look).
+        // Look around. pass 26.1 (user request): dragging UP looks DOWN
+        // and dragging DOWN looks UP (pitch follows the mouse delta).
         st.yaw -= dx * LOOK_SENSITIVITY;
-        st.pitch = clampPitch(st.pitch - dy * LOOK_SENSITIVITY);
-      } else if (st.focus) {
-        // Focus mode: right drag orbits the focused object.
-        if (st.focus.anim) st.focus.anim = null;
-        st.yaw -= dx * LOOK_SENSITIVITY;
-        st.pitch = clampPitch(st.pitch - dy * LOOK_SENSITIVITY);
+        st.pitch = clampPitch(st.pitch + dy * LOOK_SENSITIVITY);
       } else {
-        // Free-fly pan: screen-space left/right + up/down.
+        // Pan: screen-space left/right + up/down.
         const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
         const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
         st.pos.addScaledVector(right, -dx * PAN_STUDS_PER_PIXEL);
@@ -242,13 +266,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     const onWheel = (e: WheelEvent) => {
       if (!rig.enabled) return;
       e.preventDefault();
-      if (st.focus) {
-        // Zoom toward/away from the focused object.
-        if (st.focus.anim) st.focus.anim = null;
-        const factor = Math.exp(THREE.MathUtils.clamp(e.deltaY, -400, 400) * -0.0016);
-        st.focus.dist = THREE.MathUtils.clamp(st.focus.dist * factor, FOCUS_MIN_DIST, FOCUS_MAX_DIST);
-        return;
-      }
+      if (st.focusAnim) st.focusAnim = null;
       // Dolly: move forward/backwards along the look direction.
       const amount = THREE.MathUtils.clamp(e.deltaY, -400, 400) * -DOLLY_STUDS_PER_WHEEL_UNIT;
       const fwd = dirFromYawPitch(st.yaw, st.pitch, new THREE.Vector3());
@@ -274,32 +292,45 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
   // ── Frame update ──
   const _fwd = useMemo(() => new THREE.Vector3(), []);
   const _right = useMemo(() => new THREE.Vector3(), []);
-  const _up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const _worldUp = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const _wish = useMemo(() => new THREE.Vector3(), []);
   const _euler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
+  const _m4 = useMemo(() => new THREE.Matrix4(), []);
 
   useFrame((_, delta) => {
     if (!stRef.current) stRef.current = makeRigState();
     const st = stRef.current;
     if (!st.initialized) {
-      // Point the camera at the world origin on the first frame.
       st.initialized = true;
-      const look = new THREE.Vector3(0, 3, 0).sub(st.pos).normalize();
-      st.pitch = Math.asin(THREE.MathUtils.clamp(look.y, -1, 1));
-      st.yaw = Math.atan2(-look.x, -look.z);
+      if (sessionCamera.has) {
+        // Continue where the editor left off (Test Play remount).
+        st.wrotePos.copy(camera.position);
+        st.wroteQuat.copy(camera.quaternion);
+      } else {
+        // First mount this session: look at the world origin.
+        const look = new THREE.Vector3(0, 3, 0).sub(st.pos).normalize();
+        st.pitch = Math.asin(THREE.MathUtils.clamp(look.y, -1, 1));
+        st.yaw = Math.atan2(-look.x, -look.z);
+      }
     }
 
-    // Absorb external camera moves (the axis gizmo tweens the camera
-    // directly). If someone else moved it since our last write, adopt the
-    // new position + orientation instead of snapping it back.
-    if (!st.focus && !camera.position.equals(st.wrotePos)) {
+    // ── Absorb external camera moves (the axis gizmo tweens the camera
+    //    directly). If someone else moved/rotated it since our last
+    //    write, adopt the new transform AND STAND DOWN this frame —
+    //    writing our own yaw/pitch projection mid-tween used to fight
+    //    the tween (rolled intermediates) and left the view wrong.
+    const externalMove = !st.focusAnim
+      && (!camera.position.equals(st.wrotePos) || !camera.quaternion.equals(st.wroteQuat));
+    if (externalMove) {
       st.pos.copy(camera.position);
-      const f = dirFromYawPitch(0, 0, _fwd).set(0, 0, -1).applyQuaternion(camera.quaternion);
+      const f = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
       st.pitch = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
       st.yaw = Math.atan2(-f.x, -f.z);
+      st.vel.set(0, 0, 0);
     }
 
-    // Focus requests (F on a selection — the store's cameraFocusRequest).
+    // ── Focus requests (F on a selection) — pass 26.1: ONE-SHOT glide:
+    //    come close to the object and end up facing it, then free-fly.
     const req = useStudioStore.getState().cameraFocusRequest;
     if (req && req.nonce !== st.lastFocusNonce) {
       st.lastFocusNonce = req.nonce;
@@ -315,17 +346,21 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
         radius = 8;
       }
       if (center) {
-        const dist = Math.max(radius * 2.5, 6);
-        const fwd = dirFromYawPitch(st.yaw, st.pitch, _fwd);
-        st.focus = {
-          id: req.id,
-          center,
-          dist,
-          anim: {
-            t: 0,
-            fromPos: camera.position.clone(),
-            toPos: center.clone().addScaledVector(fwd, dist),
-          },
+        const dist = THREE.MathUtils.clamp(Math.max(radius * 2.5, 6), 4, 120);
+        // Approach along the line you are already on, so focusing never
+        // swings you around to the far side of the object.
+        const dir = camera.position.clone().sub(center);
+        if (dir.lengthSq() < 0.001) dir.set(1, 0.6, 1);
+        dir.normalize();
+        const toPos = center.clone().addScaledVector(dir, dist);
+        // Face the object (standard up — roll-free, like the gizmo).
+        _m4.lookAt(toPos, center, _worldUp);
+        st.focusAnim = {
+          t: 0,
+          fromPos: camera.position.clone(),
+          toPos,
+          fromQuat: camera.quaternion.clone(),
+          toQuat: new THREE.Quaternion().setFromRotationMatrix(_m4),
         };
       }
     }
@@ -339,40 +374,37 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       return;
     }
 
-    if (st.focus) {
-      // Leaving focus when the focused object is de-selected (user spec).
-      if (!useStudioStore.getState().selectedIds.includes(st.focus.id)) {
-        st.focus = null;
-        st.pos.copy(camera.position);
-      }
-    }
-
-    if (st.focus) {
-      const f = st.focus;
-      if (f.anim) {
-        // Ease to the orbit position, keeping the current view direction.
-        f.anim.t = Math.min(1, f.anim.t + delta / FOCUS_FLY_SECONDS);
-        const ease = 1 - Math.pow(1 - f.anim.t, 3);
-        camera.position.lerpVectors(f.anim.fromPos, f.anim.toPos, ease);
-        if (f.anim.t >= 1) f.anim = null;
-      } else {
-        const fwd = dirFromYawPitch(st.yaw, st.pitch, _fwd);
-        camera.position.copy(f.center).addScaledVector(fwd, f.dist);
-      }
-      camera.lookAt(f.center);
-      // Keep the free-fly state synced so leaving focus is seamless.
+    if (st.focusAnim) {
+      const anim = st.focusAnim;
+      anim.t = Math.min(1, anim.t + delta / FOCUS_FLY_SECONDS);
+      const ease = 1 - Math.pow(1 - anim.t, 3);
+      camera.position.lerpVectors(anim.fromPos, anim.toPos, ease);
+      camera.quaternion.slerpQuaternions(anim.fromQuat, anim.toQuat, ease);
+      // Stay synced so any input canceling the glide is seamless.
       st.pos.copy(camera.position);
+      if (anim.t >= 1) {
+        const f = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        st.pitch = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
+        st.yaw = Math.atan2(-f.x, -f.z);
+        st.focusAnim = null;
+      }
+    } else if (externalMove) {
+      // An external animation (axis gizmo) owns the camera this frame —
+      // already absorbed above; do not write anything back.
     } else {
-      // WASD / arrows with smoothed velocity.
+      // Free-fly: WASD / arrows + Space/Shift vertical, smoothed velocity.
       const fwd = dirFromYawPitch(st.yaw, st.pitch, _fwd);
-      _right.crossVectors(fwd, _up).normalize();
+      _right.crossVectors(fwd, _worldUp).normalize();
       _wish.set(0, 0, 0);
       const f = (st.keys.has('KeyW') ? 1 : 0) - (st.keys.has('KeyS') ? 1 : 0)
         + (st.keys.has('ArrowUp') ? 1 : 0) - (st.keys.has('ArrowDown') ? 1 : 0);
       const r = (st.keys.has('KeyD') ? 1 : 0) - (st.keys.has('KeyA') ? 1 : 0)
         + (st.keys.has('ArrowRight') ? 1 : 0) - (st.keys.has('ArrowLeft') ? 1 : 0);
-      if (f !== 0 || r !== 0) {
-        _wish.addScaledVector(fwd, f).addScaledVector(_right, r);
+      // pass 26.1: Space flies up, Shift flies down.
+      const u = (st.keys.has('Space') ? 1 : 0)
+        - ((st.keys.has('ShiftLeft') ? 1 : 0) + (st.keys.has('ShiftRight') ? 1 : 0));
+      if (f !== 0 || r !== 0 || u !== 0) {
+        _wish.addScaledVector(fwd, f).addScaledVector(_right, r).addScaledVector(_worldUp, u);
         if (_wish.lengthSq() > 1) _wish.normalize();
         _wish.multiplyScalar(MOVE_SPEED);
       }
@@ -385,7 +417,12 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     }
 
     st.wrotePos.copy(camera.position);
-    // Legacy `.target` consumers (focus framing used to read it).
+    st.wroteQuat.copy(camera.quaternion);
+    // Session cache (survives Test Play remounts) + legacy `.target`.
+    sessionCamera.pos.copy(camera.position);
+    sessionCamera.yaw = st.yaw;
+    sessionCamera.pitch = st.pitch;
+    sessionCamera.has = true;
     dirFromYawPitch(st.yaw, st.pitch, _fwd);
     rig.target.copy(camera.position).addScaledVector(_fwd, 8);
 

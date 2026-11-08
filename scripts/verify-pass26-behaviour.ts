@@ -8,7 +8,7 @@
  *
  * Run:  npx tsx scripts/verify-pass26-behaviour.ts   (from platform/)
  */
-import { useStudioStore, topMostSelectedIds, repairObjectTreeData } from '../src/lib/studio-store';
+import { useStudioStore, topMostSelectedIds, repairObjectTreeData, nextObjectName, stripObjectNameSuffix, rootOrderOf } from '../src/lib/studio-store';
 import { pickAutoSlot, isAutoDraftId, AUTO_SAVE_SLOT_COUNT } from '../src/lib/local-drafts';
 import { computeSkyLighting, horizonFade } from '../src/components/studio/SkySystem';
 
@@ -236,3 +236,90 @@ console.log('\n=== 4. Day/night lighting (pure model) ===');
     horizonFade(-1) === 0 && horizonFade(1) === 1 && near(horizonFade(0), 0.5, 1e-9));
 }
 
+
+// ═══════════════════════════════════════════════════════════════════
+console.log('\n=== 5. pass 26.1: naming, drag-drop reparent, tree reorder, snap 0 ===');
+{
+  const mkPart = (id: string, parentId: string | null, name = id) => ({
+    id, name, type: 'Block' as const, parentId,
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 },
+    color: '#fff', material: 'Plastic' as const, transparency: 0, reflectance: 0,
+    anchored: true, canCollide: true, friction: 0.5, elasticity: 0.2, density: 1,
+  });
+  const mkGroup = (id: string, parentId: string | null, children: string[]) =>
+    ({ id, name: id, children, parentId, position: { x: 0, y: 0, z: 0 } });
+  const setup = (objs: Array<[string, any]>, selected: string[] = []) =>
+    useStudioStore.setState({ objects: new Map(objs), selectedIds: selected, clipboard: null } as any);
+
+  // naming
+  check('naming: strips "(N)" and " N" (repeatedly)',
+    stripObjectNameSuffix('Block (7) (8)') === 'Block' && stripObjectNameSuffix('Block 7') === 'Block' && stripObjectNameSuffix('House 21A') === 'House 21A');
+  {
+    const family = new Map<string, any>([
+      ['a', mkPart('a', null, 'Block')], ['b', mkPart('b', null, 'Block 2')], ['c', mkPart('c', null, 'Block (7)')],
+    ]);
+    check('naming: first free family slot (Block → 3)', nextObjectName('Block', family) === 'Block 3');
+    check('naming: fresh family starts at the plain name', nextObjectName('Sphere', family) === 'Sphere');
+  }
+  {
+    setup([['p1', mkPart('p1', null, 'Wall')], ['p2', mkPart('p2', null, 'Wall 2')]], ['p1']);
+    useStudioStore.getState().duplicateSelected();
+    const names = Array.from(useStudioStore.getState().objects.values()).map((o: any) => o.name).sort();
+    check('dupe → "Wall 3" (no more "(n)" pile-up)', JSON.stringify(names) === JSON.stringify(['Wall', 'Wall 2', 'Wall 3']), JSON.stringify(names));
+  }
+  {
+    useStudioStore.setState({ objects: new Map() } as any);
+    useStudioStore.getState().addPart('Block');
+    useStudioStore.getState().addPart('Block');
+    useStudioStore.getState().addPart('Block');
+    const added = Array.from(useStudioStore.getState().objects.values()).map((o: any) => o.name).sort();
+    check('addPart → Block, Block 2, Block 3', JSON.stringify(added) === JSON.stringify(['Block', 'Block 2', 'Block 3']), JSON.stringify(added));
+  }
+
+  // drag-drop reparent (the store action the explorer drives)
+  {
+    setup([
+      ['g1', mkGroup('g1', null, ['p1'])], ['p1', mkPart('p1', 'g1')], ['p9', mkPart('p9', null)],
+    ]);
+    useStudioStore.getState().reparentObjects(['p9'], 'g1');
+    let s = useStudioStore.getState();
+    check('reparent: into a group', (s.objects.get('p9') as any).parentId === 'g1' && (s.objects.get('g1') as any).children.includes('p9'));
+    useStudioStore.getState().reparentObjects(['p9'], null);
+    s = useStudioStore.getState();
+    check('reparent: back out to the top level', (s.objects.get('p9') as any).parentId === null && !(s.objects.get('g1') as any).children.includes('p9'));
+    setup([
+      ['ga', mkGroup('ga', null, ['gb'])], ['gb', mkGroup('gb', 'ga', ['p1'])], ['p1', mkPart('p1', 'gb')],
+    ]);
+    useStudioStore.getState().reparentObjects(['ga'], 'gb');
+    check('reparent: group into its own descendant is rejected', (useStudioStore.getState().objects.get('ga') as any).parentId === null);
+  }
+
+  // arrow-key reordering
+  {
+    setup([
+      ['g', mkGroup('g', null, ['a', 'b', 'c'])],
+      ['a', mkPart('a', 'g')], ['b', mkPart('b', 'g')], ['c', mkPart('c', 'g')],
+    ], ['a']);
+    useStudioStore.getState().moveSelectionInTree(1);
+    check('arrow down swaps siblings', JSON.stringify((useStudioStore.getState().objects.get('g') as any).children) === JSON.stringify(['b', 'a', 'c']));
+    useStudioStore.getState().moveSelectionInTree(-1);
+    check('arrow up swaps back', JSON.stringify((useStudioStore.getState().objects.get('g') as any).children) === JSON.stringify(['a', 'b', 'c']));
+    setup([['r1', mkPart('r1', null)], ['r2', mkPart('r2', null)], ['r3', mkPart('r3', null)]], ['r1']);
+    useStudioStore.getState().moveSelectionInTree(1);
+    check('root-level reorder changes display order', JSON.stringify(rootOrderOf(useStudioStore.getState().objects)) === JSON.stringify(['r2', 'r1', 'r3']));
+    setup([['g', mkGroup('g', null, ['a', 'b'])], ['a', mkPart('a', 'g')], ['b', mkPart('b', 'g')]], ['a']);
+    useStudioStore.getState().moveSelectionInTree(-1);
+    check('arrow up at the top is a no-op', JSON.stringify((useStudioStore.getState().objects.get('g') as any).children) === JSON.stringify(['a', 'b']));
+  }
+
+  // snap unit: 0 is a legal stored value (free movement)
+  {
+    useStudioStore.getState().setGridSize(0);
+    check('snap unit 0 stores as 0', useStudioStore.getState().gridSize === 0);
+    useStudioStore.getState().setGridSize(1);
+  }
+}
+
+console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed`);
+if (fail > 0) { console.log('FAILURES:\n' + failures.map(f => `  - ${f}`).join('\n')); }
+process.exit(fail > 0 ? 1 : 0);

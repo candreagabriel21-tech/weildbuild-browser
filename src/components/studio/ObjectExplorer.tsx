@@ -1,6 +1,6 @@
 'use client';
 
-import { useStudioStore, isPart, StudioObject, StudioPart } from '@/lib/studio-store';
+import { useStudioStore, isPart, StudioObject, StudioPart, rootOrderOf, topMostSelectedIds } from '@/lib/studio-store';
 import {
   Box, Circle, Triangle, Cylinder, MapPin,
   FolderTree, FolderClosed, FolderOpen,
@@ -8,7 +8,7 @@ import {
   Trash2, Copy, Group, Ungroup, Zap,
   TreeDeciduous, Waves,
   User, Backpack, Layout, Wrench,
-  Eye, EyeOff,
+  Eye, EyeOff, Search, GripVertical,
 } from 'lucide-react';
 import { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -39,9 +39,15 @@ function getObjectIcon(obj: StudioObject, expanded?: boolean) {
 // changes (booleans) - all actions come from getState() calls inside the
 // handlers, which are free.
 const TreeNode = memo(function TreeNode({ obj, depth, isSelected }: { obj: StudioObject; depth: number; isSelected: boolean }) {
-  const [expanded, setExpanded] = useState(true);
+  // pass 26.1 (user request): folders start COLLAPSED. Remounting on
+  // worldLoadNonce (see the key= at the render sites) re-collapses every
+  // folder whenever a world is (re)loaded.
+  const [expanded, setExpanded] = useState(false);
   const [showContext, setShowContext] = useState(false);
   const contextRef = useRef<HTMLDivElement>(null);
+  // pass 26.1: drag-and-drop reparenting. 'into' = highlight as a drop
+  // folder (groups), 'after' = insert next to this part.
+  const [dropHint, setDropHint] = useState<null | 'into' | 'after'>(null);
 
   // Children of a group, resolved from the store. LEAF PARTS subscribe to
   // nothing here (the selector returns a STABLE shared empty array) - so
@@ -77,21 +83,76 @@ const TreeNode = memo(function TreeNode({ obj, depth, isSelected }: { obj: Studi
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showContext]);
 
+  const handleClick = useCallback((e: React.MouseEvent) => { e.stopPropagation(); useStudioStore.getState().selectObject(obj.id, e.shiftKey || e.ctrlKey || e.metaKey); }, [obj.id]);
+  const handleContextMenu = useCallback((e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); setShowContext(true); }, []);
+
+  // ── pass 26.1: drag-and-drop ──
   const isGroup = !isPart(obj) && 'children' in obj;
   const hasChildren = isGroup && obj.children.length > 0;
   const children = hasChildren ? objects : [];
+  // Dragging a SELECTED object drags the whole (top-most) selection.
+  const draggedIds = (e: React.DragEvent) => {
+    const s = useStudioStore.getState();
+    const raw = e.dataTransfer.getData('application/x-wb-objects');
+    if (raw) { try { return JSON.parse(raw) as string[]; } catch { /* fall through */ } }
+    return s.selectedIds.includes(obj.id) ? topMostSelectedIds(s.objects, s.selectedIds) : [obj.id];
+  };
 
-  const handleClick = useCallback((e: React.MouseEvent) => { e.stopPropagation(); useStudioStore.getState().selectObject(obj.id, e.shiftKey || e.ctrlKey || e.metaKey); }, [obj.id]);
-  const handleContextMenu = useCallback((e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); setShowContext(true); }, []);
+  const handleDragStart = useCallback((e: React.DragEvent) => {
+    const s = useStudioStore.getState();
+    const ids = s.selectedIds.includes(obj.id) ? topMostSelectedIds(s.objects, s.selectedIds) : [obj.id];
+    e.dataTransfer.setData('application/x-wb-objects', JSON.stringify(ids));
+    e.dataTransfer.setData('text/plain', ids.join(','));
+    e.dataTransfer.effectAllowed = 'move';
+  }, [obj.id]);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('application/x-wb-objects')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setDropHint(isGroup ? 'into' : 'after');
+  }, [isGroup]);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHint(null);
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropHint(null);
+    const ids = draggedIds(e);
+    if (ids.length === 0 || ids.includes(obj.id)) return;
+    const s = useStudioStore.getState();
+    if (isGroup) {
+      // into the group, at the end
+      s.reparentObjects(ids, obj.id);
+    } else if (obj.parentId) {
+      // next to this part, inside its group
+      const parent = s.objects.get(obj.parentId);
+      const idx = parent && 'children' in parent ? parent.children.indexOf(obj.id) + 1 : undefined;
+      s.reparentObjects(ids, obj.parentId, idx);
+    } else {
+      // next to this part, at the top level
+      const idx = rootOrderOf(s.objects).indexOf(obj.id) + 1;
+      s.reparentObjects(ids, null, idx);
+    }
+  }, [obj.id, obj.parentId, isGroup]);
 
   return (
     <div>
       <div
-        className={`flex items-center gap-1 py-1 px-2 cursor-pointer group transition-colors ${isSelected ? 'bg-emerald-500/20 text-emerald-300 border-l-2 border-emerald-400' : 'text-white/60 hover:bg-white/5 hover:text-white/80 border-l-2 border-transparent'}`}
+        draggable
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`flex items-center gap-1 py-1 px-2 cursor-pointer group transition-colors border-l-2 ${isSelected ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400' : 'text-white/60 hover:bg-white/5 hover:text-white/80 border-transparent'} ${dropHint === 'into' ? '!bg-amber-500/20 border-amber-400' : ''} ${dropHint === 'after' ? 'border-b-2 border-b-amber-400/70' : ''}`}
         style={{ paddingLeft: `${depth * 16 + 8}px` }}
         onClick={handleClick}
         onContextMenu={handleContextMenu}
       >
+        <GripVertical className="w-2.5 h-2.5 text-white/15 shrink-0 group-hover:text-white/30" />
         {hasChildren ? (
           <button onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} className="text-white/30 hover:text-white/60">
             {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -132,7 +193,7 @@ const TreeNode = memo(function TreeNode({ obj, depth, isSelected }: { obj: Studi
       )}
       {expanded && hasChildren && (
         <div className="ml-3 border-l border-white/10">{children.map((child) => (
-          <TreeNode key={child.id} obj={child} depth={depth + 1} isSelected={selectedChildIds.has(child.id)} />
+          <TreeNode key={`${child.id}-${useStudioStore.getState().worldLoadNonce}`} obj={child} depth={depth + 1} isSelected={selectedChildIds.has(child.id)} />
         ))}</div>
       )}
     </div>
@@ -199,10 +260,15 @@ export function ObjectExplorer() {
   // tree no longer re-renders on every drag frame. That re-render was a big
   // part of the "moving/resizing objects is laggy" problem on large maps.
   const objectsVersion = useStudioStore((s) => s.objectsVersion);
+  // pass 26.1: bumped on every world (re)load — folded into the node keys
+  // below so the whole tree remounts and every folder comes back COLLAPSED.
+  const worldLoadNonce = useStudioStore((s) => s.worldLoadNonce);
   const objects = useStudioStore.getState().objects;
   const treeInstances = useStudioStore((s) => s.treeInstances);
   const waterBodies = useStudioStore((s) => s.waterBodies);
   const selectedIds = useStudioStore((s) => s.selectedIds);
+  // pass 26.1 (user request): search bar.
+  const [search, setSearch] = useState('');
 
   const allObjects = Array.from(objects.values());
   // v1.1 FIX: groups (StudioModel) now appear in the explorer. The old filter
@@ -226,6 +292,20 @@ export function ObjectExplorer() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // pass 26.1 (user request): with an object selected, the vertical
+      // arrows move it up/down among its siblings (the editor camera
+      // yields the arrows to this while a selection exists). WASD still
+      // flies the camera.
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const el = document.activeElement as HTMLElement | null;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+        if (useStudioStore.getState().playState.isPlaying) return;
+        if (useStudioStore.getState().selectedIds.length > 0) {
+          e.preventDefault();
+          useStudioStore.getState().moveSelectionInTree(e.key === 'ArrowUp' ? -1 : 1);
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
         const active = document.activeElement;
         const explorerEl = document.getElementById('object-explorer-panel');
@@ -239,6 +319,31 @@ export function ObjectExplorer() {
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [objectsVersion]);
+
+  // pass 26.1: search — a flat, capped results list over ALL objects
+  // (parts and groups), each row showing where it lives. Empty query =
+  // the normal tree.
+  const searchResults = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return null;
+    const out: Array<{ obj: StudioObject; path: string }> = [];
+    objects.forEach((obj) => {
+      if (!isPart(obj) && !('children' in obj)) return;
+      if (isPart(obj) && (obj as StudioPart).isCharacterPart) return;
+      if (!obj.name.toLowerCase().includes(q)) return;
+      const parts: string[] = [];
+      let p = obj.parentId;
+      while (p) {
+        const parent = objects.get(p);
+        if (!parent) break;
+        parts.unshift(parent.name);
+        p = parent.parentId;
+      }
+      out.push({ obj, path: parts.join(' / ') });
+      if (out.length >= 80) return; // cap — huge maps stay snappy
+    });
+    return out;
+  }, [search, objectsVersion, worldLoadNonce]);
 
   const isTreeSelected = (treeId: string) => selectedIds.includes(`tree_${treeId}`);
   const isWaterSelected = (waterId: string) => selectedIds.includes(`water_${waterId}`);
@@ -277,8 +382,54 @@ export function ObjectExplorer() {
       onClick={(e) => { if ((e.target as HTMLElement) === e.currentTarget || (e.target as HTMLElement).closest('.studio-panel')) { const target = e.target as HTMLElement; if (target.tagName !== 'BUTTON' && !target.closest('[data-obj-id]')) useStudioStore.getState().selectObject(null); } }}
     >
       <div className="flex items-center justify-between px-3 py-2 wb-studio-head"><h3 className="text-xs font-semibold uppercase tracking-wider">Explorer</h3></div>
+      {/* pass 26.1 (user request): search bar. */}
+      <div className="px-2.5 pb-2">
+        <div className="flex items-center gap-1.5 h-7 px-2 rounded bg-white/5 border border-white/10 focus-within:border-white/25">
+          <Search className="w-3 h-3 text-white/30 shrink-0" />
+          <input
+            data-testid="wb-explorer-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSearch('');
+              if (e.key === 'Enter' && searchResults && searchResults.length > 0) {
+                useStudioStore.getState().selectObject(searchResults[0].obj.id);
+              }
+            }}
+            placeholder="Search objects..."
+            className="flex-1 bg-transparent text-[11px] text-white placeholder:text-white/25 outline-none"
+          />
+          {search && (
+            <button onClick={() => setSearch('')} className="text-white/30 hover:text-white/70 text-[10px]">✕</button>
+          )}
+        </div>
+      </div>
       <div className="flex-1 overflow-y-auto studio-panel"><div className="py-1">
-
+        {searchResults ? (
+          <div className="px-1">
+            <div className="flex items-center gap-1.5 px-2 py-1">
+              <span className="text-[10px] font-bold text-white/50 uppercase tracking-wider">Search Results</span>
+              <span className="text-[9px] text-white/25">{searchResults.length}{searchResults.length >= 80 ? '+' : ''}</span>
+            </div>
+            {searchResults.length === 0 ? (
+              <div className="px-4 py-6 text-center"><Search className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/25">No objects match "{search}"</p></div>
+            ) : searchResults.map(({ obj, path }) => (
+              <div
+                key={obj.id}
+                data-obj-id={obj.id}
+                onClick={(e) => useStudioStore.getState().selectObject(obj.id, e.shiftKey || e.ctrlKey || e.metaKey)}
+                className={`flex items-center gap-1.5 py-1 px-2 mx-1 rounded cursor-pointer transition-colors ${selectedIds.includes(obj.id) ? 'bg-emerald-500/20 text-emerald-300' : 'text-white/60 hover:bg-white/5 hover:text-white/80'}`}
+              >
+                <span className="text-white/40 shrink-0">{getObjectIcon(obj)}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs truncate">{obj.name}</div>
+                  {path && <div className="text-[9px] text-white/25 truncate">{path}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+        <>
         <CollapsibleFolder
           label="Primitives"
           icon={<Box className="w-3.5 h-3.5" />}
@@ -293,13 +444,29 @@ export function ObjectExplorer() {
             deleteAllWater();
           }}
         >
+          {/* pass 26.1: drop zone — dragging objects here moves them OUT of
+              their group, back to the top level. */}
+          <div
+            className="wb-root-dropzone"
+            onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-wb-objects')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
+            onDrop={(e) => {
+              if (!e.dataTransfer.types.includes('application/x-wb-objects')) return;
+              e.preventDefault();
+              try {
+                const ids = JSON.parse(e.dataTransfer.getData('application/x-wb-objects')) as string[];
+                if (ids.length > 0) useStudioStore.getState().reparentObjects(ids, null);
+              } catch { /* bad payload - ignore */ }
+            }}
+          >
           {rootObjects.length === 0 && treeInstances.length === 0 && waterBodies.length === 0 ? (
             <div className="px-4 py-6 text-center"><Box className="w-6 h-6 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">No primitives yet</p><p className="text-[10px] text-white/15">Insert a part to begin</p></div>
           ) : (
             <>
               {rootObjects.map((obj) => {
                 const isSel = selectedIds.includes(obj.id);
-                return <TreeNode key={obj.id} obj={obj} depth={1} isSelected={isSel} />;
+                // worldLoadNonce in the key: a loaded world remounts the
+                // tree so every folder starts collapsed.
+                return <TreeNode key={`${obj.id}-${worldLoadNonce}`} obj={obj} depth={1} isSelected={isSel} />;
               })}
               {waterBodies.map((water) => (
                 <div key={water.id} data-obj-id={water.id} className={`flex items-center gap-1.5 px-3 py-1 cursor-pointer transition-colors ${isWaterSelected(water.id) ? 'bg-cyan-500/15 text-cyan-300' : 'text-white/60 hover:bg-white/5 hover:text-white/80'}`} style={{ paddingLeft: `${1 * 12 + 12}px` }} onClick={(e) => selectWater(water.id, e.shiftKey)}>
@@ -315,6 +482,7 @@ export function ObjectExplorer() {
               ))}
             </>
           )}
+          </div>
         </CollapsibleFolder>
 
         <CollapsibleFolder
@@ -367,6 +535,8 @@ export function ObjectExplorer() {
         <CollapsibleFolder label="OverseerTools" icon={<Wrench className="w-3.5 h-3.5" />} count={0} accentColor="text-cyan-400/70" defaultOpen={false}>
           <div className="px-4 py-3 text-center"><Wrench className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">Advanced tools</p><p className="text-[10px] text-white/15">will appear here</p></div>
         </CollapsibleFolder>
+        </>
+        )}
 
       </div></div>
     </div>

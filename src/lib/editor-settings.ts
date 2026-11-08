@@ -3,12 +3,15 @@
 // ═══════════════════════════════════════════════════════════════════
 // WeildBuild, device-level editor settings (pass 26)
 // ═══════════════════════════════════════════════════════════════════
-// Two knobs the user asked for in the Settings tab:
+// Device-level editor knobs (pass 26 + pass 26.1):
 //
 //   • Auto-Save Interval — how many minutes between Auto-Saves (0 = off).
 //   • Dupe Offset — how far (studs) a duplicated or pasted object lands
 //     from its original. It was hardcoded (+2 x for dupe, +3 x for paste)
 //     before; both paths read this single setting now.
+//   • Snap Unit — the snap step in studs, ALSO saved per device now
+//     (pass 26.1 user request: "the snap unit value should also be
+//     saved"). 0 = no snapping.
 //
 // These tune how THIS device's editor feels, so they live in localStorage
 // (like the graphics settings), NOT in worldSettings — a world file never
@@ -23,16 +26,20 @@ export interface EditorSettings {
   autoSaveIntervalMin: number;
   /** Studs a duplicate/paste is offset from its original (x axis). 0–50. */
   dupeOffset: number;
+  /** The snap step in studs. 0 = no snapping. 0–100. */
+  snapUnit: number;
 }
 
 const DEFAULTS: EditorSettings = {
   autoSaveIntervalMin: 5,
   dupeOffset: 2,
+  snapUnit: 1,
 };
 
 function clampSettings(s: Partial<EditorSettings>): EditorSettings {
   const interval = Number(s.autoSaveIntervalMin);
   const dupe = Number(s.dupeOffset);
+  const snap = Number(s.snapUnit);
   return {
     autoSaveIntervalMin: Number.isFinite(interval)
       ? Math.min(60, Math.max(0, interval))
@@ -40,6 +47,9 @@ function clampSettings(s: Partial<EditorSettings>): EditorSettings {
     dupeOffset: Number.isFinite(dupe)
       ? Math.min(50, Math.max(0, dupe))
       : DEFAULTS.dupeOffset,
+    snapUnit: Number.isFinite(snap)
+      ? Math.min(100, Math.max(0, snap))
+      : DEFAULTS.snapUnit,
   };
 }
 
@@ -60,7 +70,9 @@ export function saveEditorSettings(patch: Partial<EditorSettings>): EditorSettin
   } catch {
     /* private mode - settings still work for this session */
   }
-  window.dispatchEvent(new CustomEvent(EDITOR_SETTINGS_CHANGED, { detail: next }));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(EDITOR_SETTINGS_CHANGED, { detail: next }));
+  }
   return next;
 }
 
