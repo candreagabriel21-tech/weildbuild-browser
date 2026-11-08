@@ -541,22 +541,27 @@ const CAM_SURFACE_MARGIN = 0.3; // retract this much short of an obstruction
 //  surface even while those effects are active)
 
 // pass 22 (SphereCast): the camera point is a tiny invisible OBJECT with a
-// collision radius, not a zero-thickness ray - Check B therefore sweeps the
+// collision radius, not a zero-thickness ray - Check B sweeps the
 // ANCHOR->CAMERA segment as a sphere, so a wall that merely grazes the line
-// (but would clip the camera's near frame edges) still retracts it. Rays
-// have zero thickness and miss those glancing hits; the sweep does not.
+// (but would clip the camera's near frame edges) still retracts it.
 const CAM_SPHERE_RADIUS = 0.35;
+
+// pass 23 (near-plane clearance): the FINAL camera placement must keep
+// every wall surface comfortably in front of the render near plane
+// (Canvas near = 0.01). A clearance below the near plane (the pass-22
+// validation used 0.001) lets a wall face sit INSIDE the near plane, where
+// the renderer clips it away - the wall turns invisible exactly there and
+// you see the world through it (the owner's "look through wall corners"
+// and "walk into a wall and look through it" reports). 0.06 is 6x the near
+// plane and above the 0.05 step of the placement searches.
+const CAM_NEAR_CLEARANCE = 0.06;
 
 /** pass 22: does the camera sphere (center x,y,z, radius `radius`, by
  *  default the view-margin sphere CAM_SPHERE_RADIUS) sit inside (or touch
- *  the boundary of) a solid, camera-opaque part? The pass-21 point check
- *  had zero thickness - a camera half-clipped into a wall reported
- *  "clear" - and it ignored rotY, so a 45-degree wall's corners never
- *  caught anything. Both fixed: exact sphere-vs-OBB overlap, evaluated in
- *  the part's local frame. Pass `radius ≈ 0` for a pure
- *  center-inside-a-solid test (used by the retract validation walk-back,
- *  where the 0.35 view margin would falsely flag grazing walls and
- *  yank the camera to the chest). */
+ *  the boundary of) a solid, camera-opaque part? Exact sphere-vs-OBB
+ *  overlap, evaluated in the part's local frame so rotY is honored
+ *  exactly (pass 21 ignored rotation and used a zero-thickness point).
+ *  Pass a small radius (~0) for a pure center-inside-a-solid test. */
 function pointInAnySolidPart(
   x: number, y: number, z: number,
   parts: CollisionPart[],
@@ -581,16 +586,29 @@ function pointInAnySolidPart(
   return false;
 }
 
-/** pass 21/22: the distance from the anchor to the FIRST camera-opaque
- * obstruction along the normalized direction (ndx,ndy,ndz), up to
- * maxDist, as a SPHERE SWEEP of radius CAM_SPHERE_RADIUS (Check B).
- * Parts that merely graze the line - but would clip the camera's frame
- * edges - retract it; a zero-thickness ray (pass 21) missed them.
- * Rotated parts (rotY != 0) are tested exactly, in the sweep's frame.
- * Returns maxDist when the swept segment is fully clear. This is the ONE
- * occlusion primitive both the desired-position pull-in and the
- * post-spring clamp use: anchor + dir * safeDist is provably on the
- * camera's side of every wall. */
+/** pass 22/23: the distance from the anchor to the FIRST camera-opaque
+ *  obstruction along the normalized direction (ndx,ndy,ndz), up to
+ *  maxDist, as a SPHERE SWEEP of radius CAM_SPHERE_RADIUS (Check B).
+ *  Rotated parts (rotY != 0) are tested exactly, in the part's local
+ *  frame. Returns maxDist when the swept segment is fully clear. This is
+ *  the ONE occlusion primitive both the desired-position pull-in and the
+ *  post-spring clamp use.
+ *
+ *  pass 23 (initial-overlap rule - real SphereCast semantics): when the
+ *  cast STARTS already overlapping a part (the character pressed tight
+ *  against a wall - the capsule radius is ~0.24, so the 0.35 anchor
+ *  sphere overlaps the wall face while the anchor CENTER is still outside
+ *  it), pass 22 reported the contact at t=0, which dragged the camera to
+ *  ~0.15 from the chest from EVERY view direction (the owner's "pressed
+ *  tight to a wall, no matter where you look, the camera brings you back
+ *  to the character"). The contact is now direction-aware:
+ *    - center path ENTERS the part anywhere (heading into the wall, or
+ *      the anchor is buried inside it): contact at 0 - the camera may not
+ *      extend past the body (unchanged, correct).
+ *    - only the SPHERE overlaps and the path SEPARATES from the part
+ *      within maxDist (looking along/away from the wall): NO contact -
+ *      the wall is being un-pressed, never crossed; the camera may extend
+ *      freely. */
 function cameraSegmentClearDistance(
   ox: number, oy: number, oz: number,   // anchor (segment origin)
   ndx: number, ndy: number, ndz: number, // normalized segment direction
@@ -599,6 +617,7 @@ function cameraSegmentClearDistance(
   parts: CollisionPart[],
 ): number {
   const r = CAM_SPHERE_RADIUS;
+  const rr = r * r;
   let clear = maxDist;
   for (const part of parts) {
     if (part.cameraSeeThrough) continue;
@@ -611,18 +630,10 @@ function cameraSegmentClearDistance(
         py + hh <= feetY + 0.35) continue;
 
     // ── Exact sphere sweep against this one part, in the PART's local
-    // frame ──
-    // The camera sphere travels along anchor + dir*t. Transform that line
-    // into the part's local frame (undo rotY) - there the part is an
-    // axis-aligned box, so the exact point-to-box distance is three
-    // per-axis gaps. (An earlier pass-22 draft built a segment frame and
-    // used the AABB of the 8 rotated corners; that AABB is BIGGER than
-    // the rotated box, so any wall skewed to the camera direction
-    // retracted the camera too early. Evaluating in the part's frame is
-    // exact for every rotation.)
+    // frame (undo rotY - there the part is an axis-aligned box, so the
+    // point-to-box distance is three per-axis gaps; exact for any
+    // rotation, no corner-AABB over-conservatism).
     const c = Math.cos(rotY), s = Math.sin(rotY);
-    // local-frame anchor delta and direction (R(-rotY); same convention as
-    // pointInAnySolidPart)
     const ax = (ox - px) * c - (oz - pz) * s;
     const ay = oy - py;
     const az = (ox - px) * s + (oz - pz) * c;
@@ -630,9 +641,9 @@ function cameraSegmentClearDistance(
     const ady = ndy;
     const adz = ndx * s + ndz * c;
 
-    // Squared distance from the sphere center at parameter t (local point
-    // (ax+adx*t, ay+ady*t, az+adz*t)) to the local AABB. Convex in t (each
-    // axis gap is convex piecewise-linear), which the searches below rely on.
+    // Squared distance from the sphere center at parameter t to the local
+    // AABB. Convex in t (each axis gap is convex piecewise-linear) - the
+    // searches below rely on it.
     const distTo2 = (t: number) => {
       const gx = Math.max(Math.abs(ax + adx * t) - hw, 0);
       const gy = Math.max(Math.abs(ay + ady * t) - hh, 0);
@@ -640,21 +651,13 @@ function cameraSegmentClearDistance(
       return gx * gx + gy * gy + gz * gz;
     };
 
-    // First contact parameter in [0, maxDist]. The anchor sphere already
-    // touching (dist(0) <= r) is the boxed-in / low-ceiling case: the
-    // obstruction starts AT the anchor - the camera may not extend past
-    // the body at all.
-    let tHit: number | null = null;
-    if (distTo2(0) <= r * r) {
-      tHit = 0;
-    } else {
-      // A wall anywhere in the MIDDLE of the segment dips the distance
-      // below r^2 even when BOTH endpoints are clear (convexity dips in
-      // the middle - checking only the far endpoint, as a naive
-      // implementation would, misses exactly those mid-segment walls).
-      // So: locate the valley by ternary search, then, if the valley is
-      // within r, bisect the monotone descent [0, tMin] for the first
-      // crossing. All exact (bisection on a monotone stretch).
+    const d0 = distTo2(0);
+    if (d0 > rr) {
+      // Clean start outside the part: a wall in the MIDDLE of the segment
+      // dips the distance below r^2 even when BOTH endpoints are clear
+      // (endpoint-only checks miss exactly those). Locate the valley by
+      // ternary search, then bisect the monotone descent for the first
+      // crossing.
       let a = 0, b = maxDist;
       for (let i = 0; i < 40; i++) {
         const m1 = a + (b - a) / 3;
@@ -662,35 +665,64 @@ function cameraSegmentClearDistance(
         if (distTo2(m1) <= distTo2(m2)) b = m2; else a = m1;
       }
       const tMin = (a + b) / 2;
-      if (distTo2(tMin) <= r * r) {
-        // f(0) > r^2 (checked above), f non-increasing on [0, tMin] - the
-        // first crossing is unique; bisect down to it.
+      if (distTo2(tMin) <= rr) {
         let l = 0, h = tMin;
         for (let i = 0; i < 40; i++) {
           const m = (l + h) / 2;
-          if (distTo2(m) <= r * r) h = m; else l = m;
+          if (distTo2(m) <= rr) h = m; else l = m;
         }
-        tHit = h;
+        const tHit = h;
+        if (tHit < clear) clear = Math.max(0.15, tHit);
       }
+      continue;
     }
-    if (tHit !== null && tHit < clear) {
-      // t >= 0 (sweep forward). A hit AT the anchor (t = 0, e.g. the
-      // chest poked into a too-low ceiling) still counts: treat it as a
-      // near-zero clear distance - the camera may not extend past the
-      // body.
-      clear = Math.max(0.15, tHit);
+
+    // Initial overlap (d0 <= r^2): the cast starts already touching this
+    // part (the character pressed tight against a wall - the capsule
+    // radius ~0.24 puts the chest 0.24 from the face while the 0.35
+    // sphere overlaps it). Rule (pass 23): the contact parameter is where
+    // the CENTER path enters the part - the wall face. If the center path
+    // NEVER enters within maxDist (sliding along/away from the face, or
+    // fully buried with the exit beyond the segment), there is NO
+    // contact: pulling the camera to the chest for a wall it never
+    // crosses is exactly the gluing the owner reported.
+    let a = 0, b = maxDist;
+    for (let i = 0; i < 40; i++) {
+      const m1 = a + (b - a) / 3;
+      const m2 = b - (b - a) / 3;
+      if (distTo2(m1) <= distTo2(m2)) b = m2; else a = m1;
+    }
+    const tMin = (a + b) / 2;
+    const dMin = distTo2(tMin);
+    if (dMin > 1e-8) {
+      // The center path never enters the part: no contact (see the note
+      // above) - regardless of whether the sphere separates or stays
+      // overlapped along the whole segment (a wall the segment runs
+      // parallel to never crosses the line).
+      continue;
+    }
+    // The center path enters: the contact is at the center-entry t (the
+    // wall face), found on the monotone descent [0, tMin].
+    {
+      let l = 0, h = tMin;
+      for (let i = 0; i < 40; i++) {
+        const m = (l + h) / 2;
+        if (distTo2(m) <= 1e-8) h = m; else l = m;
+      }
+      const tHit = Math.max(0.15, h);
+      if (tHit < clear) clear = tHit;
     }
   }
   return clear;
 }
 
-/** pass 21/22: retract a camera point to the clear part of the
- * anchor->camera segment. This is the whole "can't look through solid
- * objects" rule: sphere-sweep from the anchor toward the point; if
- * anything camera-opaque blocks the swept segment (or the camera sphere
- * itself sits inside a solid), pull the point back to just in front of
- * the first obstruction. The returned point is on the ray from the
- * anchor, at least CAM_SURFACE_MARGIN short of the first blocker. */
+/** pass 22/23: retract a camera point to the clear part of the
+ *  anchor->camera segment. This is the whole "can't look through solid
+ *  objects" rule: sphere-sweep from the anchor toward the point; if
+ *  anything camera-opaque blocks the swept segment (or the camera sphere
+ *  itself sits inside a solid), pull the point back to just in front of
+ *  the first obstruction. The returned point is on the ray from the
+ *  anchor, at least CAM_SURFACE_MARGIN short of the first blocker. */
 const MIN_CAMERA_DIST = 0.6; // walk-back floor when the camera is inside a solid
 function retractCameraToClearSegment(
   camX: number, camY: number, camZ: number,
@@ -702,8 +734,8 @@ function retractCameraToClearSegment(
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-6) return { x: camX, y: camY, z: camZ };
   const ndx = dx / len, ndy = dy / len, ndz = dz / len;
-  // Point check first: a camera sphere sitting inside a solid (it "bugged
-  // beyond" the wall - spring overshoot, teleport, rule
+  // Point check first (Check A): a camera sphere sitting inside a solid
+  // (it "bugged beyond" the wall - spring overshoot, teleport, rule
   // set_camera_position...) retracts along the line toward the anchor
   // until clear.
   let target = len;
@@ -723,12 +755,9 @@ function retractCameraToClearSegment(
     // No clear spot exists between here and the anchor, so "retract
     // toward the character" has nowhere to land - the old code floored at
     // MIN_CAMERA_DIST, leaving the camera INSIDE the covering part for as
-    // long as it takes the character to walk out (the boxed-in look-through).
-    // Continue OUTWARD instead: the segment exits the covering part at
-    // some point (the covering part is finite, and the endpoint was seen
-    // clear by the walk-back above when it ever got there). Land just
-    // short of that exit - still on the anchor's side of anything FURTHER
-    // out, which the sweep below then enforces.
+    // long as it takes the character to walk out (the boxed-in
+    // look-through). Continue OUTWARD instead: the segment exits the
+    // covering part at some point; land just short of that exit.
     if (!found) {
       for (let d = MIN_CAMERA_DIST; d < len; d += 0.1) {
         if (!pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts)) {
@@ -740,10 +769,11 @@ function retractCameraToClearSegment(
       if (!found) target = len; // buried the whole way out (fully boxed) - the sweep floors it
     }
   }
-  // Segment check: even when the endpoint is clear, anything intersecting
-  // the swept anchor->camera volume means the camera is beyond that part -
-  // retract to just in front of the FIRST obstruction (the "touching the
-  // invisible line" rule from the owner's spec, now with thickness).
+  // Segment check (Check B): even when the endpoint is clear, anything
+  // intersecting the swept anchor->camera volume means the camera is
+  // beyond that part - retract to just in front of the FIRST obstruction
+  // (the "touching the invisible line" rule from the owner's spec, now
+  // with thickness and the pass-23 initial-overlap rule).
   const clear = cameraSegmentClearDistance(ox, oy, oz, ndx, ndy, ndz, target, charX, charZ, feetY, parts);
   let safe: number;
   if (clear >= target) {
@@ -752,38 +782,58 @@ function retractCameraToClearSegment(
     // IN FRONT of, not a tax on free space).
     safe = target;
   } else {
-    // Obstructed: sit just in front of the FIRST blocker. The floor here is
-    // 0.15 (the origin guard in cameraSegmentClearDistance), NOT
-    // MIN_CAMERA_DIST - when a roof passes just above the chest (the acid
-    // shelter), "safely go where it should go" is 0.2 studs from the torso
-    // and under the roof, never 0.6 studs and inside it.
-    // pass 22 deliberately has NO minimum-distance clamp: a fixed floor
-    // (0.6 then) could push the camera PAST a wall that sits closer to the
-    // anchor than the floor - straight back into the see-through bug.
-    // safe < clear <= every wall's first-contact distance, so the sphere
-    // at safe is provably clear of every part that reported a contact.
-    safe = Math.max(0.15, clear - CAM_SURFACE_MARGIN);
+    // Obstructed: sit just in front of the FIRST blocker, margin short of
+    // it. pass 23: the floor is 0.1 (was 0.15) - pressed face-on into a
+    // wall, the capsule keeps the anchor ~0.24 from the face; the camera
+    // at 0.1 then sits ~0.14 IN FRONT of the face, near-clear of it, with
+    // the wall properly in front of the lens (no see-through, and the
+    // 0.15 floor would have pushed it 0.06 PAST the face - inside the
+    // wall, backfaces culled, invisible from inside: the walk-into-a-wall
+    // look-through).
+    safe = Math.max(0.1, clear - CAM_SURFACE_MARGIN);
   }
-  // Final placement validation (pass 22): in degenerate geometry - the
-  // anchor itself sits inside/touching a part (a covering wall over the
-  // chest, the character clipped into a corner) - the computed `safe` can
-  // still land the camera CENTER inside a solid. From inside a part,
-  // backface culling renders its faces invisible: the literal "camera
-  // looks through walls" bug. Search OUTWARD from 0.1 for the first
-  // center-clear spot on the segment (the exit of the covering part).
-  // Never search inward: the anchor is buried, inward goes deeper. If the
-  // WHOLE segment is buried (fully boxed with no exit), stay near the
-  // chest - nothing better exists on the segment; it clears the moment
-  // the character walks out.
-  if (pointInAnySolidPart(ox + ndx * safe, oy + ndy * safe, oz + ndz * safe, parts, 0.001)) {
-    let placed = -1;
-    for (let d = 0.1; d <= len; d += 0.05) {
-      if (!pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts, 0.001)) {
-        placed = d;
-        break;
+  // ── Final placement validation (pass 22/23) ──
+  // Degenerate geometry (an anchor buried inside a wall while the character
+  // walks into it, a wall corner the segment exits at a grazing angle) can
+  // still land the camera with its CENTER inside a part, or with a wall
+  // surface within the RENDER NEAR PLANE (near = 0.01): a surface inside
+  // the near plane is clipped away by the renderer and the wall turns
+  // invisible right there - the see-through. Three tiers, first match
+  // wins, always the SMALLEST d (closest to the anchor - never inward,
+  // the anchor is buried; never past the far side when a near-side spot
+  // exists):
+  //   1. first d ≥ 0.02 that is NEAR-clear (every surface ≥ 0.06 outside);
+  //   2. else first d whose CENTER is merely clear (a hairline gap to a
+  //      face is honest - it renders, unlike an inside placement);
+  //   3. else 0.1 from the anchor (fully boxed, no valid spot exists - it
+  //      clears the moment the character walks out).
+  if (pointInAnySolidPart(ox + ndx * safe, oy + ndy * safe, oz + ndz * safe, parts, CAM_NEAR_CLEARANCE)) {
+    let nearClearD = -1;
+    let centerClearD = -1;
+    for (let d = 0.02; d <= len; d += 0.02) {
+      if (nearClearD < 0 && !pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts, CAM_NEAR_CLEARANCE)) {
+        nearClearD = d;
+        break; // smallest near-clear d; tier 2 only matters if none exists
       }
     }
-    safe = placed > 0 ? placed : 0.1;
+    if (nearClearD > 0) {
+      safe = nearClearD;
+    } else {
+      for (let d = 0.02; d <= len; d += 0.02) {
+        if (!pointInAnySolidPart(ox + ndx * d, oy + ndy * d, oz + ndz * d, parts, 0.001)) {
+          centerClearD = d;
+          break;
+        }
+      }
+      if (centerClearD > 0) {
+        safe = centerClearD;
+      } else {
+        // Whole segment buried (fully boxed with no exit): no valid
+        // placement exists; stay near the chest until the character walks
+        // out.
+        safe = 0.1;
+      }
+    }
   }
   return { x: ox + ndx * safe, y: oy + ndy * safe, z: oz + ndz * safe };
 }
@@ -2199,9 +2249,17 @@ function GamePlayerCharacter({
     const cameraFollow = camFlags.cameraFollowCharacter !== false;
     const cameraLookLock = camFlags.cameraCharacterLookLock !== false;
     const cameraOcclusion = camFlags.cameraCanLookThroughObjects !== false;
-    if (blend < 0.5) { // only in third person
+    // pass 23: occlusion runs in FIRST PERSON too (the pass-21/22 code
+    // gated it to blend < 0.5, so in FP there was NO occlusion at all).
+    // The FP camera point sits 0.3 in front of the head; when the
+    // character presses into a wall face-on, that point is INSIDE the
+    // wall and, with nothing checking it, the wall renders invisible from
+    // inside it (the owner's "in first person and pressing into a wall
+    // makes it so you can look through that wall"). The same chest-anchored
+    // retract covers it: the segment chest->fp-point crosses the wall
+    // face, so the point pulls back to just in front of it.
+    {
       const feetY = playerPos.current[1];
-
       if (cameraOcclusion) {
         // Retract the DESIRED point onto the clear part of the segment: if
         // the point itself is inside a solid, or any solid touches the
@@ -2242,16 +2300,17 @@ function GamePlayerCharacter({
       }
     }
 
-    if (blend < 0.5 && cameraFollow) {
+    if (cameraFollow) {
       const feetY = playerPos.current[1];
 
       // THE GUARANTEE (pass 21): the camera may never END a frame beyond
       // an obstruction on its own line from the torso. The spring can jump
       // a whole wall in one frame; instead of pushing the camera out along
-      // some other axis (the old inside-push, which expelled it through
-      // the FAR side and caused the boxed-in lockout), retract it along
-      // the torso->camera ray to the provably-clear segment. One rule, no
+      // some other axis (the old inside-push, which expelled it through the
+      // FAR side and caused the boxed-in lockout), retract it along the
+      // torso->camera ray to the provably-clear segment. One rule, no
       // exceptions, both point-in-solid and segment-intersection cases.
+      // pass 23: no blend gate - the guarantee holds in first person too.
       if (cameraOcclusion) {
         const retracted = retractCameraToClearSegment(
           camPosRef.current.x, camPosRef.current.y, camPosRef.current.z,
