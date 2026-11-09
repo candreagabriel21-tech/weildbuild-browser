@@ -179,14 +179,13 @@ import { reportPlayerState, getSelfCorrection, sampleInterp, serverSnapshotAgeMs
 // ~0.5-stud gap: the box kept its long axis across the approach direction,
 // so it touched the wall before the character's body did (front/back
 // approaches matched because that axis is only torso-deep).
-// fixedRotation only blocks PHYSICS torque - an explicitly set quaternion
-// stays put - so we re-apply the visible yaw every frame (and keep the
-// interpolation buffers in sync so nothing visually spins up).
-function syncHitboxYaw(body: { quaternion: any; previousQuaternion: any; interpolatedQuaternion: any } | null, yaw: number) {
+// fixedRotation only blocks PHYSICS torque - an explicitly set rotation
+// stays put - so we re-apply the visible yaw every frame. (pass 28: the
+// body is a CharacterBodyView now; Rapier has no interpolation buffers to
+// keep in sync - the rotation is written straight onto the body.)
+function syncHitboxYaw(body: { setRotationFromEuler: (x: number, y: number, z: number) => void } | null, yaw: number) {
   if (!body) return;
-  body.quaternion.setFromEuler(0, yaw, 0);
-  body.previousQuaternion.copy(body.quaternion);
-  body.interpolatedQuaternion.copy(body.quaternion);
+  body.setRotationFromEuler(0, yaw, 0);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -818,11 +817,12 @@ function GamePlayerCharacter({
       // unscrollable while a game was running.
       if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target))) return;
       e.preventDefault();
-      // Scroll all the way in → enter first person
+      // Scroll all the way in → enter first person (pass 27: hysteresis
+      // thresholds synced with the pinch — 2.2 in / 2.8 out)
       const newDist = Math.max(2, Math.min(30, cameraDistTarget.current + e.deltaY * 0.01));
       cameraDistTarget.current = newDist;
-      if (newDist <= 2.5) firstPersonRef.current = true;
-      else if (newDist >= 4) firstPersonRef.current = false;
+      if (newDist <= 2.2) firstPersonRef.current = true;
+      else if (newDist >= 2.8) firstPersonRef.current = false;
       if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
     };
     // v2.1: same gate for the context menu, right-click stays free inside
@@ -846,6 +846,22 @@ function GamePlayerCharacter({
     let lookId: number | null = null;
     let lastLook: [number, number] = [0, 0];
     let pinchDist: number | null = null;
+    // pass 27: the pinch drove onCameraZoomChange on EVERY touchmove —
+    // the parent round-trips that through React state
+    // (setCameraZoom → cameraZoomOverride prop → effect writes the
+    // target), so pinching re-rendered the whole game HUD at up to
+    // 60 Hz. On a phone that starved the very touchmove events doing
+    // the zooming — the "mobile zoom works very slowly/badly" report.
+    // Throttle to 4 Hz during the gesture, sync once more at the end.
+    let lastZoomNotify = 0;
+    const notifyZoom = (final = false) => {
+      if (!onCameraZoomChange) return;
+      const now = performance.now();
+      if (final || now - lastZoomNotify > 250) {
+        lastZoomNotify = now;
+        onCameraZoomChange(Math.round(cameraDistTarget.current * 10) / 10);
+      }
+    };
 
     const handleTouchStart = (e: TouchEvent) => {
       for (let i = 0; i < e.changedTouches.length; i++) {
@@ -883,13 +899,19 @@ function GamePlayerCharacter({
         const pts = [...canvasTouches.values()];
         const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
         if (d > 0 && pinchDist > 0) {
-          // Fingers spreading (pinchDist < d) => zoom OUT (distance up);
-          // fingers closing (pinchDist > d) => zoom IN (distance down).
-          const newDist = Math.max(2, Math.min(30, cameraDistTarget.current * (pinchDist / d)));
+          // pass 27 FIX: the ratio used to be INVERTED — spreading your
+          // fingers pulled the camera IN (the code comment said the
+          // opposite of what the math did). Now, like the comment always
+          // said and like Roblox: fingers spreading => zoom OUT
+          // (distance up), fingers closing => zoom IN (distance down).
+          const newDist = Math.max(2, Math.min(30, cameraDistTarget.current * (d / pinchDist)));
           cameraDistTarget.current = newDist;
-          if (newDist <= 2.5) firstPersonRef.current = true;
-          else if (newDist >= 4) firstPersonRef.current = false;
-          if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
+          // First-person hysteresis — tight (pass 27): the old 2.5/4 gap
+          // left a wide "pinch does nothing visible" dead zone right
+          // where players pinch hardest (in first person).
+          if (newDist <= 2.2) firstPersonRef.current = true;
+          else if (newDist >= 2.8) firstPersonRef.current = false;
+          notifyZoom();
         }
         pinchDist = d;
         return;
@@ -912,7 +934,12 @@ function GamePlayerCharacter({
         canvasTouches.delete(e.changedTouches[i].identifier);
       }
       if (lookId !== null && !canvasTouches.has(lookId)) lookId = null;
-      if (canvasTouches.size < 2) pinchDist = null;
+      // Pinch just ended: sync the final zoom to the parent once (the
+      // per-move path is throttled to 4 Hz).
+      if (canvasTouches.size < 2 && pinchDist !== null) {
+        pinchDist = null;
+        notifyZoom(true);
+      }
       // A lifted pinch may leave one finger - hand it the look role so
       // the user keeps orbiting without lifting and re-touching.
       if (canvasTouches.size === 1 && lookId === null) {

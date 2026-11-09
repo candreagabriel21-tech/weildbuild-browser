@@ -17,9 +17,18 @@
 //     the user's requested convention, pass 26.1)
 //   • Right drag — pan diagonally (screen-space left/right/up/down)
 //   • Wheel — move forward/backwards along the view
+//   • Pinch (touch) — two fingers on the canvas zoom along the view
+//     (spread = pull back, pinch together = push in — same direction as
+//     the play camera's zoom, pass 27)
 //   • Focus (F on a selection) — ONE-SHOT (pass 26.1): glide close to the
 //     object and end up facing it. No lock, no orbit mode — afterwards
 //     you are back in normal free-fly.
+//   • Axis gizmo (pass 27) — clicking X/Y/Z TURNS the camera to look
+//     along that axis and NOTHING else: the position never moves (drei's
+//     built-in tween re-seated the camera on a sphere around the
+//     controls target — that was the "clicking XYZ shifts and glitches"
+//     report). The rig owns the turn as a short eased yaw/pitch
+//     animation, so there is no external camera writer to fight.
 //
 // pass 26.1 bug fixes baked in:
 //   • The camera ORIENTATION is absorbed as a full quaternion: while an
@@ -48,6 +57,7 @@ import { useStudioStore, isPart, collectLeafPartIds } from '@/lib/studio-store';
 import type { StudioObject } from '@/lib/studio-store';
 import { AvatarHead, DEFAULT_AVATAR } from '@/components/shared/WeildBuildCharacter';
 import { pointerPressTargetsGizmo, editorGizmoInteractionActive } from '@/lib/game-engine/mesh-registry';
+import { clampPitch, dirFromYawPitch, yawPitchFromDir, shortestYawDelta } from '@/lib/game-engine/camera-look';
 
 const LOOK_SENSITIVITY = 0.0045; // radians per pixel of drag
 const PAN_STUDS_PER_PIXEL = 0.04; // right-drag pan speed
@@ -55,19 +65,14 @@ const MOVE_SPEED = 20; // studs per second (WASD)
 const MOVE_SMOOTHING = 12; // velocity approach rate (1/s)
 const DOLLY_STUDS_PER_WHEEL_UNIT = 0.03; // wheel dolly (forward/backwards)
 const FOCUS_FLY_SECONDS = 0.35;
+/** Pinch zoom (touch): studs travelled per unit of pinch ratio. One
+ *  "spread to 2×" gesture moves ~60 studs — multiplicative, map-like. */
+const PINCH_DOLLY_STUDS = 60;
+/** Duration of the axis-gizmo look turn. */
+const TURN_SECONDS = 0.25;
 /** The axis gizmo lives in this corner (margin 80px + the axes). Presses
  *  inside it belong to the gizmo, never to a look-drag. */
 const GIZMO_CORNER_PX = 110;
-
-function clampPitch(p: number): number {
-  return Math.min(1.55, Math.max(-1.55, p));
-}
-
-/** Forward view direction for yaw/pitch (YXZ euler, forward = -Z). */
-function dirFromYawPitch(yaw: number, pitch: number, out: THREE.Vector3): THREE.Vector3 {
-  const cp = Math.cos(pitch);
-  return out.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
-}
 
 function groupCenter(objects: Map<string, StudioObject>, id: string): THREE.Vector3 | null {
   const leaves = collectLeafPartIds(objects, id);
@@ -103,7 +108,9 @@ interface RigState {
   pitch: number;
   vel: THREE.Vector3;
   keys: Set<string>;
-  drag: null | { button: 0 | 2; lastX: number; lastY: number };
+  /** Only the pointer that STARTED the drag drives it — with a second
+   *  finger on the canvas every pointermove used to steer the look. */
+  drag: null | { button: 0 | 2; pointerId: number; lastX: number; lastY: number };
   /** The one-shot focus glide (F key): position + orientation eased over
    *  FOCUS_FLY_SECONDS, then the rig resumes free-fly from there. */
   focusAnim: null | {
@@ -112,6 +119,15 @@ interface RigState {
     toPos: THREE.Vector3;
     fromQuat: THREE.Quaternion;
     toQuat: THREE.Quaternion;
+  };
+  /** The axis-gizmo look turn (pass 27): yaw/pitch eased over
+   *  TURN_SECONDS. Orientation ONLY — the position never moves. */
+  turnAnim: null | {
+    t: number;
+    fromYaw: number;
+    yawDelta: number;
+    fromPitch: number;
+    toPitch: number;
   };
   lastFocusNonce: number;
   wrotePos: THREE.Vector3;
@@ -128,6 +144,7 @@ function makeRigState(): RigState {
     keys: new Set<string>(),
     drag: null,
     focusAnim: null,
+    turnAnim: null,
     lastFocusNonce: 0,
     wrotePos: sessionCamera.pos.clone(),
     wroteQuat: new THREE.Quaternion(),
@@ -151,6 +168,22 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     enabled: true,
     target: new THREE.Vector3(),
     minPolarAngle: 0,
+    /** Axis-gizmo click: turn to look along a WORLD direction. The
+     *  position is never touched — this is the whole point of pass 27
+     *  (drei's tween used to re-seat the camera around its target). */
+    lookAlong: (x: number, y: number, z: number) => {
+      const st = stRef.current;
+      if (!st) return;
+      const { yaw, pitch } = yawPitchFromDir(x, y, z, st.yaw);
+      st.focusAnim = null; // one camera animation at a time
+      st.turnAnim = {
+        t: 0,
+        fromYaw: st.yaw,
+        yawDelta: shortestYawDelta(st.yaw, yaw),
+        fromPitch: st.pitch,
+        toPitch: pitch,
+      };
+    },
     update: (_delta?: number) => {
       /* nothing to update — the rig drives the camera in useFrame */
     },
@@ -188,6 +221,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       if (e.code.startsWith('Arrow') && useStudioStore.getState().selectedIds.length > 0) return;
       st.keys.add(e.code);
       if (st.focusAnim) st.focusAnim = null; // input cancels the focus glide
+      if (st.turnAnim) st.turnAnim = null; // ...and the gizmo turn
       e.preventDefault(); // arrows/space must not scroll the page
     };
     const onUp = (e: KeyboardEvent) => { st.keys.delete(e.code); };
@@ -228,20 +262,61 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
         && (rect.bottom - e.clientY) < GIZMO_CORNER_PX;
     };
 
+    // ── Touch pointers on the canvas: one finger looks, two fingers
+    //    pinch-zoom along the view (pass 27). Tracked by pointerId so
+    //    the joystick / on-screen buttons (separate DOM elements) never
+    //    end up in here.
+    const canvasTouches = new Map<number, { x: number; y: number }>();
+    let pinchDist: number | null = null;
+
+    const twoFingerDist = (): number => {
+      const pts = [...canvasTouches.values()];
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
     const onDown = (e: PointerEvent) => {
       if (!rig.enabled) return;
       if (e.button !== 0 && e.button !== 2) return;
       if (useStudioStore.getState().playState.isPlaying) return;
+      if (e.pointerType === 'touch') {
+        canvasTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (canvasTouches.size >= 2) {
+          // Second finger: pinch takes priority over the look-drag.
+          st.drag = null;
+          st.focusAnim = null;
+          st.turnAnim = null;
+          pinchDist = twoFingerDist();
+          return;
+        }
+      }
       // Never steal presses that belong to a move/rotate gizmo, a
       // face-resize handle, or the corner axis gizmo.
       if (editorGizmoInteractionActive() || pressTargetsOverlay(e) || pressInGizmoCorner(e)) return;
-      st.drag = { button: e.button as 0 | 2, lastX: e.clientX, lastY: e.clientY };
+      st.drag = { button: e.button as 0 | 2, pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
       if (st.focusAnim) st.focusAnim = null;
+      if (st.turnAnim) st.turnAnim = null;
       if (e.button === 2) e.preventDefault();
     };
 
     const onMove = (e: PointerEvent) => {
-      if (!st.drag || !rig.enabled) return;
+      if (!rig.enabled) return;
+      if (e.pointerType === 'touch' && canvasTouches.has(e.pointerId)) {
+        canvasTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      // Pinch zoom: multiplicative dolly along the look direction.
+      // Spread (fingers apart) = pull BACK (zoom out, same direction as
+      // the play camera's pinch); pinch together = push in.
+      if (e.pointerType === 'touch' && canvasTouches.size >= 2 && pinchDist !== null) {
+        const d = twoFingerDist();
+        if (d > 1 && pinchDist > 1) {
+          const factor = d / pinchDist;
+          const fwd = dirFromYawPitch(st.yaw, st.pitch, new THREE.Vector3());
+          st.pos.addScaledVector(fwd, (1 - factor) * PINCH_DOLLY_STUDS);
+        }
+        pinchDist = d;
+        return;
+      }
+      if (!st.drag || e.pointerId !== st.drag.pointerId) return;
       const dx = e.clientX - st.drag.lastX;
       const dy = e.clientY - st.drag.lastY;
       st.drag.lastX = e.clientX;
@@ -261,12 +336,26 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       }
     };
 
-    const onUp = () => { st.drag = null; };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') canvasTouches.delete(e.pointerId);
+      if (canvasTouches.size < 2) pinchDist = null;
+      if (st.drag && e.pointerId !== st.drag.pointerId) return;
+      st.drag = null;
+      // A lifted pinch may leave one finger — hand it the look role so
+      // the user keeps looking without lifting and re-touching.
+      if (canvasTouches.size === 1) {
+        const first = canvasTouches.entries().next().value;
+        if (first) {
+          st.drag = { button: 0, pointerId: first[0] as number, lastX: first[1].x, lastY: first[1].y };
+        }
+      }
+    };
 
     const onWheel = (e: WheelEvent) => {
       if (!rig.enabled) return;
       e.preventDefault();
       if (st.focusAnim) st.focusAnim = null;
+      if (st.turnAnim) st.turnAnim = null;
       // Dolly: move forward/backwards along the look direction.
       const amount = THREE.MathUtils.clamp(e.deltaY, -400, 400) * -DOLLY_STUDS_PER_WHEEL_UNIT;
       const fwd = dirFromYawPitch(st.yaw, st.pitch, new THREE.Vector3());
@@ -278,12 +367,14 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     canvas.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
     return () => {
       canvas.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
     };
@@ -319,7 +410,10 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     //    write, adopt the new transform AND STAND DOWN this frame —
     //    writing our own yaw/pitch projection mid-tween used to fight
     //    the tween (rolled intermediates) and left the view wrong.
-    const externalMove = !st.focusAnim
+    //    (pass 27: the gizmo no longer tweens the camera — our own
+    //    turnAnim/focusAnim own every frame while animating — but the
+    //    absorb stays as a safety net for any future external writer.)
+    const externalMove = !st.focusAnim && !st.turnAnim
       && (!camera.position.equals(st.wrotePos) || !camera.quaternion.equals(st.wroteQuat));
     if (externalMove) {
       st.pos.copy(camera.position);
@@ -389,9 +483,21 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
         st.focusAnim = null;
       }
     } else if (externalMove) {
-      // An external animation (axis gizmo) owns the camera this frame —
-      // already absorbed above; do not write anything back.
+      // An external animation owns the camera this frame — already
+      // absorbed above; do not write anything back.
     } else {
+      // ── Axis-gizmo look turn (pass 27): animate yaw/pitch ONLY. The
+      //    camera writes happen in the free-fly branch right below, so
+      //    the position is untouched by construction.
+      if (st.turnAnim) {
+        const anim = st.turnAnim;
+        anim.t = Math.min(1, anim.t + delta / TURN_SECONDS);
+        const ease = 1 - Math.pow(1 - anim.t, 3);
+        st.yaw = anim.fromYaw + anim.yawDelta * ease;
+        st.pitch = anim.fromPitch + (anim.toPitch - anim.fromPitch) * ease;
+        if (anim.t >= 1) st.turnAnim = null;
+      }
+
       // Free-fly: WASD / arrows + Space/Shift vertical, smoothed velocity.
       const fwd = dirFromYawPitch(st.yaw, st.pitch, _fwd);
       _right.crossVectors(fwd, _worldUp).normalize();

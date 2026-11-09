@@ -4,10 +4,14 @@ import { useRef, useEffect, useMemo, useCallback, useState, memo, Suspense } fro
 import { Canvas, useThree, useFrame, useLoader, ThreeEvent } from '@react-three/fiber';
 import { maxCanvasDpr } from '@/lib/mobile';
 import { useShadowsEnabled, useRenderDistance, useShadowsMode } from '@/lib/visual-settings';
-import { GizmoHelper, GizmoViewport, TransformControls, Html } from '@react-three/drei';
+import { GizmoHelper, TransformControls, Html } from '@react-three/drei';
 // pass 26: the editor camera is the player's head — a first-person fly rig
 // with a focus-orbit mode (replaces OrbitControls; see EditorCameraRig).
 import { EditorCameraRig } from './EditorCameraRig';
+// pass 27: our own gizmo body — clicking X/Y/Z turns the camera to look
+// along the axis WITHOUT moving it (drei's GizmoViewport tween re-seated
+// the camera position on every click — the "XYZ shifts the camera" bug).
+import { NavAxisGizmo } from './NavAxisGizmo';
 import * as THREE from 'three';
 import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
@@ -3062,7 +3066,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
           refreshed._anchoredDirty = body._anchoredDirty;
           body = refreshed;
         }
-        // Anchored part moved by rules/editor during play -> push to cannon.
+        // Anchored part moved by rules/editor during play -> push to physics.
         // (Server mode: only for parts the stream does NOT own - the stream
         // is the truth for simulated parts.)
         if (body.anchored && !(serverMode && serverStreamIdsRef.current.has(obj.id))) {
@@ -3071,11 +3075,8 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
               Math.abs(body.position.z - obj.position.z) > 0.001) {
             body.position = { ...obj.position };
             body._anchoredDirty = true;
-            const cb = world.getCannonBody(obj.id);
-            if (cb) {
-              cb.position.set(obj.position.x, obj.position.y, obj.position.z);
-              cb.aabbNeedsUpdate = true;
-            }
+            // pass 28: neutral immediate-write (was the raw cannon body).
+            world.setBodyTransformImmediate(obj.id, obj.position);
           }
           // pass 13 (rotate hitbox): a rotation or size change (the wrench
           // rotate tool, the resize face handles, a modify_property rule)
@@ -3134,18 +3135,18 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       const charPos = useStudioStore.getState().playState.characterPosition;
       const SIM_RANGE_SQ = 80 * 80;
       for (const id of activeIds) {
-        const cannonBody = world.getCannonBody(id);
-        if (!cannonBody || cannonBody.mass === 0) continue;
+        // pass 28: neutral dynamic/sleep accessors (was the raw cannon body).
+        if (!world.isBodyDynamic(id)) continue;
         const body = world.bodies.get(id);
         if (!body) continue;
         const dx = body.position.x - charPos.x;
         const dy = body.position.y - charPos.y;
         const dz = body.position.z - charPos.z;
         const far = (dx * dx + dy * dy + dz * dz) > SIM_RANGE_SQ;
-        if (far && cannonBody.sleepState !== 2 /* CANNON.Body.SLEEPING */) {
-          cannonBody.sleep();
-        } else if (!far && cannonBody.sleepState === 2) {
-          cannonBody.wakeUp();
+        if (far && !world.isBodySleeping(id)) {
+          world.setBodySleeping(id, true);
+        } else if (!far && world.isBodySleeping(id)) {
+          world.setBodySleeping(id, false);
         }
       }
 
@@ -3275,12 +3276,13 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
             arz = A.rz + (B.rz - A.rz) * alpha;
           }
         }
-        const cb = world.getCannonBody(id);
-        if (cb) {
-          cb.position.set(ax, ay, az);
-          cb.quaternion.setFromEuler(arx * Math.PI / 180, ary * Math.PI / 180, arz * Math.PI / 180);
-          cb.aabbNeedsUpdate = true;
-        }
+        // pass 28: neutral immediate-write for the streamed keyframe
+        // transform (was the raw cannon body position + quaternion).
+        world.setBodyTransformImmediate(
+          id,
+          { x: ax, y: ay, z: az },
+          { x: arx, y: ary, z: arz },
+        );
         const pb = world.bodies.get(id);
         if (pb) {
           pb.position = { x: ax, y: ay, z: az };
@@ -3376,8 +3378,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       const body = world.bodies.get(id);
       if (!body || body.anchored) continue;
       // Sleeping bodies haven't moved - skip everything for them
-      const cannonBody = world.getCannonBody(id);
-      if (cannonBody && cannonBody.sleepState === 2) continue;
+      if (world.isBodySleeping(id)) continue;
 
       // 1. Imperative visual sync (radians for three.js, degrees stay in store)
       const mesh = getRegisteredMesh(id);
@@ -5400,7 +5401,7 @@ function Scene() {
 
       {showAxisGizmo && (
         <GizmoHelper alignment="bottom-right" margin={[80, 80]}>
-          <GizmoViewport labelColor="white" axisHeadScale={1} />
+          <NavAxisGizmo controlsRef={orbitControlsRef} />
         </GizmoHelper>
       )}
     </>

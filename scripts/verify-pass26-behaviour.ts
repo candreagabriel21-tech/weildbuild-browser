@@ -11,6 +11,8 @@
 import { useStudioStore, topMostSelectedIds, repairObjectTreeData, nextObjectName, stripObjectNameSuffix, rootOrderOf } from '../src/lib/studio-store';
 import { pickAutoSlot, isAutoDraftId, AUTO_SAVE_SLOT_COUNT } from '../src/lib/local-drafts';
 import { computeSkyLighting, horizonFade } from '../src/components/studio/SkySystem';
+import { yawPitchFromDir, dirFromYawPitch, shortestYawDelta, clampPitch } from '../src/lib/game-engine/camera-look';
+import * as THREE from 'three';
 
 const store = useStudioStore;
 
@@ -318,6 +320,43 @@ console.log('\n=== 5. pass 26.1: naming, drag-drop reparent, tree reorder, snap 
     check('snap unit 0 stores as 0', useStudioStore.getState().gridSize === 0);
     useStudioStore.getState().setGridSize(1);
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+console.log('\n=== 6. pass 27: axis-gizmo look turn (pure math) ===');
+{
+  const v = new THREE.Vector3();
+  const look = (x: number, y: number, z: number, keepYaw = 0.7) => yawPitchFromDir(x, y, z, keepYaw);
+
+  // Clicking each gizmo ball aims the view EXACTLY along that axis.
+  const axes: Array<[string, number, number, number]> = [
+    ['+X', 1, 0, 0], ['-X', -1, 0, 0], ['+Y', 0, 1, 0], ['-Y', 0, -1, 0], ['+Z', 0, 0, 1], ['-Z', 0, 0, -1],
+  ];
+  for (const [name, x, y, z] of axes) {
+    const { yaw, pitch } = look(x, y, z);
+    const d = dirFromYawPitch(yaw, pitch, v);
+    check(`${name} click ends up looking along ${name}`, near(d.x, x, 1e-9) && near(d.y, y, 1e-9) && near(d.z, z, 1e-9),
+      `got (${d.x.toFixed(3)}, ${d.y.toFixed(3)}, ${d.z.toFixed(3)})`);
+  }
+  // Straight up/down is unclamped (a drag afterwards re-clamps).
+  {
+    const up = look(0, 1, 0, 0.7);
+    check('+Y click looks EXACTLY straight up (no clamp at 1.55)', near(up.pitch, Math.PI / 2, 1e-9));
+    check('+Y click keeps the current facing (yaw preserved)', near(up.yaw, 0.7, 1e-9));
+  }
+  // Round-trip for a generic direction (non-unit input tolerated).
+  {
+    const { yaw, pitch } = look(3, -4, 5);
+    const d = dirFromYawPitch(yaw, pitch, v).normalize();
+    const n = new THREE.Vector3(3, -4, 5).normalize();
+    check('non-unit direction round-trips', near(d.x, n.x, 1e-9) && near(d.y, n.y, 1e-9) && near(d.z, n.z, 1e-9));
+  }
+  // Short-way turns (the animation interpolates yaw by this delta).
+  check('turn takes the short way around (0 → 2π-0.1 turns back 0.1)', near(shortestYawDelta(0, 2 * Math.PI - 0.1), -0.1, 1e-9));
+  check('short-way for plain turns (1 → 2 is +1)', near(shortestYawDelta(1, 2), 1, 1e-9));
+  check('short-way across the wrap (3 → -3 is +0.283…)', near(shortestYawDelta(3, -3), 2 * Math.PI - 6, 1e-9));
+  // Pitch clamp still guards drags.
+  check('clampPitch bounds to ±1.55', clampPitch(5) === 1.55 && clampPitch(-5) === -1.55);
 }
 
 console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed`);
