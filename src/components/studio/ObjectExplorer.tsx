@@ -1,6 +1,6 @@
 'use client';
 
-import { useStudioStore, isPart, isUiPartType, StudioObject, StudioPart, rootOrderOf, topMostSelectedIds } from '@/lib/studio-store';
+import { useStudioStore, isPart, StudioObject, StudioPart, rootOrderOf, topMostSelectedIds } from '@/lib/studio-store';
 import {
   SquareMousePointer, Type, Frame, Box, Circle, Triangle, Cylinder, MapPin,
   FolderTree, FolderClosed, FolderOpen,
@@ -313,7 +313,7 @@ export function ObjectExplorer() {
   // both the Model and its parts vanished from the tree entirely.
   const rootObjects = allObjects.filter((obj) => {
     if (obj.parentId !== null) return false;
-    if (isPart(obj)) return !obj.isCharacterPart;
+    if (isPart(obj)) return !obj.isCharacterPart && !obj.isScreenUi; // v7.6: screen UI lives in StarterUI only
     return 'children' in obj; // StudioModel group
   });
   // Folder-level batch actions (visibility/delete) operate on PARTS only -
@@ -322,8 +322,9 @@ export function ObjectExplorer() {
   // for a group node itself.
   const primitiveObjects = rootObjects.filter((obj) => isPart(obj));
   const characterParts = allObjects.filter((obj) => isPart(obj) && obj.isCharacterPart) as StudioPart[];
-  // v7.5: the UI part family — shown under Interface → StarterUI.
-  const uiParts = allObjects.filter((obj) => isPart(obj) && isUiPartType(obj.type)) as StudioPart[];
+  // v7.6: StarterUI = the screen-space 2D elements (isScreenUi), wherever
+  // they live in the tree.
+  const uiParts = allObjects.filter((obj) => isPart(obj) && obj.isScreenUi) as StudioPart[];
   // v1.3: the CharacterRoot part was deleted (see the Player folder below).
   const charPartOrder = ['head', 'face', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
   characterParts.sort((a, b) => charPartOrder.indexOf(a.characterPartType || '') - charPartOrder.indexOf(b.characterPartType || ''));
@@ -596,35 +597,41 @@ export function ObjectExplorer() {
           </CollapsibleFolder>
         </CollapsibleFolder>
 
-        <CollapsibleFolder label="Interface" icon={<Layout className="w-3.5 h-3.5" />} count={uiParts.length} accentColor="text-violet-400/70" defaultOpen={false}>
-          <CollapsibleFolder
-            label="StarterUI"
-            icon={<Layout className="w-3.5 h-3.5" />}
-            count={uiParts.length}
-            accentColor="text-violet-400/60"
-            defaultOpen={true}
-            onDropObjects={(ids) => useStudioStore.getState().reparentObjects(ids, null)}
-          >
-            {/* v7.5: every UI part (Button/Sign/Panel) in the world, wherever
-                it lives — the StarterUI view. Click to select, like Character. */}
-            {uiParts.length === 0 ? (
-              <div className="px-4 py-3 text-center"><Layout className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">No UI elements yet</p><p className="text-[10px] text-white/15">Insert a Button, Sign or Panel (Insert Part menu)</p></div>
-            ) : (
-              uiParts.map((p) => (
-                <div
-                  key={p.id}
-                  data-obj-id={p.id}
-                  onClick={(e) => { const store = useStudioStore.getState(); if (!(e.shiftKey || e.ctrlKey || e.metaKey)) store.selectObject(null); store.selectObject(p.id, e.shiftKey || e.ctrlKey || e.metaKey); }}
-                  className={`flex items-center gap-1.5 py-1 px-2 mx-1 mb-1 rounded cursor-pointer transition-colors ${selectedIds.includes(p.id) ? 'bg-violet-500/20 text-violet-200' : 'text-white/60 hover:bg-white/5 hover:text-white/80'}`}
-                  style={{ paddingLeft: '52px' }}
+        {/* v7.6: StarterUI REPLACED Interface - the home of every 2D screen
+            element (they render on the viewport overlay, move/resize in 2D). */}
+        <CollapsibleFolder
+          label="StarterUI"
+          icon={<Layout className="w-3.5 h-3.5" />}
+          count={uiParts.length}
+          accentColor="text-violet-400/70"
+          defaultOpen={true}
+          onDropObjects={(ids) => useStudioStore.getState().reparentObjects(ids, null)}
+        >
+          {uiParts.length === 0 ? (
+            <div className="px-4 py-3 text-center"><Layout className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/25">No UI elements yet</p><p className="text-[10px] text-white/35">Insert a Button, Text or Panel (Insert Part menu)</p></div>
+          ) : (
+            uiParts.map((p) => (
+              <div
+                key={p.id}
+                data-obj-id={p.id}
+                onClick={(e) => { const store = useStudioStore.getState(); if (!(e.shiftKey || e.ctrlKey || e.metaKey)) store.selectObject(null); store.selectObject(p.id, e.shiftKey || e.ctrlKey || e.metaKey); }}
+                className={`group flex items-center gap-1.5 py-1 px-2 mx-1 mb-1 rounded cursor-pointer transition-colors ${selectedIds.includes(p.id) ? 'bg-violet-500/20 text-violet-200' : 'text-white/60 hover:bg-white/5 hover:text-white/80'}`}
+                style={{ paddingLeft: '52px' }}
+              >
+                <span className="shrink-0">{getObjectIcon(p)}</span>
+                <span className="text-xs truncate flex-1">{p.name}</span>
+                {p.label ? <span className="text-[9px] text-white/45 truncate max-w-[80px]">“{p.label}”</span> : null}
+                {/* v7.6: tiny trash can to delete UI elements (Ctrl+Z undoes) */}
+                <button
+                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().removeObject(p.id); }}
+                  className="shrink-0 text-white/25 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                  title="Delete this UI element"
                 >
-                  <span className="shrink-0">{getObjectIcon(p)}</span>
-                  <span className="text-xs truncate flex-1">{p.name}</span>
-                  {p.label ? <span className="text-[9px] text-white/30 truncate max-w-[80px]">“{p.label}”</span> : null}
-                </div>
-              ))
-            )}
-          </CollapsibleFolder>
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            ))
+          )}
         </CollapsibleFolder>
 
         <CollapsibleFolder label="OverseerTools" icon={<Wrench className="w-3.5 h-3.5" />} count={0} accentColor="text-cyan-400/70" defaultOpen={false}>

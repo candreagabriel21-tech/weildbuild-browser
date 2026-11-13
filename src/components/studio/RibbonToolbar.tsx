@@ -1,6 +1,7 @@
 'use client';
 
 import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart } from '@/lib/studio-store';
+import { isUiPartType } from '@/lib/studio-store';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
 import { weluRuntime } from '@/lib/welu/welu-runtime';
@@ -297,7 +298,7 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
         <PopupCard className="py-2 min-w-[180px] !p-0" onClose={onClose} triggerRef={triggerRef}>
           <div className="px-4 pb-2 border-b border-white/5">
             <span className="text-[10px] text-indigo-400 font-semibold">Insert Part</span>
-            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view</span>
+            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view. Buttons, Text and Panels go straight to StarterUI (2D).</span>
           </div>
           {([
             { type: 'Block' as const, icon: <Box className="w-4 h-4" style={{color: '#4ff7f5'}} />, label: 'Block' },
@@ -306,12 +307,17 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
             { type: 'Cylinder' as const, icon: <Cylinder className="w-4 h-4" style={{color: '#37e62e'}} />, label: 'Cylinder' },
             { type: 'Spawn' as const, icon: <MapPin className="w-4 h-4" style={{color: '#4a90d9'}} />, label: 'Spawn' },
             { type: 'Button' as const, icon: <SquareMousePointer className="w-4 h-4" style={{color: '#ffc93c'}} />, label: 'Button' },
-            { type: 'Sign' as const, icon: <Type className="w-4 h-4" style={{color: '#e7e5e4'}} />, label: 'Sign' },
+            { type: 'Sign' as const, icon: <Type className="w-4 h-4" style={{color: '#e7e5e4'}} />, label: 'Text' },
             { type: 'Panel' as const, icon: <Frame className="w-4 h-4" style={{color: '#8b7bff'}} />, label: 'Panel' },
           ]).map((item) => (
             <button
               key={item.type}
-              onClick={() => { beginPlacement(item.type); onClose(); }}
+              onClick={() => {
+                // v7.6: UI elements are 2D screen elements - they go straight
+                // to StarterUI (no 3D spot to pick).
+                if (isUiPartType(item.type)) { useStudioStore.getState().addPart(item.type); onClose(); return; }
+                beginPlacement(item.type); onClose();
+              }}
               className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors"
             >
               {item.icon}

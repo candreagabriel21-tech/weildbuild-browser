@@ -14,6 +14,7 @@ import { EditorCameraRig } from './EditorCameraRig';
 import { NavAxisGizmo } from './NavAxisGizmo';
 import * as THREE from 'three';
 import { PartLabelMesh } from '../PartLabelMesh';
+import { ScreenUiLayer } from './ScreenUiLayer';
 import { useStudioStore, isPart, isUiPartType, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { TEXTURE_EXT } from '@/components/app/shared';
@@ -5332,7 +5333,7 @@ function Scene() {
   // v13.4: only render up to partRevealLimit while a big project is still
   // mounting. Rest of the parts appear in smooth batches (see PartRevealDriver).
   const visibleParts = useMemo(
-    () => (partRevealLimit === Infinity ? parts : parts.slice(0, partRevealLimit)),
+    () => (partRevealLimit === Infinity ? parts : parts.slice(0, partRevealLimit)).filter((p) => !p.isScreenUi),
     [parts, partRevealLimit],
   );
 
@@ -5545,6 +5546,9 @@ export function Viewport3D() {
 
   return (
     <div className="w-full h-full canvas-container relative">
+      {/* v7.6: StarterUI - 2D screen elements (Button/Text/Panel) on an
+          overlay. Edit mode: select, drag to move, corner to resize. */}
+      <ScreenUiLayer />
       <Canvas
         shadows={shadowsEnabled}
         camera={{ position: [20, 15, 20], fov: 60, near: 0.01, far: 100000 }}

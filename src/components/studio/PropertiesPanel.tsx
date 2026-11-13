@@ -1,6 +1,7 @@
 'use client';
 
 import { useStudioStore, isPart, StudioPart, StudioModel, MaterialType, BodyMover, BodyMoverType, PartEffect, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, normalizeRotationValue } from '@/lib/studio-store';
+import { isUiPartType } from '@/lib/studio-store';
 import { MATERIALS, getMaterialNames, getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -1260,6 +1261,18 @@ export function PropertiesPanel() {
               className="h-6 text-xs bg-white/5 border-white/10 text-white"
             />
           </div>
+          {/* v7.6: the text a UI element (Button/Text/Panel) displays. */}
+          {isUiPartType(selectedPart.type) && (
+            <div className="space-y-0.5">
+              <Label className="text-[10px] text-white/40">Text</Label>
+              <Input
+                value={selectedPart.label ?? ''}
+                onChange={(e) => handleUpdate({ label: e.target.value })}
+                placeholder="What it says on screen"
+                className="h-6 text-xs bg-white/5 border-white/10 text-white"
+              />
+            </div>
+          )}
         </div>
 
         <Separator className="bg-white/5" />

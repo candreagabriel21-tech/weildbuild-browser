@@ -3,10 +3,11 @@
 // ═══════════════════════════════════════════════════════════════════
 // Builds a StudioProjectState from the embedded TSF arena + the five TSF
 // weapon models (as display groups on pedestals AND as player-inventory
-// items with hotbar slots), then writes it as a plain .json project file
-// (File > Import in the studio restores it 1:1).
+// items with hotbar slots) + a StarterUI weapon HUD (v7.6 screen-space
+// Buttons with welu.onClick give-item scripts), then writes it as a
+// plain .json project file (File > Import in the studio restores 1:1).
 //
-// WHAT THIS FILE IS: the complete ARENA + weapons, importable/editable.
+// WHAT THIS FILE IS: the complete ARENA + weapons + weapon HUD.
 // WHAT IT IS NOT: the embedded game MODE (NPC AI, sword hit detection,
 // bazooka rockets, grappling physics, HUD, music) — that lives in code
 // behind the game DB's game_mode flag and cannot be expressed by studio
@@ -19,6 +20,7 @@ import { TOWER_SWORD_FIGHT_ARENA } from '../src/data/towerSwordFightArena';
 import { TSF_ITEM_MODELS } from '../src/data/towerSwordFightItems';
 import type { StudioPart, StudioObject, InventoryItemData } from '../src/lib/studio-store';
 import type { StudioProjectState } from '../src/lib/studio-project';
+import type { WeluScript } from '../src/lib/welu/welu-types';
 
 const OUT = '/home/z/my-project/download/TowerSwordFight.weild.json';
 
@@ -57,23 +59,12 @@ WEAPON_KEYS.forEach((key, i) => {
   const pz = center.z + Math.sin(angle) * R;
   const py = center.y; // ring sits at spawn level
 
-  // pedestal (anchored block) + a UI Button label (v7.5 showcase)
-  const pedestalId = nid('obj');
+  // pedestal (anchored block)
   const pedestal: StudioPart = {
-    id: pedestalId, name: `${WEAPON_LABELS[key]} pedestal`, type: 'Block',
+    id: nid('obj'), name: `${WEAPON_LABELS[key]} pedestal`, type: 'Block',
     position: { x: px, y: py + 0.25, z: pz }, size: { x: 2.4, y: 0.5, z: 2.4 },
     rotation: { x: 0, y: 0, z: 0 }, color: '#3b4a6b', material: 'Plastic',
     transparency: 0, reflectance: 0, anchored: true, canCollide: true,
-    friction: 0.5, elasticity: 0.2, density: 1, children: [], parentId: null,
-    bodyMovers: [], effects: [], isSpawnPoint: false,
-  };
-  const buttonId = nid('obj');
-  const button: StudioPart = {
-    id: buttonId, name: `${WEAPON_LABELS[key]} label`, type: 'Button',
-    position: { x: px, y: py + 0.75, z: pz + 1.45 }, size: { x: 2.2, y: 0.8, z: 0.3 },
-    rotation: { x: 0, y: 0, z: 0 }, color: '#ffc93c', material: 'Plastic',
-    label: WEAPON_LABELS[key],
-    transparency: 0, reflectance: 0, anchored: true, canCollide: false,
     friction: 0.5, elasticity: 0.2, density: 1, children: [], parentId: null,
     bodyMovers: [], effects: [], isSpawnPoint: false,
   };
@@ -95,7 +86,7 @@ WEAPON_KEYS.forEach((key, i) => {
   }));
   group.children = parts.map((p) => p.id);
 
-  state.objects.push(pedestal, button, group, ...parts);
+  state.objects.push(pedestal, group, ...parts);
 
   // inventory item = the serialized group subtree (v7.4 system: grab with
   // E in play mode, drop with Q, use = onClick rules/scripts)
@@ -103,10 +94,42 @@ WEAPON_KEYS.forEach((key, i) => {
     id: nid('inv'), name: WEAPON_LABELS[key], sourceType: 'group',
     objects: [group, ...parts], rootId: groupId, createdAt: Date.now(),
   });
+
+  // ── StarterUI weapon HUD button (v7.6): a live 2D screen button that
+  //    gives the weapon when clicked. Clicks run the same pipeline as 3D
+  //    part clicks (rules + WeLua welu.onClick).
+  const button: StudioPart = {
+    id: nid('obj'), name: `HUD ${WEAPON_LABELS[key]}`, type: 'Button',
+    label: WEAPON_LABELS[key],
+    isScreenUi: true,
+    screenRect: { x: 0.5 + (i - 2) * 0.17, y: 0.9, w: 0.14, h: 0.075 },
+    position: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 },
+    rotation: { x: 0, y: 0, z: 0 }, color: i % 2 === 0 ? '#ffc93c' : '#ffb03c', material: 'Plastic',
+    transparency: 0, reflectance: 0, anchored: true, canCollide: false,
+    friction: 0.5, elasticity: 0.2, density: 1, children: [], parentId: null,
+    bodyMovers: [], effects: [], isSpawnPoint: false,
+    weluScripts: [{
+      id: nid('script'), name: 'give on click', enabled: true,
+      code: `-- click this HUD button to get the ${WEAPON_LABELS[key]}\nwelu.onClick(function()\n  welu.giveItem("${WEAPON_LABELS[key]}")\n  welu.message("You got the ${WEAPON_LABELS[key]}!")\nend)`,
+    } satisfies WeluScript],
+  };
+  state.objects.push(button);
 });
 
+// a StarterUI title banner (v7.6 Text element)
+state.objects.push({
+  id: nid('obj'), name: 'HUD title', type: 'Sign', label: 'Tower Sword Fight',
+  isScreenUi: true, screenRect: { x: 0.5, y: 0.07, w: 0.44, h: 0.07 },
+  position: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 },
+  rotation: { x: 0, y: 0, z: 0 }, color: '#8b1a1a', material: 'Plastic',
+  transparency: 0.25, reflectance: 0, anchored: true, canCollide: false,
+  friction: 0.5, elasticity: 0.2, density: 1, children: [], parentId: null,
+  bodyMovers: [], effects: [], isSpawnPoint: false,
+} as StudioPart);
+
 // hotbar: slots 1-4 get sword, bomb, bazooka, staff (the hook is in the
-// inventory — grab it with E; the bar has 4 slots and there are 5 tools)
+// inventory - grab it with E, or just click its HUD button; the bar has
+// 4 slots and there are 5 tools)
 hotbarItemIds[0] = inventory[0].id;
 hotbarItemIds[1] = inventory[1].id;
 hotbarItemIds[2] = inventory[2].id;
@@ -117,7 +140,8 @@ state.hotbarItemIds = hotbarItemIds;
 
 fs.writeFileSync(OUT, JSON.stringify(state));
 const kb = (fs.statSync(OUT).size / 1024).toFixed(1);
-console.log(`✓ ${OUT} (${kb} KB)`);
-console.log(`  + 5 weapon displays (pedestal + Button label + model group)`);
+console.log(`OK ${OUT} (${kb} KB)`);
+console.log(`  + 5 weapon displays (pedestal + model group)`);
+console.log(`  + 5 live StarterUI HUD buttons (welu.onClick -> giveItem) + title banner`);
 console.log(`  + ${inventory.length} inventory items; hotbar: Sword, Bomb, Bazooka, Staff`);
 console.log(`  objects total: ${state.objects.length}`);

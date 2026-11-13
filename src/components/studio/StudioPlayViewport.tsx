@@ -48,6 +48,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStudioStore, isPart } from '@/lib/studio-store';
+import { ScreenUiLayer } from './ScreenUiLayer';
 import {
   PartMesh,
   PhysicsSimulation,
@@ -356,6 +357,7 @@ class CollisionCache {
       if (!isPart(obj)) return;
       if (obj.isSpawnPoint) return;
       if (obj.isCharacterPart) return;
+      if (obj.isScreenUi) return; // v7.6: 2D elements have no physics body
       // v1.3: the CharacterRoot marker is gone - nothing else to filter.
       if (obj.showInWorld === false) return;
 
@@ -2725,6 +2727,8 @@ function PlayScene({
       // Character parts are rendered by CharacterPartsRenderer, NOT here.
       // If we don't filter them, they appear as a "ghost character" at origin.
       if (obj.isCharacterPart) return;
+      // v7.6: screen UI elements render in the 2D overlay, not in 3D.
+      if (obj.isScreenUi) return;
       // v1.3: the CharacterRoot marker is gone.
       // Hidden parts (showInWorld=false) don't render in play mode
       if (obj.showInWorld === false) return;
@@ -3216,6 +3220,9 @@ export function StudioPlayViewport({
 
   return (
     <div className="w-full h-full relative">
+      {/* v7.6: StarterUI in play mode - buttons are live (same click
+          pipeline as 3D parts: rules + WeLua). */}
+      <ScreenUiLayer playing />
       <Canvas
         shadows={shadowsEnabled}
         camera={{ position: [10, 8, 12], fov: 50, near: 0.01, far: 100000 }}
