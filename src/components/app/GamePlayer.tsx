@@ -27,6 +27,7 @@ import {
 import { gameDataToStudioState } from "@/components/WeildCreateStudio";
 import { decodeGameWorld } from "@/lib/wbworld";
 import { weildCodeEngine } from "@/lib/weildcode-engine";
+import { weluRuntime } from '@/lib/welu/welu-runtime';
 import {
   setStateSender, setClickSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
@@ -530,8 +531,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // $(username) text, "this player" target selectors and the
     // on_player_damaged / on_player_died events in solo mode.
     try { weildCodeEngine.setLocalUsername(user.username); } catch { /* rules must never break play */ }
+    try { weluRuntime.setLocalUsername(user.username); } catch { /* ignore */ }
     if (useStudioStore.getState().netcode.mode === 'local') {
       try { weildCodeEngine.handlePlayerJoined(user.username); } catch { /* rules must never break play */ }
+      try { weluRuntime.handlePlayerJoined(user.username); } catch { /* ignore */ }
     }
 
     // v13.6: this page mounts a FRESH canvas - restart progressive mounting
@@ -549,6 +552,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         // v1.5: game rules - on_player_leave (local singleplayer session).
         if (useStudioStore.getState().netcode.mode === 'local') {
           try { weildCodeEngine.handlePlayerLeft(user.username); } catch { /* ignore */ }
+          try { weluRuntime.handlePlayerLeft(user.username); } catch { /* ignore */ }
         }
         useStudioStore.getState().stopPlayMode();
         playStartedRef.current = false;
@@ -885,6 +889,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (gameSocket && instanceRef.current) {
       gameSocket.emit("game:chat", { instanceId: instanceRef.current.instanceId, gameId: game.id, username: user.username, message: moderated });
     }
+    // v7.4: chat events also fire LOCALLY (the gamehost fires them for
+    // everyone; this makes the player's own onChat rules/scripts run with
+    // zero latency — and works in singleplayer/Test Play too).
+    try { weildCodeEngine.handleChatMessage(user.username, moderated); } catch { /* never break chat */ }
+    try { weluRuntime.handleChat(user.username, moderated); } catch { /* never break chat */ }
     setChatInput("");
   };
 

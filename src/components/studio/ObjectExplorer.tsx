@@ -187,6 +187,7 @@ const TreeNode = memo(function TreeNode({ obj, depth, isSelected }: { obj: Studi
         <div ref={contextRef} className="absolute z-50 bg-[#252536] border border-white/10 rounded-lg shadow-xl py-1 min-w-[140px]" style={{ marginLeft: `${depth * 16 + 24}px` }}>
           <button onClick={() => { useStudioStore.getState().removeObject(obj.id); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-red-400 hover:bg-white/5"><Trash2 className="w-3 h-3" /> Delete</button>
           <button onClick={() => { useStudioStore.getState().selectObject(obj.id); useStudioStore.getState().duplicateSelected(); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-white/60 hover:bg-white/5"><Copy className="w-3 h-3" /> Duplicate</button>
+          <button onClick={() => { useStudioStore.getState().sendObjectToInventory(obj.id); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-amber-400 hover:bg-white/5"><Backpack className="w-3 h-3" /> Send to Inventory</button>
           {isGroup && (<><div className="border-t border-white/5 my-1" /><button onClick={() => { useStudioStore.getState().selectObject(obj.id); useStudioStore.getState().ungroupSelected(); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-amber-400 hover:bg-white/5"><Ungroup className="w-3 h-3" /> Ungroup</button></>)}
           {isPart(obj) && isSelected && useStudioStore.getState().selectedIds.length > 1 && (<><div className="border-t border-white/5 my-1" /><button onClick={() => { useStudioStore.getState().groupSelected(); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-amber-400 hover:bg-white/5"><Group className="w-3 h-3" /> Group Selection</button></>)}
         </div>
@@ -266,6 +267,7 @@ export function ObjectExplorer() {
   const objects = useStudioStore.getState().objects;
   const treeInstances = useStudioStore((s) => s.treeInstances);
   const waterBodies = useStudioStore((s) => s.waterBodies);
+  const inventoryItems = useStudioStore((s) => s.inventory);
   const selectedIds = useStudioStore((s) => s.selectedIds);
   // pass 26.1 (user request): search bar.
   const [search, setSearch] = useState('');
@@ -521,8 +523,27 @@ export function ObjectExplorer() {
               ))
             )}
           </CollapsibleFolder>
-          <CollapsibleFolder label="Inventory" icon={<Backpack className="w-3.5 h-3.5" />} count={0} accentColor="text-amber-400/60" defaultOpen={false}>
-            <div className="px-4 py-3 text-center"><Backpack className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">Player inventory items</p><p className="text-[10px] text-white/15">will appear here</p></div>
+          <CollapsibleFolder label="Inventory" icon={<Backpack className="w-3.5 h-3.5" />} count={inventoryItems.length} accentColor="text-amber-400/60" defaultOpen={false}>
+            {inventoryItems.length === 0 && (
+              <div className="px-4 py-3 text-center"><Backpack className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">Right-click a part or group and pick</p><p className="text-[10px] text-white/15">"Send to Inventory" to fill this</p></div>
+            )}
+            {inventoryItems.map((item) => (
+              <div key={item.id} className="group flex items-center gap-1.5 px-2 py-1 mx-2 mb-1 rounded bg-amber-500/5 border-l-2 border-amber-400/40 hover:bg-amber-500/10 cursor-pointer" title={`${item.sourceType} item — spawns back into the world when clicked`}>
+                <Backpack className="w-3 h-3 text-amber-400/70 shrink-0" />
+                <span className="text-xs text-white/70 truncate flex-1">{item.name}</span>
+                <span className="text-[9px] text-white/25">{item.sourceType}</span>
+                <button
+                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().spawnInventoryItem(item.id); }}
+                  className="opacity-0 group-hover:opacity-100 text-[9px] px-1.5 py-0.5 rounded bg-white/5 text-emerald-300 hover:bg-white/10 border border-white/10"
+                  title="Spawn back into the world"
+                >spawn</button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().removeInventoryItem(item.id); }}
+                  className="opacity-0 group-hover:opacity-100 text-white/30 hover:text-red-400"
+                  title="Delete item"
+                ><Trash2 className="w-3 h-3" /></button>
+              </div>
+            ))}
           </CollapsibleFolder>
         </CollapsibleFolder>
 

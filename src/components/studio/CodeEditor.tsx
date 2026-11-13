@@ -48,6 +48,7 @@ import {
   ACTION_DEFINITIONS,
   OperandSpec,
 } from '@/lib/weildcode-types';
+import { WeluCodeEditor } from './WeluCodeEditor';
 import {
   CATEGORIES,
   ACTION_CATEGORY,
@@ -388,7 +389,7 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
     return null;
   }, [selectedIds, objects]);
 
-  const [mode, setMode] = useState<'object' | 'game'>(() => (selectedPart ? 'object' : 'game'));
+  const [mode, setMode] = useState<'object' | 'game' | 'welu'>(() => (selectedPart ? 'object' : 'game'));
   const [search, setSearch] = useState('');
   const [showCustom, setShowCustom] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -415,9 +416,11 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
   // ── Load the draft for the current mode ──
   useEffect(() => {
     const store = useStudioStore.getState();
-    const source: WeildCodeRule[] = mode === 'object' && partIdRef.current
-      ? ((store.objects.get(partIdRef.current) as any)?.rules ?? [])
-      : (store.gameRules ?? []);
+    const source: WeildCodeRule[] = mode === 'welu'
+      ? []
+      : mode === 'object' && partIdRef.current
+        ? ((store.objects.get(partIdRef.current) as any)?.rules ?? [])
+        : (store.gameRules ?? []);
     setDraft(deepCloneRules(source));
     setActiveRuleId(source.length > 0 ? source[source.length - 1].id : null);
     appliedRef.current = false;
@@ -427,6 +430,7 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
   const applyDraft = useCallback(() => {
     if (appliedRef.current) return;
     appliedRef.current = true;
+    if (mode === 'welu') return; // the WeLua tab manages its own scripts
     const store = useStudioStore.getState();
     const rules = draftRef.current;
     if (mode === 'object') {
@@ -730,7 +734,7 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [close]);
 
-  const switchMode = (m: 'object' | 'game') => {
+  const switchMode = (m: 'object' | 'game' | 'welu') => {
     if (m === mode) return;
     if (m === 'object' && !selectedPart) return;
     try { applyDraft(); } catch { /* ignore */ }
@@ -764,6 +768,13 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
               title="Rules on the game itself (player join / leave / chat / damage / death)"
             >
               <Users className="w-3 h-3" /> Game rules
+            </button>
+            <button
+              onClick={() => switchMode('welu')}
+              className={`px-2.5 py-1 flex items-center gap-1.5 transition-colors ${mode === 'welu' ? 'bg-lime-500/30 text-lime-300' : 'bg-white/5 text-white/50 hover:bg-white/10'}`}
+              title="WeLua — real Lua code that runs in your game"
+            >
+              <Braces className="w-3 h-3" /> WeLua
             </button>
           </div>
 
@@ -835,6 +846,9 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Body */}
+        {mode === 'welu' && (
+          <WeluCodeEditor selectedPart={selectedPart} onClose={close} />
+        )}
         <div className="flex-1 min-h-0 flex">
           {/* Palette */}
           <div className="w-44 sm:w-52 shrink-0 border-r border-white/10 bg-[#111827]/60 overflow-y-auto studio-panel">

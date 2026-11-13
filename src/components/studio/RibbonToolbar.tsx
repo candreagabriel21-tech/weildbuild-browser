@@ -3,6 +3,8 @@
 import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart } from '@/lib/studio-store';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { weluRuntime } from '@/lib/welu/welu-runtime';
+import { playerInventory } from '@/lib/player-inventory';
 import {
   encryptWbworld, decryptWbworld, buildWbworldPayload, importWbworldPayload,
   wbworldFileName, wbworldSizeInfo, decodeGameWorld,
@@ -2783,7 +2785,7 @@ export function RibbonToolbar() {
       if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const s = useStudioStore.getState();
         if (s.playState.isPlaying) {
-          weildCodeEngine.stop();
+          weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
           s.stopPlayMode();
           addConsoleMessage('info', 'Stopped test play (Esc). State restored.');
           return;
@@ -2974,7 +2976,7 @@ export function RibbonToolbar() {
   const handlePlay = () => {
     if (playState.isPlaying) {
       // Stop play mode - stop engine first, then atomic store stop
-      weildCodeEngine.stop();
+      weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
       stopPlayMode();
       addConsoleMessage('info', 'Stopped test run. State restored.');
     } else {
@@ -2991,7 +2993,7 @@ export function RibbonToolbar() {
   const handleTestPlay = () => {
     if (playState.isPlaying) {
       // Stop play mode - stop engine first, then atomic store stop
-      weildCodeEngine.stop();
+      weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
       stopPlayMode();
       addConsoleMessage('info', 'Stopped test play. State restored.');
       return;
@@ -3030,7 +3032,7 @@ export function RibbonToolbar() {
     } else {
       // Stop play mode if active before starting simulation (mutual exclusion)
       if (playState.isPlaying) {
-        weildCodeEngine.stop();
+        weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
         stopPlayMode();
       }
 

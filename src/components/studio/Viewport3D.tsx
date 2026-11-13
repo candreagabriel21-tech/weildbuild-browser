@@ -22,6 +22,8 @@ import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
 import { SkySystem } from '@/components/studio/SkySystem';
 import { WeildBuildCharacter, DEFAULT_AVATAR, TOTAL_HEIGHT } from '@/components/shared/WeildBuildCharacter';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { weluRuntime } from '@/lib/welu/welu-runtime';
+import { playerInventory } from '@/lib/player-inventory';
 import { playSound } from '@/lib/sounds';
 import { drainPartCorrections, drainFx, reportClick } from '@/lib/netcode-bridge';
 import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
@@ -422,8 +424,12 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       e.stopPropagation();
       if (useStudioStore.getState().netcode.mode === 'server') {
         reportClick(part.id);
+        // v7.4: the local WeLua runtime also hears the click (player-local
+        // handlers run instantly; world handlers are gated to the host).
+        weluRuntime.handleClick(part.id);
       } else {
         weildCodeEngine.handleClick(part.id);
+        weluRuntime.handleClick(part.id);
       }
       return;
     }
@@ -2826,6 +2832,8 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     if (!isPlaying) {
       // Safety net: stop the engine if it wasn't stopped already (idempotent)
       weildCodeEngine.stop();
+      weluRuntime.stop();
+      playerInventory.stop();
 
       // Note: State restoration is handled by the store's stopPlayMode(), which
       // sets isPlaying=false BEFORE restoring the snapshot, so no useFrame can
@@ -2899,9 +2907,18 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       // server snapshots correct it (see the useFrame below).
       if (serverMode) {
         addConsoleMessage('info', 'Server-authoritative multiplayer: physics + rules run on the game host. The local character is yours; parts are streamed colliders.');
+        // v7.4: WeLua + the item bar run on the CLIENT too — player-only
+        // code (keys, items, messages, welu.player:...) runs on this
+        // machine with zero latency; world writes stay on the host.
+        weluRuntime.setWorldAuthority(false);
+        weluRuntime.start();
+        playerInventory.start();
       } else {
         weildCodeEngine.start();
-        addConsoleMessage('info', 'WeildCode engine started. Rules are now active.');
+        weluRuntime.setWorldAuthority(true);
+        weluRuntime.start();
+        playerInventory.start();
+        addConsoleMessage('info', 'WeildCode + WeLua engines started. Rules and scripts are active.');
       }
       useStudioStore.getState().setPhysicsLoadPending(false);
     };
