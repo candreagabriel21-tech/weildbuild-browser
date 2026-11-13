@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useMemo, useCallback, Suspense } from "rea
 import { useFrame, useThree, useLoader } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
+import { PartLabelMesh } from '../PartLabelMesh';
 import type { AvatarData, GameData, PrimitiveData } from "@/lib/store";
 import {
   DEFAULT_AVATAR,
@@ -898,8 +899,11 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   // pass 21: wedge / corner_wedge / ramp join the box-like set - their
   // builders bake planar per-face UVs (applyPlanarFaceUVs), so their repeat
   // must stay (1,1) too, and they need the tileStuds input.
+  // v7.5: UI part text label (Button/Sign/Panel — falls back to "").
+  const label = typeof (merged as any).label === "string" ? (merged as any).label : "";
   const isBoxLike = merged.shape_type === "block" || merged.shape_type === "spawn_point" ||
-    merged.shape_type === "wedge" || merged.shape_type === "corner_wedge" || merged.shape_type === "ramp";
+    merged.shape_type === "wedge" || merged.shape_type === "corner_wedge" || merged.shape_type === "ramp" ||
+    merged.shape_type === "button" || merged.shape_type === "sign" || merged.shape_type === "panel";
   const textureRepeat = useMemo(() => {
     if (!textureSet) return { x: 1, y: 1 };
     if (isBoxLike) return { x: 1, y: 1 };
@@ -1233,7 +1237,11 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     case "player":
       return null; // Player is rendered separately by GameWorld
     default:
-      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={blockGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
+      return (<>
+        <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={blockGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
+        {/* v7.5: UI part label (Button/Sign/Panel) */}
+        {label ? <group position={[x, y, z]} rotation={[rx, ry, rz]}><PartLabelMesh label={label} size={[w, h, d]} /></group> : null}
+      </>);
   }
 }
 

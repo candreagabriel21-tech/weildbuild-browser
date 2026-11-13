@@ -86,8 +86,7 @@ import {
   HardDrive,
   Code,
   ChevronRight,
-  Gamepad2,
-} from 'lucide-react';
+  Gamepad2, SquareMousePointer, Type, Frame } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
 import { CodeEditorDialog } from './CodeEditor';
 import { ColorPicker } from './ColorPicker';
@@ -306,6 +305,9 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
             { type: 'Wedge' as const, icon: <Triangle className="w-4 h-4" style={{color: '#f7f54f'}} />, label: 'Wedge' },
             { type: 'Cylinder' as const, icon: <Cylinder className="w-4 h-4" style={{color: '#37e62e'}} />, label: 'Cylinder' },
             { type: 'Spawn' as const, icon: <MapPin className="w-4 h-4" style={{color: '#4a90d9'}} />, label: 'Spawn' },
+            { type: 'Button' as const, icon: <SquareMousePointer className="w-4 h-4" style={{color: '#ffc93c'}} />, label: 'Button' },
+            { type: 'Sign' as const, icon: <Type className="w-4 h-4" style={{color: '#e7e5e4'}} />, label: 'Sign' },
+            { type: 'Panel' as const, icon: <Frame className="w-4 h-4" style={{color: '#8b7bff'}} />, label: 'Panel' },
           ]).map((item) => (
             <button
               key={item.type}

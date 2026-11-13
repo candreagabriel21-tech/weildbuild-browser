@@ -42,6 +42,9 @@ const PART_TYPE_MAP: Record<PartType, PrimitiveData['shape_type']> = {
   'Wedge': 'wedge',
   'Cylinder': 'cylinder',
   'Spawn': 'spawn_point',
+  Button: 'button',
+  Sign: 'sign',
+  Panel: 'panel',
 };
 
 /**
@@ -66,6 +69,9 @@ const SHAPE_TYPE_MAP: Record<string, PartType> = {
   'teleporter': 'Block',
   'npc': 'Block',
   'player': 'Block',
+  button: 'Button',
+  sign: 'Sign',
+  panel: 'Panel',
 };
 
 /**
@@ -166,6 +172,7 @@ export function studioPartToPrimitive(part: StudioPart): PrimitiveData {
     rotation: [part.rotation.x, part.rotation.y, part.rotation.z],
     shape_type: part.isSpawnPoint ? 'spawn_point' : (PART_TYPE_MAP[part.type] || 'block'),
     name: part.name,
+    label: part.label,
     anchored: part.anchored,
     visible: true,
     material: MATERIAL_TO_PLATFORM[part.material] || 'plastic',
@@ -188,6 +195,7 @@ export function primitiveToStudioPart(prim: PrimitiveData): StudioPart {
     id: prim.id || `obj_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
     name: prim.name || (isSpawn ? 'SpawnLocation' : 'Part'),
     type: SHAPE_TYPE_MAP[prim.shape_type] || 'Block',
+    label: prim.label,
     position: {
       x: prim.position?.[0] ?? 0,
       y: prim.position?.[1] ?? 0,

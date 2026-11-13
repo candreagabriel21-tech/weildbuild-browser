@@ -13,7 +13,8 @@ import { EditorCameraRig } from './EditorCameraRig';
 // the camera position on every click — the "XYZ shifts the camera" bug).
 import { NavAxisGizmo } from './NavAxisGizmo';
 import * as THREE from 'three';
-import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
+import { PartLabelMesh } from '../PartLabelMesh';
+import { useStudioStore, isPart, isUiPartType, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { TEXTURE_EXT } from '@/components/app/shared';
 import { getDetailTexture, ALBEDO_DETAIL_EXEMPT } from '@/lib/texture-detail';
@@ -313,7 +314,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   // Spheres/cylinders keep their parametric UVs and tile via repeat.
   // pass 21: Wedge joins the box-like set - createWedgeGeometry now bakes
   // planar per-face UVs itself, so its repeat must stay (1,1) too.
-  const isBoxLike = part.type === 'Block' || part.type === 'Spawn' || part.type === 'Wedge';
+  const isBoxLike = part.type === 'Block' || part.type === 'Spawn' || part.type === 'Wedge' || isUiPartType(part.type);
 
   const geometry = useMemo(() => {
     let g: THREE.BufferGeometry;
@@ -584,6 +585,10 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       // a whole back wall of blocks the camera can't see is dropped per-frame).
       frustumCulled
     >
+      {/* v7.5: UI part text label (Button/Sign/Panel — or any part with a
+          label). Children of this mesh live in part-size space, so the
+          label planes are sized straight from part.size. */}
+      {part.label ? <PartLabelMesh label={part.label} size={part.size} /> : null}
       {materialDef.textureSet ? (
         // PBR-textured material. Suspense lets the part pop in flat-coloured
         // (the fallback below) while its normal/roughness (and albedo for the
