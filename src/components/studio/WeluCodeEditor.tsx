@@ -25,11 +25,11 @@ const LUA_TOKEN_RE =
   /(--\[\[[\s\S]*?\]\]|--[^\n]*)|(\[\[[\s\S]*?\]\]|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|\b(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b(welu|print|pairs|ipairs|tostring|tonumber|type|pcall|xpcall|select|next|unpack|math|table|string|os|self)\b/g;
 
 const HL_CLASSES: Record<string, string> = {
-  comment: 'text-white/45 italic',
-  string: 'text-sky-300',
-  number: 'text-violet-300',
-  keyword: 'text-amber-300 font-semibold',
-  api: 'text-lime-300 font-semibold',
+  comment: 'text-[#6a9955] italic',
+  string: 'text-[#ce9178]',
+  number: 'text-[#b5cea8]',
+  keyword: 'text-[#569cd6] font-semibold',
+  api: 'text-[#dcdcaa] font-semibold',
 };
 
 function escapeHtml(s: string): string {
@@ -51,7 +51,7 @@ function highlightLua(code: string): string {
 }
 
 // a playful colour per script (stable by id) for the script list dots
-const SCRIPT_DOT = ['bg-lime-400', 'bg-sky-400', 'bg-pink-400', 'bg-amber-400', 'bg-violet-400'];
+const SCRIPT_DOT = ['bg-[#4a86e8]', 'bg-[#28a745]', 'bg-[#dc3545]', 'bg-[#f0ad4e]', 'bg-[#8250df]'];
 function scriptDotClass(id: string): string {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
@@ -187,31 +187,33 @@ export function WeluCodeEditor({
   }, [patchActive]);
 
   return (
-    <div className="absolute inset-0 z-10 flex flex-col bg-[#0f1522]">
+    <div className="absolute inset-0 z-10 flex flex-col" style={{ background: 'var(--wb-bg-app)' }}>
       {/* ── fun gradient header: identity + the big EXIT ── */}
-      <div className="flex items-center gap-2.5 px-3 py-2 border-b border-white/10 bg-gradient-to-r from-[#141b2d] via-[#1b2a4a] to-[#141b2d] shrink-0">
-        <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-lime-300 to-emerald-500 flex items-center justify-center shadow-[0_0_12px_rgba(163,230,53,0.35)] shrink-0">
-          <Braces className="w-4 h-4 text-[#0f1522]" strokeWidth={2.75} />
+      <div className="wb-panel-head flex items-center gap-2.5 px-3 py-2 shrink-0">
+        <div className="w-7 h-7 flex items-center justify-center shrink-0" style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.35)' }}>
+          <Braces className="w-4 h-4 text-white" strokeWidth={2.75} />
         </div>
         <div className="min-w-0">
           <p className="text-[13px] font-bold text-white leading-none">
-            WeLua <span className="text-lime-300">Studio</span>
+            WeLua Studio
           </p>
-          <p className="text-[9px] text-white/70 mt-0.5 truncate">
-            {isObjectMode ? <>scripts on <span className="text-indigo-300 font-semibold">{selectedPart!.name}</span></> : <>game scripts, they run for <span className="text-pink-300 font-semibold">every player</span></>}
+          <p className="text-[9px] text-white/85 mt-0.5 truncate">
+            {isObjectMode ? <>scripts on <span className="font-semibold">{selectedPart!.name}</span></> : <>game scripts, they run for <span className="font-semibold">every player</span></>}
           </p>
         </div>
         <div className="flex-1" />
         <button
           onClick={() => setShowApi((v) => !v)}
-          className={`flex items-center gap-1 text-[10px] font-semibold px-2 py-1.5 rounded-lg border transition-all hover:brightness-110 ${showApi ? 'bg-lime-500/20 text-lime-300 border-lime-500/40' : 'bg-white/5 text-white/60 border-white/10 hover:bg-white/10'}`}
+          className="wb-btn"
+          style={{ fontSize: 11, padding: '2px 8px', color: '#ffffff', background: showApi ? 'var(--wb-blue-border)' : 'rgba(255,255,255,0.16)', borderColor: 'rgba(255,255,255,0.4)' }}
           title="WeLua API reference"
         >
           <BookOpen className="w-3 h-3" /> API
         </button>
         <button
           onClick={addScript}
-          className="flex items-center gap-1 text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all hover:brightness-110"
+          className="wb-btn"
+          style={{ fontSize: 11, padding: '2px 8px', color: '#ffffff', background: 'rgba(255,255,255,0.16)', borderColor: 'rgba(255,255,255,0.4)' }}
           title="New script"
         >
           <Plus className="w-3 h-3" /> New
@@ -219,7 +221,8 @@ export function WeluCodeEditor({
         {/* THE EXIT BUTTON — applies your scripts and leaves the editor */}
         <button
           onClick={onClose}
-          className="flex items-center gap-1.5 text-[11px] font-extrabold px-3 py-1.5 rounded-lg bg-gradient-to-b from-[#f0ad4e] to-[#f0ad4e] text-[#1a1a1a] border-2 border-[#0f1522] shadow-[0_2px_0_rgba(0,0,0,0.35)] hover:brightness-110 active:translate-y-[1px] active:shadow-none transition-all"
+          className="wb-btn wb-btn-yellow"
+          style={{ fontSize: 11, padding: '2px 10px' }}
           title="Apply your scripts and leave the code editor (Esc also closes the dialog)"
         >
           <LogOut className="w-3.5 h-3.5" /> Exit
@@ -228,25 +231,23 @@ export function WeluCodeEditor({
 
       <div className="flex-1 min-h-0 flex">
         {/* ── script list ── */}
-        <div className="w-48 shrink-0 border-r border-white/10 bg-[#111827]/70 overflow-y-auto studio-panel">
+        <div className="w-48 shrink-0 overflow-y-auto studio-panel" style={{ background: 'var(--wb-bg-card-2)', borderRight: '1px solid var(--wb-border-subtle)' }}>
           <div className="px-2 pt-2 pb-1 flex items-center gap-1">
-            <p className="text-[9px] uppercase tracking-wider text-lime-400 font-bold flex-1">
+            <p className="text-[9px] uppercase tracking-wider font-bold flex-1" style={{ color: 'var(--wb-text-muted)' }}>
               {isObjectMode ? 'On this part' : 'On the game'}
             </p>
           </div>
           {draft.length === 0 && (
-            <p className="px-2 py-3 text-[10px] text-white/55 leading-relaxed">
-              No scripts yet. Hit <span className="text-emerald-300 font-semibold">+ New</span> and write real Lua that runs in your game.
+            <p className="px-2 py-3 text-[10px] leading-relaxed" style={{ color: 'var(--wb-text-muted)' }}>
+              No scripts yet. Hit <span className="font-semibold" style={{ color: 'var(--wb-text-accent)' }}>+ New</span> and write real Lua that runs in your game.
             </p>
           )}
           {draft.map((s) => (
             <div
               key={s.id}
               onClick={() => setActiveId(s.id)}
-              className={`group flex items-center gap-1.5 mx-1 mb-1 px-2 py-1.5 rounded-lg border cursor-pointer text-[11px] transition-all ${
-                s.id === activeId
-                  ? 'border-lime-400/60 bg-gradient-to-r from-lime-500/20 to-emerald-500/10 text-lime-200 shadow-[inset_0_0_0_1px_rgba(163,230,53,0.15)]'
-                  : 'border-white/10 bg-white/5 text-white/80 hover:bg-white/10 hover:border-white/20'
+              className={`group flex items-center gap-1.5 mx-1 mb-1 px-2 py-1.5 cursor-pointer text-[11px] transition-all ${
+                s.id === activeId ? 'wb-nav-btn wb-active' : 'wb-nav-btn'
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${scriptDotClass(s.id)} ${s.enabled ? '' : 'opacity-25'}`} />
@@ -254,14 +255,14 @@ export function WeluCodeEditor({
               <span className="flex-1 truncate font-semibold">{s.name}</span>
               <button
                 onClick={(e) => { e.stopPropagation(); patchActiveFor(setDraft, s.id, { enabled: !s.enabled }); }}
-                className={`shrink-0 ${s.enabled ? 'text-emerald-400' : 'text-white/25'} hover:text-emerald-300`}
+                className={`shrink-0 ${s.enabled ? 'text-[#28a745]' : 'text-[var(--wb-text-placeholder)]'} hover:text-[#28a745]`}
                 title={s.enabled ? 'Enabled (click to disable)' : 'Disabled (click to enable)'}
               >
                 <Power className="w-3 h-3" />
               </button>
               <button
                 onClick={(e) => { e.stopPropagation(); deleteScript(s.id); }}
-                className="shrink-0 text-white/25 hover:text-red-400 opacity-0 group-hover:opacity-100"
+                className="shrink-0 text-[var(--wb-text-placeholder)] hover:text-[#dc3545] opacity-0 group-hover:opacity-100"
                 title="Delete script"
               >
                 <Trash2 className="w-3 h-3" />
@@ -270,8 +271,8 @@ export function WeluCodeEditor({
           ))}
 
           {/* examples */}
-          <div className="mt-3 px-2 pt-2 border-t border-white/5">
-            <p className="text-[9px] uppercase tracking-wider text-amber-400 font-bold mb-1 flex items-center gap-1"><Wand2 className="w-3 h-3" /> Examples (click to add)</p>
+          <div className="mt-3 px-2 pt-2" style={{ borderTop: '1px solid var(--wb-border-subtle)' }}>
+            <p className="text-[9px] uppercase tracking-wider font-bold mb-1 flex items-center gap-1" style={{ color: 'var(--wb-text-muted)' }}><Wand2 className="w-3 h-3" /> Examples (click to add)</p>
             {WELU_EXAMPLES.map((ex) => (
               <div
                 key={ex.title}
@@ -280,7 +281,7 @@ export function WeluCodeEditor({
                   setDraft((d) => [...d, script]);
                   setActiveId(script.id);
                 }}
-                className="mb-1 px-2 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[10px] text-amber-200/80 hover:bg-amber-500/20 hover:border-amber-400/40 cursor-pointer transition-all"
+                className="mb-1 px-2 py-1.5 text-[10px] cursor-pointer transition-all wb-nav-btn"
                 title={ex.code}
               >
                 <Sparkles className="w-3 h-3 inline mr-1 -mt-0.5" />{ex.title}
@@ -293,20 +294,20 @@ export function WeluCodeEditor({
         <div className="flex-1 min-w-0 flex flex-col">
           {active ? (
             <>
-              <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/10">
+              <div className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: '1px solid var(--wb-border-subtle)' }}>
                 <input
                   value={active.name}
                   onChange={(e) => patchActive({ name: e.target.value })}
-                  className="flex-1 h-6 text-[11px] bg-white/5 border border-white/10 text-white px-2 rounded focus:outline-none focus:border-lime-400/50"
+                  className="wb-input flex-1 h-6 text-[11px] px-2"
                 />
-                <span className="text-[10px] text-white/65">{active.code.split('\n').length} lines</span>
+                <span className="text-[10px]" style={{ color: 'var(--wb-text-muted)' }}>{active.code.split('\n').length} lines</span>
               </div>
               <div className="flex-1 min-h-0 flex">
                 <div className="flex-1 min-w-0 flex overflow-hidden relative">
                   {/* line numbers */}
-                  <div ref={gutterRef} className="w-10 shrink-0 overflow-hidden bg-black/40 py-2 text-right select-none border-r border-white/5">
+                  <div ref={gutterRef} className="w-10 shrink-0 overflow-hidden py-2 text-right select-none" style={{ background: '#252526', borderRight: '1px solid #1b1b1b' }}>
                     {Array.from({ length: lineCount }).map((_, i) => (
-                      <div key={i} className="text-[11px] leading-[1.5] font-mono text-white/45 pr-2">{i + 1}</div>
+                      <div key={i} className="text-[11px] leading-[1.5] font-mono pr-2" style={{ color: '#858585' }}>{i + 1}</div>
                     ))}
                   </div>
                   {/* highlight layer + transparent textarea (perfectly aligned) */}
@@ -314,7 +315,7 @@ export function WeluCodeEditor({
                     <pre
                       ref={preRef}
                       aria-hidden
-                      className="absolute inset-0 m-0 p-2 overflow-hidden font-mono text-[12px] leading-[1.5] whitespace-pre text-left pointer-events-none"
+                      className="absolute inset-0 m-0 p-2 overflow-hidden font-mono text-[12px] leading-[1.5] whitespace-pre text-left pointer-events-none" style={{ background: '#1e1e1e', color: '#d4d4d4' }}
                       dangerouslySetInnerHTML={{ __html: `${highlighted}\n` }}
                     />
                     <textarea
@@ -324,19 +325,19 @@ export function WeluCodeEditor({
                       onScroll={syncScroll}
                       onKeyDown={handleKeyDown}
                       spellCheck={false}
-                      className="absolute inset-0 p-2 bg-transparent text-transparent caret-lime-300 font-mono text-[12px] leading-[1.5] resize-none outline-none whitespace-pre overflow-auto studio-panel"
+                      className="absolute inset-0 p-2 bg-transparent text-transparent font-mono text-[12px] leading-[1.5] resize-none outline-none whitespace-pre overflow-auto" style={{ caretColor: '#aeafad' }}
                     />
                   </div>
                 </div>
                 {showApi && (
-                  <div className="w-60 shrink-0 border-l border-white/10 bg-[#111827]/70 overflow-y-auto studio-panel p-2">
+                  <div className="w-60 shrink-0 overflow-y-auto studio-panel p-2" style={{ background: 'var(--wb-bg-card-2)', borderLeft: '1px solid var(--wb-border-subtle)' }}>
                     {(['events', 'parts', 'player', 'items', 'world', 'util'] as const).map((group) => (
                       <div key={group} className="mb-2">
-                        <p className="text-[9px] uppercase tracking-wider text-white/65 font-bold mb-1">{group}</p>
+                        <p className="text-[9px] uppercase tracking-wider font-bold mb-1" style={{ color: 'var(--wb-text-muted)' }}>{group}</p>
                         {WELU_API_REFERENCE.filter((e) => e.group === group).map((e) => (
-                          <div key={e.signature} className="mb-1 px-1.5 py-1 rounded bg-white/5 text-[10px]">
-                            <code className="text-lime-300 font-mono">{e.signature}</code>
-                            <p className="text-white/70 leading-snug mt-0.5">{e.description}</p>
+                          <div key={e.signature} className="mb-1 px-1.5 py-1 text-[10px]" style={{ background: 'var(--wb-bg-card)', border: '1px solid var(--wb-border-subtle)' }}>
+                            <code className="font-mono" style={{ color: 'var(--wb-text-accent)' }}>{e.signature}</code>
+                            <p className="leading-snug mt-0.5" style={{ color: 'var(--wb-text-secondary)' }}>{e.description}</p>
                           </div>
                         ))}
                       </div>
@@ -345,9 +346,8 @@ export function WeluCodeEditor({
                 )}
               </div>
               {/* status bar */}
-              <div className={`flex items-center gap-1.5 px-3 py-1.5 border-t text-[10px] font-medium ${
-                syntaxError ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-lime-500/20 bg-gradient-to-r from-lime-500/10 to-emerald-500/5 text-lime-300'
-              }`}>
+              <div className={`flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-medium ${syntaxError ? 'text-[#dc3545]' : 'text-[#28a745]'}`}
+                style={{ borderTop: '1px solid var(--wb-border)', background: 'var(--wb-bg-elevated)' }}>
                 {syntaxError
                   ? <><CircleAlert className="w-3.5 h-3.5 shrink-0" /> Syntax error: {syntaxError.message}</>
                   : <><CircleCheck className="w-3.5 h-3.5 shrink-0" /> Syntax OK, runs when the game starts (Test Play / published)</>}
@@ -355,10 +355,10 @@ export function WeluCodeEditor({
               </div>
             </>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center gap-2 text-white/30">
-              <Braces className="w-8 h-8 text-lime-400/30" />
-              <p className="text-xs text-white/55">{isObjectMode ? 'No script selected' : 'No game script selected'}</p>
-              <button onClick={addScript} className="text-[11px] px-3 py-1.5 rounded-lg bg-gradient-to-b from-lime-300 to-emerald-400 text-[#0f1522] font-bold hover:brightness-110 transition-all">
+            <div className="flex-1 flex flex-col items-center justify-center gap-2" style={{ color: 'var(--wb-text-muted)' }}>
+              <Braces className="w-8 h-8 opacity-30" />
+              <p className="text-xs">{isObjectMode ? 'No script selected' : 'No game script selected'}</p>
+              <button onClick={addScript} className="wb-btn wb-btn-blue" style={{ fontSize: 11 }}>
                 <Plus className="w-3 h-3 inline mr-1 -mt-0.5" /> New script
               </button>
             </div>

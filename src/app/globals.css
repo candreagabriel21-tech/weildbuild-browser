@@ -340,6 +340,18 @@ body {
   gap: 6px;
   transition: filter 0.1s ease;
 }
+/* Icon-only square button (e.g. the lobby refresh button): wb-btn's
+   12px side padding would flex-crush the icon in a w-8 box. */
+.wb-btn.wb-btn-icon {
+  padding: 0;
+  width: 32px;
+  height: 32px;
+}
+.wb-btn.wb-btn-icon svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
 .wb-btn:hover {
   transform: none;
   box-shadow: none;
@@ -704,87 +716,13 @@ body {
    panels keep Tk raised cards with dark text (handled per-component).
    No forced white text anymore - the Tk HUD panels are light. */
 
-/* ==================== STUDIO Tk THEME ====================
-   The studio (WeildCreate) is a pro tool - in the WeBuild look it is a
-   classic gray tool window: flat #f0f0f0 panels, sunken viewport frame,
-   h-blue ribbon headers, tkbtn toolbar buttons. The editor root
+/* ==================== STUDIO THEME (ALWAYS DARK) ====================
+   Owner spec: the studio is a pro tool and is ALWAYS dark, no matter
+   which app theme is active (light or dark). The editor root
    (.wb-editor-noselect, set in StudioLayout) pins the wb-* variables to
-   the same values in both app themes so the 3D app theme never washes
-   the tool panels out. */
+   the dark IDE palette in both themes; the counter-rules below stop the
+   app-wide light remaps from whitening the studio's slate surfaces. */
 .wb-editor-noselect {
-  --wb-bg-app: #f0f0f0;
-  --wb-bg-app-via: #f0f0f0;
-  --wb-bg-app-to: #f0f0f0;
-  --wb-bg-sidebar: #f0f0f0;
-  --wb-bg-header: #f0f0f0;
-  --wb-bg-card: #ffffff;
-  --wb-bg-card-solid: #ffffff;
-  --wb-bg-input: #ffffff;
-  --wb-bg-input-border: #7a7a7a;
-  --wb-bg-elevated: #eaeaea;
-  --wb-bg-toggle-off: #c9c9c9;
-  --wb-bg-hover: rgba(0, 0, 0, 0.06);
-  --wb-border: #9a9a9a;
-  --wb-border-subtle: #d5d5d5;
-  --wb-text-primary: #1a1a1a;
-  --wb-text-secondary: #333333;
-  --wb-text-muted: #666666;
-  --wb-text-placeholder: #999999;
-  --wb-text-accent: #3b6fc9;
-  --wb-ring: rgba(74, 134, 232, 0.4);
-  --wb-avatar-bg: #e0e0e0;
-  --wb-card-bg: #ffffff;
-  --wb-card-2: #f0f0f0;
-  --wb-input-bg: #ffffff;
-  --wb-dots: transparent;
-  --wb-ink: #9a9a9a;
-  --wb-ink-shadow: rgba(0, 0, 0, 0.3);
-  --wb-ink-inset: rgba(0, 0, 0, 0.12);
-}
-
-/* Re-flavor what the app-wide dark remaps darkened (the studio is always
-   the gray tool look). Scoped one level deeper so these win. */
-[data-theme="light"] .wb-editor-noselect [class*="bg-slate-800"],
-[data-theme="light"] .wb-editor-noselect [class*="bg-slate-700"],
-[data-theme="light"] .wb-editor-noselect [class*="bg-slate-900"] {
-  background-color: #ffffff !important;
-  color: #1a1a1a !important;
-}
-[data-theme="light"] .wb-editor-noselect [class*="bg-slate-600"] {
-  background-color: #c9c9c9 !important;
-}
-[data-theme="light"] .wb-editor-noselect .text-white {
-  color: #1a1a1a !important;
-}
-[data-theme="light"] .wb-editor-noselect [class*="text-slate"] {
-  color: #333333 !important;
-}
-[data-theme="light"] .wb-editor-noselect [class*="border-slate"] {
-  border-color: #9a9a9a !important;
-}
-
-/* Blue panel header bars (Explorer / Properties / Output - h-blue look).
-   Applied via .wb-studio-head on the header rows in the panel components. */
-.wb-studio-head {
-  background: var(--wb-blue);
-  border-bottom: 1px solid var(--wb-blue-border);
-  color: #ffffff;
-}
-.wb-studio-head h3,
-.wb-studio-head span,
-.wb-studio-head button {
-  color: #ffffff;
-}
-.wb-studio-head h3 {
-  font-family: var(--font-display);
-  font-weight: bold;
-  letter-spacing: 0;
-  text-shadow: none;
-}
-
-/* Dark app theme: the studio follows it (the forced light pin above made
-   everything white in dark mode - the "unreadable studio" bug). */
-:root:not([data-theme="light"]) .wb-editor-noselect {
   --wb-bg-app: #3c3f41;
   --wb-bg-app-via: #3c3f41;
   --wb-bg-app-to: #3c3f41;
@@ -809,10 +747,90 @@ body {
   --wb-card-bg: #45494b;
   --wb-card-2: #3c3f41;
   --wb-input-bg: #2b2d2e;
+  --wb-dots: transparent;
   --wb-ink: #23272a;
   --wb-ink-shadow: rgba(0, 0, 0, 0.5);
   --wb-ink-inset: rgba(0, 0, 0, 0.3);
 }
+
+/* WEBUILD MERGE (studio = always dark): the app-wide light remaps higher
+   up whiten slate/indigo surfaces in light mode. Inside the studio they
+   are countered with the NATIVE dark values, scoped one level deeper
+   (higher specificity + later) so the tool stays dark in light mode. */
+[data-theme="light"] .wb-editor-noselect [class*="bg-slate-800"] {
+  background-color: #1e293b !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="bg-slate-700"] {
+  background-color: #334155 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="bg-slate-900"] {
+  background-color: #0f172a !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="bg-slate-600"] {
+  background-color: #475569 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="bg-slate-700\/50"] {
+  background-color: rgba(51, 65, 85, 0.5) !important;
+}
+[data-theme="light"] .wb-editor-noselect .bg-slate-900\/80 {
+  background-color: rgba(15, 23, 42, 0.8) !important;
+}
+[data-theme="light"] .wb-editor-noselect .text-white {
+  color: #ffffff !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="text-slate"] {
+  color: #cbd5e1 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="text-slate-200"] {
+  color: #e2e8f0 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="text-slate-400"] {
+  color: #94a3b8 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="text-slate-500"] {
+  color: #64748b !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="placeholder:text-slate"] {
+  color: #94a3b8 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="border-slate"] {
+  border-color: #334155 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="border-indigo-500"] {
+  border-color: #6366f1 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="text-indigo-400"] {
+  color: #818cf8 !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="text-indigo-300"] {
+  color: #a5b4fc !important;
+}
+[data-theme="light"] .wb-editor-noselect [class*="text-violet-400"] {
+  color: #c084fc !important;
+}
+[data-theme="light"] .wb-editor-noselect .rounded-full.ring-2 {
+  background-color: #1e293b !important;
+}
+
+/* Blue panel header bars (Explorer / Properties / Output - h-blue look).
+   Applied via .wb-studio-head on the header rows in the panel components. */
+.wb-studio-head {
+  background: var(--wb-blue);
+  border-bottom: 1px solid var(--wb-blue-border);
+  color: #ffffff;
+}
+.wb-studio-head h3,
+.wb-studio-head span,
+.wb-studio-head button {
+  color: #ffffff;
+}
+.wb-studio-head h3 {
+  font-family: var(--font-display);
+  font-weight: bold;
+  letter-spacing: 0;
+  text-shadow: none;
+}
+
 
 /* Selection accents inside the studio: Tk blue selection, amber markers */
 .wb-editor-noselect [class*="bg-emerald-500/20"] {

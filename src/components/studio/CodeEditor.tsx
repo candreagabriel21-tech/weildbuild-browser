@@ -36,7 +36,7 @@ export function CodeEditorDialog({ onClose }: { onClose: () => void }) {
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="w-full max-w-5xl flex flex-col overflow-hidden"
+        className="w-full max-w-5xl flex flex-col overflow-hidden relative"
         style={{
           height: 'min(720px, 88vh)',
           background: 'var(--wb-bg-app, #f0f0f0)',
