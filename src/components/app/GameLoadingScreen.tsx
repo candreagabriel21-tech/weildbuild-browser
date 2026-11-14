@@ -57,7 +57,7 @@ const seededRand = (seed: number): number => {
 };
 
 // v2.0 candy particle colors - same party as the app background glows.
-const PARTICLE_COLORS = ['#ffc93c', '#ff5c9e', '#37c6f4', '#3ecf6a', '#8b94ff'];
+const PARTICLE_COLORS = ['#f0ad4e', '#ff6b6b', '#4a86e8', '#28a745', '#6f9fe8'];
 
 export function GameLoadingScreen({
   gameName,
@@ -184,7 +184,7 @@ export function GameLoadingScreen({
         // OPAQUE immediately - no fade-in here (this is what hides the
         // canvas's 300x150 -> full-size mount snap). Solid inky indigo so
         // nothing underneath can ever show through, not even for a frame.
-        background: '#100d33',
+        background: '#3c3f41',
         opacity: fading ? 0 : 1,
         transition: `opacity ${FADE_OUT_MS}ms ease`,
         pointerEvents: fading ? 'none' : 'auto',
@@ -237,7 +237,7 @@ export function GameLoadingScreen({
           style={{
             position: 'absolute',
             inset: 0,
-            backgroundColor: '#16123e',
+            backgroundColor: '#3c3f41',
             backgroundImage: `
               radial-gradient(circle at 12% 8%, rgba(255, 201, 60, 0.16), transparent 40%),
               radial-gradient(circle at 88% 10%, rgba(255, 92, 158, 0.15), transparent 42%),
@@ -289,10 +289,10 @@ export function GameLoadingScreen({
               alignItems: 'center',
               justifyContent: 'center',
               color: '#fff',
-              background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)',
-              border: '2.5px solid #0a0724',
+              background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 55%, #dc3545 100%)',
+              border: '2.5px solid #1a1a1a',
               borderRadius: 12,
-              boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.25)',
+              boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.25)',
               cursor: 'pointer',
               transition: 'filter .12s ease, transform .12s ease',
             }}
@@ -358,7 +358,7 @@ export function GameLoadingScreen({
                     position: 'absolute',
                     inset: 0,
                     background: i % 2 === 0 ? 'hsl(250 74% 58% / .95)' : 'hsl(252 70% 66% / .92)',
-                    border: '3px solid #0a0724',
+                    border: '3px solid #1a1a1a',
                     boxShadow: 'inset 0 0 18px hsl(250 80% 30% / .55)',
                     transform: t,
                   }}
@@ -371,11 +371,11 @@ export function GameLoadingScreen({
           <h1
             style={{
               fontFamily: 'var(--font-display), "Trebuchet MS", sans-serif',
-              color: '#ffd75e',
+              color: '#f0ad4e',
               fontWeight: 800,
               fontSize: 'clamp(22px, 4.2vw, 38px)',
               letterSpacing: '.5px',
-              textShadow: '0 3px 0 #060417, 2px 2px 0 rgba(0,0,0,.55), 0 0 22px rgba(255, 201, 60, .35)',
+              textShadow: '0 3px 0 #1a1a1a, 2px 2px 0 rgba(0,0,0,.55), 0 0 22px rgba(255, 201, 60, .35)',
               margin: 0,
               textAlign: 'center',
               maxWidth: '86vw',
@@ -433,11 +433,11 @@ export function GameLoadingScreen({
               width: 210,
               height: 16,
               background: 'rgba(42, 36, 110, 0.9)',
-              border: '2.5px solid #0a0724',
+              border: '2.5px solid #1a1a1a',
               borderRadius: 999,
               overflow: 'hidden',
               position: 'relative',
-              boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(0,0,0,.35)',
+              boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(0,0,0,.35)',
             }}
           >
             <div
@@ -447,7 +447,7 @@ export function GameLoadingScreen({
                 width: '42%',
                 borderRadius: 999,
                 background:
-                  'repeating-linear-gradient(115deg, #ffd75e 0 14px, #f5a623 14px 28px)',
+                  'repeating-linear-gradient(115deg, #f0ad4e 0 14px, #f5a623 14px 28px)',
                 backgroundSize: '28px 100%',
                 animation: 'wb-gls-bar 1.15s ease-in-out infinite, wb-gls-stripes 0.7s linear infinite',
                 boxShadow: 'inset 0 2px 0 rgba(255,255,255,.45)',

@@ -27,7 +27,6 @@ import {
 import { gameDataToStudioState } from "@/components/WeildCreateStudio";
 import { decodeGameWorld } from "@/lib/wbworld";
 import { weildCodeEngine } from "@/lib/weildcode-engine";
-import { weluRuntime } from '@/lib/welu/welu-runtime';
 import {
   setStateSender, setClickSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
@@ -531,10 +530,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // $(username) text, "this player" target selectors and the
     // on_player_damaged / on_player_died events in solo mode.
     try { weildCodeEngine.setLocalUsername(user.username); } catch { /* rules must never break play */ }
-    try { weluRuntime.setLocalUsername(user.username); } catch { /* ignore */ }
     if (useStudioStore.getState().netcode.mode === 'local') {
       try { weildCodeEngine.handlePlayerJoined(user.username); } catch { /* rules must never break play */ }
-      try { weluRuntime.handlePlayerJoined(user.username); } catch { /* ignore */ }
     }
 
     // v13.6: this page mounts a FRESH canvas - restart progressive mounting
@@ -552,7 +549,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         // v1.5: game rules - on_player_leave (local singleplayer session).
         if (useStudioStore.getState().netcode.mode === 'local') {
           try { weildCodeEngine.handlePlayerLeft(user.username); } catch { /* ignore */ }
-          try { weluRuntime.handlePlayerLeft(user.username); } catch { /* ignore */ }
         }
         useStudioStore.getState().stopPlayMode();
         playStartedRef.current = false;
@@ -889,11 +885,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (gameSocket && instanceRef.current) {
       gameSocket.emit("game:chat", { instanceId: instanceRef.current.instanceId, gameId: game.id, username: user.username, message: moderated });
     }
-    // v7.4: chat events also fire LOCALLY (the gamehost fires them for
-    // everyone; this makes the player's own onChat rules/scripts run with
-    // zero latency — and works in singleplayer/Test Play too).
-    try { weildCodeEngine.handleChatMessage(user.username, moderated); } catch { /* never break chat */ }
-    try { weluRuntime.handleChat(user.username, moderated); } catch { /* never break chat */ }
     setChatInput("");
   };
 
@@ -1330,11 +1321,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   return (
     <div className="wb-game-ui flex flex-col w-full overflow-hidden flex-1 min-h-0">
       {isTestPlay && (
-        <div className="shrink-0 h-9 flex items-center px-3 gap-2 z-40 overflow-hidden whitespace-nowrap" style={{ background: 'linear-gradient(180deg, #ffe08a 0%, #ffc93c 100%)', borderBottom: '2.5px solid #241e63' }}>
-          <Badge className="bg-[#241e63] text-[#ffd75e] text-[10px] px-1.5 py-0 font-bold" style={{ fontFamily: 'var(--font-display)' }}>TEST PLAY</Badge>
-          <span className="text-xs text-[#241e63] font-bold truncate max-w-[140px]" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(game.name)}</span>
+        <div className="shrink-0 h-9 flex items-center px-3 gap-2 z-40 overflow-hidden whitespace-nowrap" style={{ background: 'linear-gradient(180deg, #f0ad4e 0%, #f0ad4e 100%)', borderBottom: '2.5px solid #1a1a1a' }}>
+          <Badge className="bg-[#1a1a1a] text-[#f0ad4e] text-[10px] px-1.5 py-0 font-bold" style={{ fontFamily: 'var(--font-display)' }}>TEST PLAY</Badge>
+          <span className="text-xs text-[#1a1a1a] font-bold truncate max-w-[140px]" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(game.name)}</span>
           <div className="flex-1" />
-          <Button variant="outline" size="sm" className="bg-[#241e63] border-[#241e63] hover:bg-[#362f8a] h-6 text-[11px] px-2 shrink-0 font-bold text-[#ffffff] hover:text-[#ffffff]"
+          <Button variant="outline" size="sm" className="bg-[#1a1a1a] border-[#1a1a1a] hover:bg-[#4a4d50] h-6 text-[11px] px-2 shrink-0 font-bold text-[#ffffff] hover:text-[#ffffff]"
             style={{ color: '#ffffff' }}
             onClick={onExit}>
             <ArrowLeft className="w-3 h-3 mr-1" /> Back
@@ -1384,21 +1375,21 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       {/* HUD - Game info top-left */}
       <div className={`absolute left-3 right-3 flex justify-between items-start pointer-events-none z-30 ${isTestPlay ? 'top-1' : 'top-3'}`}>
         <div className="pointer-events-auto">
-          <div className={`rounded-xl ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'rgba(30, 25, 82, 0.93)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6, 4, 23, 0.75)' }}>
-            {!isTestPlay && <h3 className="text-sm font-bold text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(game.name)}</h3>}
+          <div className={`rounded-xl ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'rgba(30, 25, 82, 0.93)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 rgba(6, 4, 23, 0.75)' }}>
+            {!isTestPlay && <h3 className="text-sm font-bold text-[#f0ad4e]" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(game.name)}</h3>}
             <p className={`text-[#9a90db] flex items-center gap-1 ${isTestPlay ? 'text-[10px]' : 'text-xs'}`}><Users className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3 h-3'}`} /> {onlinePlayers.length} playing
-              {!isTestPlay && serverStatus === "connecting" && <span className="text-[#ffd75e]">· waking server…</span>}
+              {!isTestPlay && serverStatus === "connecting" && <span className="text-[#f0ad4e]">· waking server…</span>}
               {!isTestPlay && serverStatus === "offline" && <span className="text-[#ff9a8a]">· server offline, retrying…</span>}
             </p>
             {/* HP Bar */}
             <div className={`${isTestPlay ? 'mt-0.5' : 'mt-1'} flex items-center gap-2`}>
-              <Heart className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'} text-[#ff5c9e]`} />
-              <div className={`flex-1 rounded-full overflow-hidden ${isTestPlay ? 'h-1.5 min-w-[50px]' : 'h-3 min-w-[80px]'}`} style={{ background: '#241e63', border: '2px solid #0a0724' }}>
+              <Heart className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'} text-[#ff6b6b]`} />
+              <div className={`flex-1 rounded-full overflow-hidden ${isTestPlay ? 'h-1.5 min-w-[50px]' : 'h-3 min-w-[80px]'}`} style={{ background: '#1a1a1a', border: '2px solid #1a1a1a' }}>
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
                     width: `${Math.max(0, Math.min(100, (gameWorldHP / gameWorldMaxHP) * 100))}%`,
-                    background: gameWorldHP > 60 ? 'linear-gradient(180deg, #6ff09a, #3ecf6a)' : gameWorldHP > 30 ? 'linear-gradient(180deg, #ffe08a, #ffc93c)' : 'linear-gradient(180deg, #ff9a8a, #ff6b5e)',
+                    background: gameWorldHP > 60 ? 'linear-gradient(180deg, #6ff09a, #28a745)' : gameWorldHP > 30 ? 'linear-gradient(180deg, #f0ad4e, #f0ad4e)' : 'linear-gradient(180deg, #ff9a8a, #dc3545)',
                   }}
                 />
               </div>
@@ -1407,7 +1398,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           </div>
         </div>
         <div className="flex gap-2 pointer-events-auto">
-          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); setDmChatWith(null); }} data-testid="wb-players-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
+          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); setDmChatWith(null); }} data-testid="wb-players-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2.5px solid #1a1a1a', borderRadius: 10, boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}>
             <Users className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
           {/* Round 8: red admin commands button (admins only), pops out the
@@ -1416,7 +1407,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); setDmChatWith(null); }}
               title="Admin commands"
               data-testid="wb-admin-commands-btn"
-              className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
+              className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 55%, #dc3545 100%)', border: '2.5px solid #1a1a1a', borderRadius: 10, boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}>
               <SquareTerminal className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
             </button>
           )}
@@ -1428,13 +1419,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             title={musicMuted ? "Unmute music" : "Mute music"}
             aria-label={musicMuted ? "Unmute music" : "Mute music"}
             className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`}
-            style={{ background: musicMuted ? 'linear-gradient(180deg, #5a5470 0%, #3d3850 55%, #2e2a40 100%)' : 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}
+            style={{ background: musicMuted ? 'linear-gradient(180deg, #5a5470 0%, #3d3850 55%, #2e2a40 100%)' : 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2.5px solid #1a1a1a', borderRadius: 10, boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}
           >
             {musicMuted
               ? <Music2 className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
               : <Music className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />}
           </button>
-          <button onClick={() => setShowMenu(!showMenu)} data-testid="wb-menu-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', borderRadius: 10, boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
+          <button onClick={() => setShowMenu(!showMenu)} data-testid="wb-menu-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2.5px solid #1a1a1a', borderRadius: 10, boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}>
             <Menu className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
         </div>
@@ -1452,9 +1443,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       >
         <div className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 ${
           controlsEnabled
-            ? "bg-gradient-to-br from-[#7b84ff] to-[#4752e0]"
-            : "bg-[#241e63]/90 border-2 border-[#0a0724]"
-        }`} style={controlsEnabled ? { border: '2.5px solid #0a0724', boxShadow: '0 3px 0 #060417' } : { boxShadow: '0 3px 0 rgba(6,4,23,.6)' }}>
+            ? "bg-gradient-to-br from-[#6f9fe8] to-[#3b6fc9]"
+            : "bg-[#1a1a1a]/90 border-2 border-[#1a1a1a]"
+        }`} style={controlsEnabled ? { border: '2.5px solid #1a1a1a', boxShadow: '0 3px 0 #1a1a1a' } : { boxShadow: '0 3px 0 rgba(6,4,23,.6)' }}>
           <AnimatePresence mode="wait">
             {controlsEnabled ? (
               <motion.div
@@ -1507,7 +1498,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       {/* Chat toggle button */}
       {!isGuest && (
       <button onClick={() => setShowChat(!showChat)}
-        className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-3 rounded-lg px-3 py-2 text-white transition-all hover:brightness-110 active:translate-y-0.5 z-30 pointer-events-auto" style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2.5px solid #0a0724', boxShadow: '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,.28)' }}>
+        className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-3 rounded-lg px-3 py-2 text-white transition-all hover:brightness-110 active:translate-y-0.5 z-30 pointer-events-auto" style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2.5px solid #1a1a1a', boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}>
         <MessageCircle className="w-4 h-4" />
       </button>
       )}
@@ -1518,11 +1509,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
             className="absolute bottom-[calc(3rem+env(safe-area-inset-bottom,0px))] right-3 w-80 max-w-[calc(100vw-1.5rem)] z-30 pointer-events-auto"
           >
-            <div className="rounded-t-2xl overflow-hidden" style={{ background: 'rgba(30, 25, 82, 0.95)', border: '2.5px solid #0a0724', borderBottom: 'none' }}>
-              <div className="flex items-center justify-between px-3 py-2" style={{ background: 'linear-gradient(180deg, #7b84ff, #5865f2)', borderBottom: '2.5px solid #0a0724' }}>
+            <div className="rounded-t-2xl overflow-hidden" style={{ background: 'rgba(30, 25, 82, 0.95)', border: '2.5px solid #1a1a1a', borderBottom: 'none' }}>
+              <div className="flex items-center justify-between px-3 py-2" style={{ background: 'linear-gradient(180deg, #6f9fe8, #4a86e8)', borderBottom: '2.5px solid #1a1a1a' }}>
                 <span className="text-xs font-bold text-white uppercase tracking-wider" style={{ fontFamily: 'var(--font-display)', textShadow: '0 1px 0 rgba(10,7,36,.4)' }}>Chat</span>
                 <div className="flex gap-1">
-                  <span className="text-[9px] bg-[#ffc93c] text-[#241e63] px-1.5 py-0.5 rounded font-bold">All</span>
+                  <span className="text-[9px] bg-[#f0ad4e] text-[#1a1a1a] px-1.5 py-0.5 rounded font-bold">All</span>
                 </div>
               </div>
               <div className="max-h-56 overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-white/10">
@@ -1556,7 +1547,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               </div>
             </div>
             {/* Chat input area */}
-            <div className="rounded-b-2xl p-2" style={{ background: 'rgba(24, 19, 68, 0.95)', border: '2.5px solid #0a0724', borderTop: 'none' }}>
+            <div className="rounded-b-2xl p-2" style={{ background: 'rgba(24, 19, 68, 0.95)', border: '2.5px solid #1a1a1a', borderTop: 'none' }}>
               <div className="flex gap-2 items-center">
                 <div className="flex-1 relative">
                   <input
@@ -1565,14 +1556,14 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     placeholder="Press Enter to chat..."
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendMessage(); } }}
                     maxLength={200}
-                    className="w-full bg-[#1d1850] border-[1.5px] border-[#0a0724] rounded-xl px-3 py-1.5 text-xs text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#ffd75e] transition-all"
+                    className="w-full bg-[#45494b] border-[1.5px] border-[#1a1a1a] rounded-xl px-3 py-1.5 text-xs text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#f0ad4e] transition-all"
                   />
-                  <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[9px] ${chatInput.length > 180 ? 'text-[#ffd75e]' : 'text-[#7a73b5]'}`}>{chatInput.length}/200</span>
+                  <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[9px] ${chatInput.length > 180 ? 'text-[#f0ad4e]' : 'text-[#7a73b5]'}`}>{chatInput.length}/200</span>
                 </div>
                 <button
                   onClick={sendMessage}
                   className="text-white rounded-xl px-3 py-1.5 transition-all hover:brightness-110 active:translate-y-0.5"
-                  style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2px solid #0a0724', boxShadow: '0 2px 0 #060417' }}
+                  style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2px solid #1a1a1a', boxShadow: '0 2px 0 #1a1a1a' }}
                 >
                   <Send className="w-3 h-3" />
                 </button>
@@ -1590,24 +1581,24 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             onClick={() => setShowMenu(false)}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
               onClick={(e) => e.stopPropagation()}>
-              <Card className="w-[300px] text-[#f4f1ff]" style={{ background: '#2a246e', border: '2.5px solid #0a0724', borderRadius: 14, boxShadow: '0 5px 0 #060417' }}>
-                <CardHeader className="pb-2"><CardTitle className="text-lg text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>Menu</CardTitle></CardHeader>
+              <Card className="w-[300px] text-[#f4f1ff]" style={{ background: '#45494b', border: '2.5px solid #1a1a1a', borderRadius: 14, boxShadow: '0 5px 0 #1a1a1a' }}>
+                <CardHeader className="pb-2"><CardTitle className="text-lg text-[#f0ad4e]" style={{ fontFamily: 'var(--font-display)' }}>Menu</CardTitle></CardHeader>
                 <CardContent className="space-y-2">
-                  <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowPlayers(true); }}>
+                  <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowPlayers(true); }}>
                     <Users className="w-4 h-4 mr-2" /> Players
                   </Button>
-                  <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
+                  <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
                     <Settings className="w-4 h-4 mr-2" /> Settings
                   </Button>
                   {/* pass 13 (bug 11): Reset Character lives in the main menu
                       (under Settings) and ACTUALLY kills the player - it
                       drops health to 0 so the death flow + on_player_died
                       fire, instead of only playing the death anim/scream. */}
-                  <Button className="w-full bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] hover:bg-[#5a1f44] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); window.dispatchEvent(new CustomEvent("wb:reset-character")); }}>
+                  <Button className="w-full bg-[#3a1530] border-2 border-[#dc3545] text-[#ffb3a8] hover:bg-[#5a1f44] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); window.dispatchEvent(new CustomEvent("wb:reset-character")); }}>
                     <RotateCcw className="w-4 h-4 mr-2" /> Reset Character
                   </Button>
-                  <Separator className="bg-[#4a4288]" />
-                  <Button className="w-full text-white font-bold" style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 #060417' }} onClick={() => { playClickSound(); onExit(); }}>
+                  <Separator className="bg-[#666666]" />
+                  <Button className="w-full text-white font-bold" style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 55%, #dc3545 100%)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 #1a1a1a' }} onClick={() => { playClickSound(); onExit(); }}>
                     <ArrowLeft className="w-4 h-4 mr-2" /> Leave Game
                   </Button>
                 </CardContent>
@@ -1621,8 +1612,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       <AnimatePresence>
         {showPlayers && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
-            className={`absolute right-3 w-56 rounded-xl p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`} style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}>
-            <h4 className="text-sm font-bold text-[#ffffff] mb-2 flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><Users className="w-4 h-4 text-[#ffd75e]" /> Players ({onlinePlayers.length})</h4>
+            className={`absolute right-3 w-56 rounded-xl p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`} style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}>
+            <h4 className="text-sm font-bold text-[#ffffff] mb-2 flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><Users className="w-4 h-4 text-[#f0ad4e]" /> Players ({onlinePlayers.length})</h4>
             <div className="space-y-1">
               {onlinePlayers.map((p) => {
                 const isMe = p === user.username;
@@ -1631,10 +1622,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 // (DM / add friend) are not offered for Guest-NNNN targets.
                 const targetIsGuest = isGuestUsername(p);
                 return (
-                  <div key={p} className="flex items-center gap-2 p-1.5 rounded-lg bg-[#241e63]/80 border border-[#4a4288]/40">
+                  <div key={p} className="flex items-center gap-2 p-1.5 rounded-lg bg-[#1a1a1a]/80 border border-[#666666]/40">
                     <AvatarIcon avatar={isMe ? user.avatar : (remotePlayers.find(rp => rp.username === p)?.avatar || DEFAULT_AVATAR)} size={20} />
                     <span
-                      className={`text-xs flex-1 cursor-pointer transition-colors ${dmChatWith === p ? "text-[#ffd75e]" : "text-[#e9e8ff] hover:text-[#ffd75e]"}`}
+                      className={`text-xs flex-1 cursor-pointer transition-colors ${dmChatWith === p ? "text-[#f0ad4e]" : "text-[#e9e8ff] hover:text-[#f0ad4e]"}`}
                       onClick={() => { if (!isMe && !isGuest && !targetIsGuest) openDmChat(p); }}
                       title={!isMe && !isGuest && !targetIsGuest ? `Chat with ${p}` : undefined}
                     >{moderateText(p)}{isMe && " (You)"}</span>
@@ -1644,17 +1635,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                             (v1.0 r12: hidden for guests - no DMs on guest sessions).
                             v2.1: also hidden when the TARGET is a guest account. */}
                         {!isGuest && !targetIsGuest && (
-                          <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-[#ffd75e]" : "text-[#9ba4ff] hover:text-[#ffd75e]"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
+                          <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-[#f0ad4e]" : "text-[#9ba4ff] hover:text-[#f0ad4e]"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
                             <MessageCircle className="w-3 h-3" />
                           </button>
                         )}
-                        <button onClick={() => setViewingPlayerProfile(p)} className="text-[#9a90db] hover:text-[#ffd75e]" title="View profile">
+                        <button onClick={() => setViewingPlayerProfile(p)} className="text-[#9a90db] hover:text-[#f0ad4e]" title="View profile">
                           <Eye className="w-3 h-3" />
                         </button>
                       </>
                     )}
                     {!isMe && !isFriend && !isGuest && !targetIsGuest && (
-                      <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-[#9ba4ff] hover:text-[#ffd75e] disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
+                      <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-[#9ba4ff] hover:text-[#f0ad4e] disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
                         <UserPlus className="w-3 h-3" />
                       </button>
                     )}
@@ -1676,7 +1667,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             </div>
             {/* Round 8: the quick-moderate reason box (admin only) */}
             {moderating && isAdminUser && (
-              <div className="mt-2 p-2 rounded-lg space-y-1.5" style={{ background: 'rgba(36, 30, 99, 0.85)', border: '2px solid #0a0724' }} data-testid="wb-quick-moderate-box">
+              <div className="mt-2 p-2 rounded-lg space-y-1.5" style={{ background: 'rgba(36, 30, 99, 0.85)', border: '2px solid #1a1a1a' }} data-testid="wb-quick-moderate-box">
                 <p className="text-[10px] font-semibold text-white/80 flex items-center gap-1 break-words">
                   {moderating.action === "ban"
                     ? <><Ban className="w-3 h-3 text-red-400 shrink-0" /> Ban {moderateText(moderating.username)}</>
@@ -1692,17 +1683,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   }}
                   placeholder="Reason..."
                   maxLength={200}
-                  className="w-full bg-[#1d1850] border-[1.5px] border-[#0a0724] rounded-lg px-2 py-1 text-[11px] text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#ffd75e]"
+                  className="w-full bg-[#45494b] border-[1.5px] border-[#1a1a1a] rounded-lg px-2 py-1 text-[11px] text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#f0ad4e]"
                 />
                 <div className="flex gap-1.5">
                   <button
                     onClick={confirmModerate}
                     disabled={!modReason.trim() || commandBusyRef.current}
-                    className={`flex-1 rounded-lg px-2 py-1 text-[10px] font-bold text-white transition-all hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed ${moderating.action === "ban" ? "bg-gradient-to-b from-[#ff6b5e] to-[#ef4d40] border-2 border-[#0a0724]" : "bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-2 border-[#0a0724]"}`}
+                    className={`flex-1 rounded-lg px-2 py-1 text-[10px] font-bold text-white transition-all hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed ${moderating.action === "ban" ? "bg-gradient-to-b from-[#dc3545] to-[#dc3545] border-2 border-[#1a1a1a]" : "bg-gradient-to-b from-[#f0ad4e] to-[#f0ad4e] text-[#1a1a1a] border-2 border-[#1a1a1a]"}`}
                   >
                     {moderating.action === "ban" ? "Ban" : "Warn"}
                   </button>
-                  <button onClick={() => setModerating(null)} className="flex-1 rounded-lg px-2 py-1 text-[10px] font-bold text-[#cfc8f7] bg-[#241e63] border-2 border-[#4a4288] hover:bg-[#362f8a] transition-colors">
+                  <button onClick={() => setModerating(null)} className="flex-1 rounded-lg px-2 py-1 text-[10px] font-bold text-[#cfc8f7] bg-[#1a1a1a] border-2 border-[#666666] hover:bg-[#4a4d50] transition-colors">
                     Cancel
                   </button>
                 </div>
@@ -1720,10 +1711,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         {dmChatWith && !isGuest && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
             className={`absolute right-3 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl overflow-hidden z-40 ${isTestPlay ? 'top-10' : 'top-14'}`}
-            style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}
+            style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}
             data-testid="wb-ingame-dm-card">
             {/* Header: who you are texting + view profile + close */}
-            <div className="flex items-center gap-2 px-3 py-2" style={{ background: 'linear-gradient(180deg, #7b84ff, #5865f2)', borderBottom: '2.5px solid #0a0724' }}>
+            <div className="flex items-center gap-2 px-3 py-2" style={{ background: 'linear-gradient(180deg, #6f9fe8, #4a86e8)', borderBottom: '2.5px solid #1a1a1a' }}>
               <AvatarIcon avatar={remotePlayers.find(rp => rp.username === dmChatWith)?.avatar || DEFAULT_AVATAR} size={20} />
               <span className="text-xs font-bold text-white truncate flex-1" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(dmChatWith)}</span>
               <button onClick={() => setViewingPlayerProfile(dmChatWith)} className="text-white/70 hover:text-white" title="View profile">
@@ -1740,7 +1731,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 const isMine = (m.from ?? m.sender) === user.username;
                 return (
                   <div key={i} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[80%] px-2.5 py-1 rounded-lg text-[11px] break-words ${isMine ? "bg-[#ffc93c] text-[#241e63] font-semibold" : "bg-[#241e63] text-[#cfc8f7] border border-[#4a4288]/40"}`}>
+                    <div className={`max-w-[80%] px-2.5 py-1 rounded-lg text-[11px] break-words ${isMine ? "bg-[#f0ad4e] text-[#1a1a1a] font-semibold" : "bg-[#1a1a1a] text-[#cfc8f7] border border-[#666666]/40"}`}>
                       {moderateText(m.content)}
                     </div>
                   </div>
@@ -1748,7 +1739,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               })}
             </div>
             {/* Input */}
-            <div className="p-2 border-t-2 border-[#0a0724]">
+            <div className="p-2 border-t-2 border-[#1a1a1a]">
               <div className="flex gap-1.5">
                 <input
                   value={dmInput}
@@ -1756,12 +1747,12 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   placeholder="Type a message..."
                   maxLength={500}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void sendDmInGame(); } }}
-                  className="flex-1 bg-[#1d1850] border-[1.5px] border-[#0a0724] rounded-lg px-2.5 py-1.5 text-[11px] text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#ffd75e] transition-all"
+                  className="flex-1 bg-[#45494b] border-[1.5px] border-[#1a1a1a] rounded-lg px-2.5 py-1.5 text-[11px] text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#f0ad4e] transition-all"
                 />
                 <button
                   onClick={() => void sendDmInGame()}
                   className="text-white rounded-lg px-2.5 py-1.5 transition-all hover:brightness-110 active:translate-y-0.5"
-                  style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%)', border: '2px solid #0a0724', boxShadow: '0 2px 0 #060417' }}
+                  style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2px solid #1a1a1a', boxShadow: '0 2px 0 #1a1a1a' }}
                   title="Send"
                 >
                   <Send className="w-3 h-3" />
@@ -1779,7 +1770,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         {showCommands && isAdminUser && (
           <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
             className={`absolute right-3 w-60 rounded-xl p-3 z-30 ${isTestPlay ? 'top-10' : 'top-14'}`}
-            style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}
+            style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}
             data-testid="wb-admin-commands-panel">
             <h4 className="text-sm font-bold text-white mb-2 flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><SquareTerminal className="w-4 h-4 text-[#ff9a8a]" /> Commands</h4>
             <div className="space-y-1">
@@ -1810,9 +1801,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                       document.querySelector<HTMLInputElement>('input[placeholder*="Press Enter to chat"]')?.focus();
                     }, 50);
                   }}
-                  className="w-full text-left p-1.5 rounded-lg bg-[#241e63]/80 border border-[#4a4288]/40 hover:bg-[#ff6b5e]/25 hover:border-[#ff6b5e]/50 transition-colors"
+                  className="w-full text-left p-1.5 rounded-lg bg-[#1a1a1a]/80 border border-[#666666]/40 hover:bg-[#dc3545]/25 hover:border-[#dc3545]/50 transition-colors"
                 >
-                  <span className="text-[11px] font-mono text-[#ffd75e]">{c.cmd}</span>
+                  <span className="text-[11px] font-mono text-[#f0ad4e]">{c.cmd}</span>
                   <span className="block text-[10px] text-[#9a90db]">{c.desc}</span>
                 </button>
               ))}
@@ -1830,8 +1821,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50"
             onClick={() => setShowInGameSettings(false)}>
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} onClick={(e) => e.stopPropagation()}>
-              <Card className="w-[300px] text-[#f4f1ff]" style={{ background: '#2a246e', border: '2.5px solid #0a0724', borderRadius: 14, boxShadow: '0 5px 0 #060417' }}>
-                <CardHeader className="pb-2"><CardTitle className="text-lg text-[#ffd75e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><Settings className="w-5 h-5 text-[#9ba4ff]" /> Game Settings</CardTitle></CardHeader>
+              <Card className="w-[300px] text-[#f4f1ff]" style={{ background: '#45494b', border: '2.5px solid #1a1a1a', borderRadius: 14, boxShadow: '0 5px 0 #1a1a1a' }}>
+                <CardHeader className="pb-2"><CardTitle className="text-lg text-[#f0ad4e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}><Settings className="w-5 h-5 text-[#9ba4ff]" /> Game Settings</CardTitle></CardHeader>
                 {/* v7.1 pass 9: cap the card height and scroll the content so the
                     panel stays small (it grew with the Look Sensitivity + Reset
                     sections) and never overflows a landscape phone's short height. */}
@@ -1852,13 +1843,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                     <div className="flex gap-2">
                       <button
                         onClick={() => { setMobileControls("joystick"); saveVisualSettings({ mobile_controls: "joystick" }); }}
-                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === "joystick" ? "bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-2 border-[#241e63]" : "bg-[#241e63] text-[#9a90db] border-2 border-[#4a4288] hover:bg-[#362f8a]"}`}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === "joystick" ? "bg-gradient-to-b from-[#f0ad4e] to-[#f0ad4e] text-[#1a1a1a] border-2 border-[#1a1a1a]" : "bg-[#1a1a1a] text-[#9a90db] border-2 border-[#666666] hover:bg-[#4a4d50]"}`}
                       >
                         Joystick
                       </button>
                       <button
                         onClick={() => { setMobileControls("dpad"); saveVisualSettings({ mobile_controls: "dpad" }); }}
-                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === "dpad" ? "bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-2 border-[#241e63]" : "bg-[#241e63] text-[#9a90db] border-2 border-[#4a4288] hover:bg-[#362f8a]"}`}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === "dpad" ? "bg-gradient-to-b from-[#f0ad4e] to-[#f0ad4e] text-[#1a1a1a] border-2 border-[#1a1a1a]" : "bg-[#1a1a1a] text-[#9a90db] border-2 border-[#666666] hover:bg-[#4a4d50]"}`}
                       >
                         D-Pad
                       </button>
@@ -1871,7 +1862,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-sm text-[#cfc8f7] font-semibold">Look Sensitivity</span>
-                      <span className="text-xs text-[#ffd75e] tabular-nums">{lookSensitivity.toFixed(1)}x</span>
+                      <span className="text-xs text-[#f0ad4e] tabular-nums">{lookSensitivity.toFixed(1)}x</span>
                     </div>
                     <input
                       type="range" min={0.3} max={2.5} step={0.1}
@@ -1887,7 +1878,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                       <span className="text-sm text-[#cfc8f7] font-semibold">Animations</span>
                       <button
                         onClick={() => setAnimationsEnabled(!animationsEnabled)}
-                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${animationsEnabled ? "bg-gradient-to-r from-[#6ff09a] to-[#3ecf6a]" : "bg-[#4a4288]"}`}
+                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${animationsEnabled ? "bg-gradient-to-r from-[#6ff09a] to-[#28a745]" : "bg-[#666666]"}`}
                       >
                         <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${animationsEnabled ? "left-6" : "left-0.5"}`} />
                       </button>
@@ -1900,7 +1891,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                       <span className="text-sm text-[#cfc8f7] font-semibold">Other Players' HP Bars</span>
                       <button
                         onClick={() => { const next = !showHpBars; setShowHpBars(next); saveVisualSettings({ show_player_hp_bars: next }); }}
-                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${showHpBars ? "bg-gradient-to-r from-[#ff9a8a] to-[#ff6b5e]" : "bg-[#4a4288]"}`}
+                        className={`relative w-12 h-6 rounded-full transition-all duration-300 ${showHpBars ? "bg-gradient-to-r from-[#ff9a8a] to-[#dc3545]" : "bg-[#666666]"}`}
                       >
                         <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all duration-300 ${showHpBars ? "left-6" : "left-0.5"}`} />
                       </button>
@@ -1911,21 +1902,21 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                       the shadow pass re-rendering every caster each frame; an
                       Off / Near-only toggle recovers frames live. Render
                       distance culls far objects. */}
-                  <div className="rounded-lg bg-[#1a1647]/60 border border-[#4a4288]/40 p-2.5">
+                  <div className="rounded-lg bg-[#1a1647]/60 border border-[#666666]/40 p-2.5">
                     <p className="text-sm text-[#cfc8f7] font-semibold mb-1.5">Graphics</p>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs text-[#9fd0ff]">Shadows</span>
                       <div className="flex gap-1">
                         {([["0", "Off"], ["1", "Near"], ["2", "Full"]] as const).map(([val, label]) => (
                           <button key={val} onClick={() => { const m = Number(val) as 0 | 1 | 2; setGfxShadows(m); saveVisualSettings({ shadows: m }); }}
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${gfxShadows === Number(val) ? "bg-[#5865f2] text-white" : "bg-[#241e63] text-[#9fd0ff]"}`}>
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${gfxShadows === Number(val) ? "bg-[#4a86e8] text-white" : "bg-[#1a1a1a] text-[#9fd0ff]"}`}>
                             {label}
                           </button>
                         ))}
                       </div>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-[#9fd0ff]">Render Dist <span className="tabular-nums text-[#ffd75e]">{gfxRenderDist}</span></span>
+                      <span className="text-xs text-[#9fd0ff]">Render Dist <span className="tabular-nums text-[#f0ad4e]">{gfxRenderDist}</span></span>
                       <input type="range" min={60} max={2000} step={20} value={gfxRenderDist}
                         onChange={(e) => { const v = Number(e.target.value); setGfxRenderDist(v); saveVisualSettings({ render_distance: v }); }}
                         className="w-28 accent-indigo-500" aria-label="Render distance" />
@@ -1935,7 +1926,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   {/* pass 13 (bug 11): "Reset Character" moved to the main menu
                       (under Settings) so it's reachable in one tap; the kill
                       logic now drops health to 0 for a real death. */}
-                  <Button variant="outline" className="w-full bg-[#241e63] border-[#0a0724] text-[#f4f1ff] hover:bg-[#362f8a] hover:text-white font-bold" onClick={() => setShowInGameSettings(false)}>Close</Button>
+                  <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white font-bold" onClick={() => setShowInGameSettings(false)}>Close</Button>
                 </CardContent>
               </Card>
             </motion.div>
@@ -1975,10 +1966,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
           >
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="max-w-md">
-              <Card className="text-[#f4f1ff]" style={{ background: '#2a246e', border: '2.5px solid #0a0724', borderRadius: 14, boxShadow: '0 5px 0 #060417' }}>
+              <Card className="text-[#f4f1ff]" style={{ background: '#45494b', border: '2.5px solid #1a1a1a', borderRadius: 14, boxShadow: '0 5px 0 #1a1a1a' }}>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-[#ffd75e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}>
-                    <TriangleAlert className="w-5 h-5 text-[#ffd75e]" />
+                  <CardTitle className="text-lg text-[#f0ad4e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}>
+                    <TriangleAlert className="w-5 h-5 text-[#f0ad4e]" />
                     Already Playing This Game
                   </CardTitle>
                 </CardHeader>
@@ -1986,8 +1977,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   <p className="text-sm text-[#cfc8f7] leading-relaxed">{moderateText(duplicateWarning)}</p>
                   <p className="text-xs text-[#9a90db]">You were disconnected from this game. Only one window can play with the same account at a time.</p>
                   <Button
-                    className="w-full text-[#241e63] font-bold"
-                    style={{ background: 'linear-gradient(180deg, #ffe08a 0%, #ffc93c 100%)', border: '2.5px solid #0a0724', boxShadow: '0 4px 0 #060417' }}
+                    className="w-full text-[#1a1a1a] font-bold"
+                    style={{ background: 'linear-gradient(180deg, #f0ad4e 0%, #f0ad4e 100%)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 #1a1a1a' }}
                     onClick={() => { setDuplicateWarning(null); onExit(); }}
                   >
                     Leave Game

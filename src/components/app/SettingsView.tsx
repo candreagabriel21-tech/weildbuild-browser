@@ -195,7 +195,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto pb-24">
-      <h2 className="wb-title text-2xl flex items-center gap-2"><Shield className="w-6 h-6 text-[#5865f2]" /> Settings</h2>
+      <h2 className="wb-title text-2xl flex items-center gap-2"><Shield className="w-6 h-6 text-[#4a86e8]" /> Settings</h2>
 
       {/* ── Save bar (server-synced settings only; visual ones save instantly + locally) ──
           v13.5: FIXED to the bottom of the window and PORTALED to <body> - it
@@ -206,7 +206,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           keeps the last card clear of the bar. */}
       {dirty && (portalReady ? createPortal(
         <div className="fixed bottom-0 left-0 right-0 z-40 wb-chrome"
-             style={{ borderTop: '3px solid #241e63' }}>
+             style={{ borderTop: '3px solid #1a1a1a' }}>
           <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
             <p className="text-sm font-bold text-white">You have unsaved profile changes.</p>
             <Button onClick={handleSaveSettings} loading={saving} disabled={saving} className="wb-btn wb-btn-green text-sm h-9 whitespace-nowrap">
@@ -217,7 +217,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
         document.body,
       ) : (
         <div className="fixed bottom-0 left-0 right-0 z-40 wb-chrome"
-             style={{ borderTop: '3px solid #241e63' }}>
+             style={{ borderTop: '3px solid #1a1a1a' }}>
           <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
             <p className="text-sm font-bold text-white">You have unsaved profile changes.</p>
             <Button onClick={handleSaveSettings} loading={saving} disabled={saving} className="wb-btn wb-btn-green text-sm h-9 whitespace-nowrap">
@@ -236,7 +236,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               disabled={isGuest}
               placeholder={isGuest ? "Create a free account to add a description" : "Tell others about yourself..."}
               className="wb-input w-full p-3 text-sm resize-none h-20 disabled:opacity-50" />
-            <p className={`text-[11px] mt-0.5 text-right font-semibold ${description.length > 180 ? 'text-[#f5b52e]' : 'text-[var(--wb-text-muted)]'}`}>{description.length}/200</p>
+            <p className={`text-[11px] mt-0.5 text-right font-semibold ${description.length > 180 ? 'text-[#f0ad4e]' : 'text-[var(--wb-text-muted)]'}`}>{description.length}/200</p>
           </div>
           <div className="flex items-center justify-between p-3 wb-card-2">
             <div><p className="text-sm text-white">Profile Visible</p><p className="text-xs text-slate-400">{isGuest ? "Locked for guest sessions" : "Let others see your profile"}</p></div>
@@ -347,7 +347,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             </button>
           </div>
           <div className="p-3 wb-card-2">
-            <div className="mb-2"><p className="text-sm text-white">Sidebar Position</p><p className="text-xs text-slate-400">Choose where the navigation sidebar appears</p></div>
+            <div className="mb-2"><p className="text-sm text-white">Navigation Bar Position</p><p className="text-xs text-slate-400">Choose where the nav button row appears (top or bottom)</p></div>
             <div className="flex gap-2">
               {/* v2.1: the "top" position was removed, the fixed top bar
                   + page cards overlapped it and blocked it (user report).
@@ -355,7 +355,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
                   default (left) below. */}
               {(["right", "left", "bottom"] as const).map((pos) => (
                 <button key={pos} onClick={() => { setSidebarPosition(pos); applyVisual("sidebar_position", pos); }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all capitalize ${sidebarPosition === pos ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all capitalize ${sidebarPosition === pos ? "bg-[#4a86e8] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
                   {pos}
                 </button>
               ))}
@@ -401,7 +401,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             <div className="flex gap-2">
               {(["joystick", "dpad"] as const).map((style) => (
                 <button key={style} onClick={() => { setMobileControls(style); applyVisual("mobile_controls", style); }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === style ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileControls === style ? "bg-[#4a86e8] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
                   {style === "joystick" ? "Joystick" : "D-Pad"}
                 </button>
               ))}
@@ -414,7 +414,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             <div className="flex gap-2">
               {([["auto", "Auto"], ["on", "Always On"], ["off", "Always Off"]] as const).map(([mode, label]) => (
                 <button key={mode} onClick={() => { setMobileDefault(mode); applyVisual("mobile_controls_default", mode); }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileDefault === mode ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mobileDefault === mode ? "bg-[#4a86e8] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
                   {label}
                 </button>
               ))}
@@ -428,12 +428,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               faster turning. Applies live to any running game. */}
           <div className="p-3 wb-card-2">
             <div className="mb-2 flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-[#ffd75e]" />
+              <Gauge className="w-4 h-4 text-[#f0ad4e]" />
               <div>
                 <p className="text-sm text-white">Look Sensitivity</p>
                 <p className="text-xs text-slate-400">Camera turn speed while playing (touch drag + right-mouse drag). Higher = faster.</p>
               </div>
-              <span className="ml-auto text-xs font-bold text-[#ffd75e] tabular-nums">{lookSensitivity.toFixed(1)}x</span>
+              <span className="ml-auto text-xs font-bold text-[#f0ad4e] tabular-nums">{lookSensitivity.toFixed(1)}x</span>
             </div>
             <input
               type="range" min={0.3} max={2.5} step={0.1}
@@ -444,7 +444,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
                 applyVisual("look_sensitivity", v);
               }}
               className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
-              style={{ background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((lookSensitivity - 0.3) / 2.2) * 100}%, #362f8c ${((lookSensitivity - 0.3) / 2.2) * 100}%, #362f8c 100%)` }}
+              style={{ background: `linear-gradient(to right, #f0ad4e 0%, #f0ad4e ${((lookSensitivity - 0.3) / 2.2) * 100}%, #4a4d50 ${((lookSensitivity - 0.3) / 2.2) * 100}%, #4a4d50 100%)` }}
               aria-label="Look sensitivity"
             />
             <div className="flex justify-between text-[10px] text-slate-500 mt-1"><span>0.3x slow</span><span>1.0x default</span><span>2.5x fast</span></div>
@@ -457,7 +457,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               knobs let a weak device trade visuals for frames. Applies live. */}
           <div className="p-3 wb-card-2">
             <div className="mb-2 flex items-center gap-2">
-              <Monitor className="w-4 h-4 text-[#ffd75e]" />
+              <Monitor className="w-4 h-4 text-[#f0ad4e]" />
               <div>
                 <p className="text-sm text-white">Graphics</p>
                 <p className="text-xs text-slate-400">Reduce these if the game feels laggy with lots of objects. Applies live.</p>
@@ -469,7 +469,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               <div className="flex gap-2">
                 {([["0", "Off"], ["1", "Near only"], ["2", "Full"]] as const).map(([val, label]) => (
                   <button key={val} onClick={() => { setShadows(Number(val) as 0 | 1 | 2); applyVisual("shadows", Number(val)); }}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${shadows === Number(val) ? "bg-[#5865f2] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${shadows === Number(val) ? "bg-[#4a86e8] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
                     {label}
                   </button>
                 ))}
@@ -480,12 +480,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             <div className="mb-3">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs text-slate-300 font-semibold">Render Distance</span>
-                <span className="text-[11px] text-[#ffd75e] tabular-nums">{renderDistance} studs</span>
+                <span className="text-[11px] text-[#f0ad4e] tabular-nums">{renderDistance} studs</span>
               </div>
               <input type="range" min={60} max={2000} step={20} value={renderDistance}
                 onChange={(e) => { const v = Number(e.target.value); setRenderDistance(v); applyVisual("render_distance", v); }}
                 className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
-                style={{ background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((renderDistance - 60) / 1940) * 100}%, #362f8c ${((renderDistance - 60) / 1940) * 100}%, #362f8c 100%)` }}
+                style={{ background: `linear-gradient(to right, #f0ad4e 0%, #f0ad4e ${((renderDistance - 60) / 1940) * 100}%, #4a4d50 ${((renderDistance - 60) / 1940) * 100}%, #4a4d50 100%)` }}
                 aria-label="Render distance" />
               <div className="flex justify-between text-[10px] text-slate-500 mt-1"><span>60 close</span><span>320 default</span><span>2000 far</span></div>
               <p className="text-[11px] text-slate-500 mt-1">Objects farther than this stop rendering (and casting shadows).</p>
@@ -494,12 +494,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             <div>
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs text-slate-300 font-semibold">Resolution (Max DPR)</span>
-                <span className="text-[11px] text-[#ffd75e] tabular-nums">{maxDpr.toFixed(1)}x</span>
+                <span className="text-[11px] text-[#f0ad4e] tabular-nums">{maxDpr.toFixed(1)}x</span>
               </div>
               <input type="range" min={0.5} max={3} step={0.1} value={maxDpr}
                 onChange={(e) => { const v = Number(e.target.value); setMaxDpr(v); applyVisual("max_dpr", v); }}
                 className="w-full h-2 rounded-full appearance-none cursor-pointer game-zoom-slider"
-                style={{ background: `linear-gradient(to right, #ffd75e 0%, #ffd75e ${((maxDpr - 0.5) / 2.5) * 100}%, #362f8c ${((maxDpr - 0.5) / 2.5) * 100}%, #362f8c 100%)` }}
+                style={{ background: `linear-gradient(to right, #f0ad4e 0%, #f0ad4e ${((maxDpr - 0.5) / 2.5) * 100}%, #4a4d50 ${((maxDpr - 0.5) / 2.5) * 100}%, #4a4d50 100%)` }}
                 aria-label="Max device pixel ratio" />
               <div className="flex justify-between text-[10px] text-slate-500 mt-1"><span>0.5x blurry</span><span>2.0x default</span><span>3.0x sharp</span></div>
               <p className="text-[11px] text-slate-500 mt-1">Lower = coarser but much faster on high-DPI screens. Reload the game to fully apply.</p>
@@ -522,7 +522,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
 
       {isGuest && (
         <div className="flex items-center gap-2.5 wb-card-2 px-4 py-3" data-testid="wb-guest-settings-banner">
-          <Info className="w-4 h-4 text-[#2eb356] shrink-0" />
+          <Info className="w-4 h-4 text-[#28a745] shrink-0" />
           <p className="text-sm font-semibold text-[var(--wb-text-secondary)]">You are in a guest session. <span className="text-[var(--wb-text-muted)]">Signing out deletes the session and everything in it. Create a free account to keep your progress.</span></p>
         </div>
       )}

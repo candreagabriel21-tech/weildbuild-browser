@@ -6,8 +6,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono);
+  --font-sans: Arial, Helvetica, sans-serif;
+  --font-mono: "Courier New", Courier, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -43,73 +43,82 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* ==================== shadcn BASE TOKENS — Tk flavor ====================
+   WeBuild merge (v2.1): the whole app is reskinned to the WeBuild HTML
+   look - a 1:1 Tk/Tkinter-style "old internet" theme (the style of the
+   original WeBuild 0.0.4 desktop app). Square corners, beveled raised /
+   sunken borders, Arial everywhere, classic blue #4a86e8 headers.
+   --radius: 0 makes every shadcn component square, exactly like Tk. */
+
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0rem;
+  --background: #3c3f41;
+  --foreground: #cccccc;
+  --card: #45494b;
+  --card-foreground: #cccccc;
+  --popover: #45494b;
+  --popover-foreground: #cccccc;
+  --primary: #4a86e8;
+  --primary-foreground: #ffffff;
+  --secondary: #55585a;
+  --secondary-foreground: #cccccc;
+  --muted: #4a4d4f;
+  --muted-foreground: #9a9d9f;
+  --accent: #55585a;
+  --accent-foreground: #cccccc;
+  --destructive: #dc3545;
+  --border: #23272a;
+  --input: #23272a;
+  --ring: #4a86e8;
+  --chart-1: #4a86e8;
+  --chart-2: #28a745;
+  --chart-3: #f0ad4e;
+  --chart-4: #dc3545;
+  --chart-5: #6c757d;
+  --sidebar: #3c3f41;
+  --sidebar-foreground: #cccccc;
+  --sidebar-primary: #4a86e8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #55585a;
+  --sidebar-accent-foreground: #cccccc;
+  --sidebar-border: #23272a;
+  --sidebar-ring: #4a86e8;
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+/* [data-theme="light"] = the classic #f0f0f0 Tk look (the default flavor
+   of the WeBuild HTML; applied pre-paint by the head script in layout.tsx) */
+[data-theme="light"] {
+  --background: #f0f0f0;
+  --foreground: #1a1a1a;
+  --card: #ffffff;
+  --card-foreground: #1a1a1a;
+  --popover: #f0f0f0;
+  --popover-foreground: #1a1a1a;
+  --primary: #4a86e8;
+  --primary-foreground: #ffffff;
+  --secondary: #e1e1e1;
+  --secondary-foreground: #1a1a1a;
+  --muted: #eaeaea;
+  --muted-foreground: #666666;
+  --accent: #e1e1e1;
+  --accent-foreground: #1a1a1a;
+  --destructive: #dc3545;
+  --border: #9a9a9a;
+  --input: #7a7a7a;
+  --ring: #4a86e8;
+  --chart-1: #4a86e8;
+  --chart-2: #28a745;
+  --chart-3: #f0ad4e;
+  --chart-4: #dc3545;
+  --chart-5: #6c757d;
+  --sidebar: #f0f0f0;
+  --sidebar-foreground: #1a1a1a;
+  --sidebar-primary: #4a86e8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e1e1e1;
+  --sidebar-accent-foreground: #1a1a1a;
+  --sidebar-border: #9a9a9a;
+  --sidebar-ring: #4a86e8;
 }
 
 @layer base {
@@ -121,369 +130,477 @@
   }
 }
 
-/* ==================== WEILDBUILD RETRO THEME (v2.0 "Fun & Games") ====================
-   Old-Roblox / old-internet inspired: chunky ink borders, hard offset
-   shadows, beveled candy buttons, dot-grid wallpaper, sticker badges -
-   built around the WeildBuild blurple (#5865F2).
+/* ==================== WEBUILD Tk THEME (the WeBuild HTML look) ====================
+   1:1 port of the WeBuild HTML's stylesheet (itself a port of the Tkinter
+   "WeBuild 0.0.4" app): #f0f0f0 app, h-blue #4a86e8 headers, beveled
+   .raised cards, sunken .entry inputs, ttk notebook tabs, Tk message-box
+   dialogs, square gray scrollbars, Arial 13px.
 
    Two flavors:
-   • [data-theme="light"] "Classic"     - lavender paper + white cards (default)
-   • :root (dark)         "Arcade Night" - deep indigo + glowing candy
+   • [data-theme="light"] "Classic Tk" - #f0f0f0 + white raised cards (default)
+   • :root (dark)         "Night Tk"   - #3c3f41 IDE gray (the old titlebar color)
 
-   The retro classes (.wb-btn, .wb-card, ...) are PLAIN CSS on purpose:
-   unlayered rules beat Tailwind's layered utilities, so they can
-   restyle shadcn components without specificity wars. */
+   The .wb-* classes below are PLAIN CSS on purpose: unlayered rules beat
+   Tailwind's layered utilities, so they restyle shadcn components without
+   specificity wars. Class names are UNCHANGED from the previous theme so
+   every component keeps working. */
 
 :root {
-  /* font stacks (variables come from layout.tsx next/font) */
-  --font-display: var(--font-baloo), "Trebuchet MS", "Comic Sans MS", system-ui, sans-serif;
-  --font-body: var(--font-nunito), "Segoe UI", system-ui, sans-serif;
+  /* font stacks - the Tk look is plain Arial */
+  --font-display: Arial, Helvetica, sans-serif;
+  --font-body: Arial, Helvetica, sans-serif;
 
-  /* ── Arcade Night (dark) ── */
-  --wb-bg-app: #16123e;
-  --wb-bg-app-via: #1d1850;
-  --wb-bg-app-to: #141036;
-  --wb-bg-sidebar: rgba(30, 25, 82, 0.97);
-  --wb-bg-header: rgba(43, 36, 108, 0.92);
-  --wb-bg-card: rgba(46, 40, 117, 0.85);
-  --wb-bg-card-solid: #2e2875;
-  --wb-bg-input: #241e63;
-  --wb-bg-input-border: #4a4288;
-  --wb-bg-elevated: #362f8c;
-  --wb-bg-toggle-off: #4a4288;
-  --wb-bg-hover: rgba(59, 51, 138, 0.5);
-  --wb-border: rgba(139, 148, 255, 0.28);
-  --wb-border-subtle: rgba(139, 148, 255, 0.14);
-  --wb-text-primary: #f4f1ff;
-  --wb-text-secondary: #cfc8f7;
-  --wb-text-muted: #9a90db;
-  --wb-text-placeholder: #7a73b5;
-  --wb-text-accent: #9ba4ff;
-  --wb-ring: rgba(123, 132, 255, 0.35);
-  --wb-avatar-bg: #241e63;
+  /* ── Night Tk (dark) ── */
+  --wb-bg-app: #3c3f41;
+  --wb-bg-app-via: #3c3f41;
+  --wb-bg-app-to: #3c3f41;
+  --wb-bg-sidebar: #3c3f41;
+  --wb-bg-header: #3c3f41;
+  --wb-bg-card: #45494b;
+  --wb-bg-card-solid: #45494b;
+  --wb-bg-input: #2b2d2e;
+  --wb-bg-input-border: #23272a;
+  --wb-bg-elevated: #4a4d50;
+  --wb-bg-toggle-off: #6a6d70;
+  --wb-bg-hover: rgba(255, 255, 255, 0.08);
+  --wb-border: #23272a;
+  --wb-border-subtle: #54585b;
+  --wb-text-primary: #cccccc;
+  --wb-text-secondary: #bbbbbb;
+  --wb-text-muted: #9a9d9f;
+  --wb-text-placeholder: #808386;
+  --wb-text-accent: #6f9fe8;
+  --wb-ring: rgba(74, 134, 232, 0.45);
+  --wb-avatar-bg: #313436;
 
-  /* retro tokens */
-  --wb-ink: #0a0724;          /* chunky border ink */
-  --wb-ink-shadow: #060417;   /* hard offset shadow */
-  --wb-card-bg: #2a246e;      /* solid card */
-  --wb-card-2: #362f8a;       /* nested surface */
-  --wb-input-bg: #241e63;
-  --wb-dots: rgba(139, 148, 255, 0.16);
+  /* Tk tokens */
+  --wb-blue: #4a86e8;
+  --wb-blue-border: #3b6fc9;
+  --wb-green: #28a745;
+  --wb-green-border: #1e7e34;
+  --wb-red: #dc3545;
+  --wb-red-border: #a71d2a;
+  --wb-gray: #6c757d;
+  --wb-gray-border: #545b62;
+  --wb-salmon: #ff6b6b;
+  --wb-salmon-border: #d94f4f;
+  --wb-yellow: #f0ad4e;
+  --wb-cyan: #17a2b8;
+  --wb-ink: #9a9a9a;          /* bevel border ink (raised/sunken pairs) */
+  --wb-ink-shadow: rgba(0, 0, 0, 0.45);
+  --wb-card-bg: #45494b;
+  --wb-card-2: #3c3f41;
+  --wb-input-bg: #2b2d2e;
+  --wb-dots: transparent;
   --wb-ink-inset: rgba(0, 0, 0, 0.3);
 }
 
-/* Light mode overrides - "Classic" (the default look) */
+/* Light mode overrides - "Classic Tk" (the default look, like the HTML) */
 [data-theme="light"] {
-  --wb-bg-app: #efeaff;
-  --wb-bg-app-via: #e7e0ff;
-  --wb-bg-app-to: #ddd4ff;
-  --wb-bg-sidebar: rgba(255, 255, 255, 0.97);
-  --wb-bg-header: rgba(255, 255, 255, 0.92);
-  --wb-bg-card: rgba(255, 255, 255, 0.94);
+  --wb-bg-app: #f0f0f0;
+  --wb-bg-app-via: #f0f0f0;
+  --wb-bg-app-to: #f0f0f0;
+  --wb-bg-sidebar: #f0f0f0;
+  --wb-bg-header: #f0f0f0;
+  --wb-bg-card: #ffffff;
   --wb-bg-card-solid: #ffffff;
   --wb-bg-input: #ffffff;
-  --wb-bg-input-border: #2b2470;
-  --wb-bg-elevated: #f1edff;
-  --wb-bg-toggle-off: #c9c2f0;
-  --wb-bg-hover: rgba(88, 101, 242, 0.1);
-  --wb-border: #2b2470;
-  --wb-border-subtle: #d9d2f5;
-  --wb-text-primary: #241e63;
-  --wb-text-secondary: #4a4288;
-  --wb-text-muted: #6e66ad;
-  --wb-text-placeholder: #9a93cc;
-  --wb-text-accent: #4752e0;
-  --wb-ring: rgba(88, 101, 242, 0.3);
-  --wb-avatar-bg: #f1edff;
+  --wb-bg-input-border: #7a7a7a;
+  --wb-bg-elevated: #eaeaea;
+  --wb-bg-toggle-off: #c9c9c9;
+  --wb-bg-hover: rgba(0, 0, 0, 0.06);
+  --wb-border: #9a9a9a;
+  --wb-border-subtle: #d5d5d5;
+  --wb-text-primary: #1a1a1a;
+  --wb-text-secondary: #333333;
+  --wb-text-muted: #666666;
+  --wb-text-placeholder: #999999;
+  --wb-text-accent: #3b6fc9;
+  --wb-ring: rgba(74, 134, 232, 0.4);
+  --wb-avatar-bg: #e0e0e0;
 
-  --wb-ink: #241e63;
-  --wb-ink-shadow: #241e63;
+  --wb-ink: #9a9a9a;
+  --wb-ink-shadow: rgba(0, 0, 0, 0.3);
   --wb-card-bg: #ffffff;
-  --wb-card-2: #f1edff;
+  --wb-card-2: #f0f0f0;
   --wb-input-bg: #ffffff;
-  --wb-dots: rgba(88, 101, 242, 0.13);
-  --wb-ink-inset: rgba(36, 30, 99, 0.12);
+  --wb-dots: transparent;
+  --wb-ink-inset: rgba(0, 0, 0, 0.12);
 }
 
-/* ── Base body font (Nunito) + fun text selection ── */
+/* ── Base body font (Arial) + Tk blue text selection ── */
 body {
   font-family: var(--font-body);
 }
 ::selection {
-  background: #ffc93c;
-  color: #241e63;
+  background: #4a86e8;
+  color: #ffffff;
 }
 
-/* Display font class for chunky headings */
+/* Headings: plain bold Arial (Tk label style) */
 .wb-title {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: bold;
   color: var(--wb-text-primary);
-  letter-spacing: 0.3px;
-  line-height: 1.15;
+  letter-spacing: 0;
+  line-height: 1.2;
 }
 
-/* Old-school rainbow gradient text (landing headline etc.) */
+/* Former gradient text - plain ink now (Tk has no gradient text) */
 .gradient-text {
-  background: linear-gradient(92deg, #5865f2 0%, #ff5c9e 52%, #ffc93c 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  -webkit-text-fill-color: var(--wb-text-primary);
+  color: var(--wb-text-primary);
 }
 
-/* ── App wallpaper: candy glows over a dot grid ── */
+/* ── App background: flat #f0f0f0 (exactly like the HTML) ── */
 .wb-app-bg {
   background-color: var(--wb-bg-app);
-  background-image:
-    radial-gradient(circle at 10% 6%, rgba(255, 201, 60, 0.2), transparent 40%),
-    radial-gradient(circle at 90% 12%, rgba(255, 92, 158, 0.18), transparent 42%),
-    radial-gradient(circle at 82% 90%, rgba(55, 198, 244, 0.2), transparent 42%),
-    radial-gradient(circle at 14% 88%, rgba(62, 207, 106, 0.18), transparent 42%),
-    radial-gradient(var(--wb-dots) 1.6px, transparent 1.7px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 26px 26px;
+  background-image: none;
 }
 
-/* ── Sidebar / nav chrome: striped blurple ── */
+/* ── Nav chrome: flat app background strip (the HTML nav row) ── */
 .wb-chrome {
-  background-color: #4b48e8;
-  background-image:
-    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.05) 0 12px, rgba(255, 255, 255, 0) 12px 24px),
-    linear-gradient(180deg, #6b73ff 0%, #4b48e8 55%, #413cd6 100%);
+  background-color: var(--wb-bg-app);
+  background-image: none;
+}
+/* The h-blue Tk header bar (HTML: .h-blue) */
+.wb-hblue {
+  background: #4a86e8;
+  color: #ffffff;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+}
+/* The HTML's salmon unread badge (.notif-badge) */
+.wb-notif-badge {
+  background: #ff6b6b;
+  color: #ffffff;
+  font-weight: bold;
+  padding: 2px 10px;
+  border: 1px solid #d94f4f;
+  border-radius: 0;
+  white-space: nowrap;
+}
+/* Nav attention state (HTML: the Notifications button turns salmon) */
+.wb-nav-attention {
+  background: var(--wb-salmon);
+  color: #ffffff;
+  border-color: var(--wb-salmon-border);
+  font-weight: bold;
 }
 .wb-nav-btn {
   font-family: var(--font-display);
-  color: #e9e8ff;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  transition: transform 0.1s ease, background 0.15s ease, box-shadow 0.1s ease;
+  font-size: 13px;
+  color: var(--wb-text-primary);
+  background: var(--wb-bg-elevated);
+  border: 1px solid var(--wb-ink);
+  border-radius: 0;
+  padding: 3px 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.1s ease;
 }
 .wb-nav-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+  filter: brightness(1.05);
 }
 .wb-nav-btn.wb-active {
-  background: linear-gradient(180deg, #ffd75e, #ffc93c);
-  color: #241e63;
-  border-color: #241e63;
-  box-shadow: 0 3px 0 #241e63;
+  background: var(--wb-blue);
+  color: #ffffff;
+  border-color: var(--wb-blue-border);
+  font-weight: bold;
 }
 .wb-nav-btn.wb-active:hover {
-  background: linear-gradient(180deg, #ffe085, #ffd244);
+  filter: brightness(1.05);
 }
 .wb-nav-btn:active {
   transform: translateY(1px);
 }
 
-/* ── Beveled candy buttons ── */
+/* ── Tk buttons (tkbtn) ── */
 .wb-btn {
   font-family: var(--font-display);
-  font-weight: 800;
-  letter-spacing: 0.2px;
-  color: #ffffff;
-  background: linear-gradient(180deg, #7b84ff 0%, #5865f2 55%, #4752e0 100%);
-  border: 2.5px solid var(--wb-ink);
-  border-radius: 12px;
-  box-shadow: 0 4px 0 var(--wb-ink-shadow), inset 0 2px 0 rgba(255, 255, 255, 0.32);
-  text-shadow: 0 1px 0 rgba(10, 7, 36, 0.35);
-  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  font-size: 13px;
+  font-weight: normal;
+  letter-spacing: 0;
+  color: #000000;
+  background: #e1e1e1;
+  border: 1px solid #adadad;
+  border-radius: 0;
+  box-shadow: none;
+  text-shadow: none;
+  padding: 3px 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: filter 0.1s ease;
 }
 .wb-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 0 var(--wb-ink-shadow), inset 0 2px 0 rgba(255, 255, 255, 0.32);
-  filter: saturate(1.12) brightness(1.04);
+  transform: none;
+  box-shadow: none;
+  filter: brightness(1.05);
 }
 .wb-btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 var(--wb-ink-shadow), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+  transform: translateY(1px);
+  box-shadow: none;
 }
 .wb-btn:focus-visible {
-  outline: 3px solid #8b94ff;
-  outline-offset: 2px;
+  outline: 1px dotted var(--wb-blue);
+  outline-offset: 1px;
+}
+.wb-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+  filter: none;
+}
+.wb-btn-blue {
+  background: var(--wb-blue);
+  color: #ffffff;
+  border-color: var(--wb-blue-border);
 }
 .wb-btn-green {
-  background: linear-gradient(180deg, #6ff09a 0%, #3ecf6a 55%, #2eb356 100%);
-  color: #0c3a1e;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--wb-green);
+  color: #ffffff;
+  border-color: var(--wb-green-border);
 }
 .wb-btn-yellow {
-  background: linear-gradient(180deg, #ffe08a 0%, #ffc93c 55%, #f5b52e 100%);
-  color: #241e63;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+  background: var(--wb-yellow);
+  color: #1a1a1a;
+  border-color: #c7811f;
 }
 .wb-btn-pink {
-  background: linear-gradient(180deg, #ff8fc0 0%, #ff5c9e 55%, #ec3f88 100%);
+  background: var(--wb-salmon);
+  color: #ffffff;
+  border-color: var(--wb-salmon-border);
 }
 .wb-btn-cyan {
-  background: linear-gradient(180deg, #8fe3ff 0%, #37c6f4 55%, #22b0e0 100%);
-  color: #0b3550;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--wb-cyan);
+  color: #ffffff;
+  border-color: #117a8b;
 }
 .wb-btn-red {
-  background: linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 55%, #ef4d40 100%);
+  background: var(--wb-red);
+  color: #ffffff;
+  border-color: var(--wb-red-border);
+}
+.wb-btn-gray {
+  background: var(--wb-gray);
+  color: #ffffff;
+  border-color: var(--wb-gray-border);
+}
+.wb-btn-salmon {
+  background: var(--wb-salmon);
+  color: #ffffff;
+  border-color: var(--wb-salmon-border);
 }
 .wb-btn-ghost {
-  background: var(--wb-card-bg);
+  background: var(--wb-bg-elevated);
   color: var(--wb-text-primary);
-  text-shadow: none;
-  box-shadow: 0 4px 0 var(--wb-ink-shadow);
+  border-color: var(--wb-ink);
 }
 .wb-btn-ghost:hover {
-  background: var(--wb-card-2);
+  background: var(--wb-bg-hover);
+  filter: none;
 }
 
-/* ── Chunky cards ── */
+/* ── Raised Tk cards (.raised in the HTML) ── */
 .wb-card {
   background: var(--wb-card-bg);
   color: var(--wb-text-primary);
-  border: 2.5px solid var(--wb-ink);
-  border-radius: 14px;
-  box-shadow: 0 5px 0 var(--wb-ink-shadow);
+  border: 2px solid;
+  border-color: #ffffff var(--wb-ink) var(--wb-ink) #ffffff;
+  border-radius: 0;
+  box-shadow: 1px 1px 1px var(--wb-ink-shadow);
+}
+[data-theme="light"] .wb-card {
+  border-color: #ffffff #9a9a9a #9a9a9a #ffffff;
 }
 .wb-card-lift {
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  transition: box-shadow 0.12s ease;
 }
 .wb-card-lift:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 8px 0 var(--wb-ink-shadow);
+  box-shadow: 2px 2px 3px var(--wb-ink-shadow);
 }
+/* nested surface = sunken bevel (Tk frame inside a raised frame) */
 .wb-card-2 {
   background: var(--wb-card-2);
   color: var(--wb-text-primary);
-  border: 2px solid var(--wb-ink);
-  border-radius: 10px;
+  border: 2px solid;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-theme="light"] .wb-card-2 {
+  border-color: #9a9a9a #ffffff #ffffff #9a9a9a;
 }
 
-/* Colored panel header bar (old-website "widget title" look) */
+/* Blue panel header bar (h-blue in the HTML) */
 .wb-panel-head {
-  background: linear-gradient(180deg, #7b84ff, #5865f2);
-  border-bottom: 2.5px solid var(--wb-ink);
+  background: var(--wb-blue);
+  border-bottom: 1px solid var(--wb-blue-border);
   color: #ffffff;
   font-family: var(--font-display);
-  font-weight: 800;
-  text-shadow: 0 1px 0 rgba(10, 7, 36, 0.35);
+  font-weight: bold;
+  text-shadow: none;
 }
 
-/* ── Chunky inputs ── */
+/* ── Sunken Tk entries ── */
 .wb-input {
   background: var(--wb-input-bg);
   color: var(--wb-text-primary);
-  border: 2.5px solid var(--wb-ink);
-  border-radius: 10px;
-  box-shadow: inset 0 3px 0 var(--wb-ink-inset);
+  border: 2px solid;
+  border-radius: 0;
+  box-shadow: none;
+  font-family: var(--font-body);
+  font-size: 13px;
+  padding: 2px 6px;
+}
+[data-theme="light"] .wb-input {
+  border-color: #7a7a7a #ffffff #ffffff #7a7a7a;
 }
 .wb-input::placeholder {
   color: var(--wb-text-placeholder);
 }
 .wb-input:focus-visible {
-  outline: none;
-  border-color: #5865f2;
-  box-shadow: 0 0 0 3.5px rgba(88, 101, 242, 0.3);
+  outline: 1px dotted var(--wb-blue);
+  outline-offset: 0;
+  border-color: inherit;
+  box-shadow: none;
 }
 
-/* ── Tabs (old-website folder tabs) ── */
+/* ── ttk notebook tabs ── */
 .wb-tabs {
-  background: var(--wb-card-2);
-  border: 2.5px solid var(--wb-ink);
-  border-radius: 12px;
-  box-shadow: inset 0 2px 0 var(--wb-ink-inset);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--wb-ink);
+  border-radius: 0;
+  box-shadow: none;
+  gap: 2px;
+  padding: 0;
+}
+.wb-tabs [data-state="inactive"] {
+  background: var(--wb-bg-elevated);
+  color: var(--wb-text-secondary);
+  font-family: var(--font-display);
+  font-weight: normal;
+  font-size: 13px;
+  border: 1px solid var(--wb-ink);
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  box-shadow: none;
 }
 .wb-tabs [data-state="active"] {
-  background: linear-gradient(180deg, #7b84ff, #5865f2);
-  color: #ffffff;
+  background: var(--wb-bg-app);
+  color: var(--wb-text-primary);
   font-family: var(--font-display);
-  font-weight: 800;
-  border: 2px solid var(--wb-ink);
-  box-shadow: 0 2px 0 var(--wb-ink-shadow);
+  font-weight: bold;
+  font-size: 13px;
+  border: 1px solid var(--wb-ink);
+  border-bottom: 1px solid var(--wb-bg-app);
+  border-radius: 3px 3px 0 0;
+  box-shadow: none;
+  margin-bottom: -1px;
+  padding-top: calc(0.5rem + 2px);
 }
 
-/* ── Toggle switches ── */
+/* ── Tk checkbutton-ish toggles (square) ── */
 .wb-toggle {
-  border: 2px solid var(--wb-ink);
-  box-shadow: inset 0 2px 3px var(--wb-ink-inset);
+  border: 1px solid var(--wb-ink);
+  border-radius: 0;
+  box-shadow: none;
 }
 .wb-toggle-on {
-  background: linear-gradient(180deg, #6ff09a, #3ecf6a);
+  background: var(--wb-blue);
 }
 .wb-toggle-off {
   background: var(--wb-bg-toggle-off);
 }
 
-/* ── Popovers (select dropdowns etc.) ── */
+/* ── Tk dialogs / popovers (message-box look) ── */
 .wb-pop {
-  background: var(--wb-card-bg);
+  background: var(--wb-bg-app);
   color: var(--wb-text-primary);
-  border: 2.5px solid var(--wb-ink);
-  border-radius: 12px;
-  box-shadow: 0 5px 0 var(--wb-ink-shadow);
+  border: 1px solid #6b6b6b;
+  border-radius: 0;
+  box-shadow: 5px 5px 14px var(--wb-ink-shadow);
 }
 .wb-pop [data-highlighted] {
-  background: rgba(88, 101, 242, 0.16);
+  background: var(--wb-bg-hover);
 }
 
-/* ── Tags, stickers, starbursts ── */
+/* ── Tk tags (small flat rectangle chips) ── */
 .wb-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: bold;
   font-size: 11px;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.2px;
   text-transform: uppercase;
   color: #ffffff;
-  background: #5865f2;
-  border: 2px solid var(--wb-ink);
-  border-radius: 999px;
-  padding: 2px 9px;
-  line-height: 1.5;
+  background: var(--wb-blue);
+  border: 1px solid var(--wb-blue-border);
+  border-radius: 0;
+  padding: 1px 7px;
+  line-height: 1.6;
 }
-.wb-tag-green { background: #3ecf6a; color: #0c3a1e; }
-.wb-tag-yellow { background: #ffc93c; color: #241e63; }
-.wb-tag-pink { background: #ff5c9e; }
-.wb-tag-cyan { background: #37c6f4; color: #0b3550; }
-.wb-tag-red { background: #ff6b5e; }
+.wb-tag-green { background: var(--wb-green); border-color: var(--wb-green-border); color: #ffffff; }
+.wb-tag-yellow { background: var(--wb-yellow); border-color: #c7811f; color: #1a1a1a; }
+.wb-tag-pink { background: var(--wb-salmon); border-color: var(--wb-salmon-border); }
+.wb-tag-cyan { background: var(--wb-cyan); border-color: #117a8b; }
+.wb-tag-red { background: var(--wb-red); border-color: var(--wb-red-border); }
+.wb-tag-gray { background: var(--wb-gray); border-color: var(--wb-gray-border); }
 
+/* Sticker = flat amber label (Tk label with background) */
 .wb-sticker {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: #ffc93c;
-  color: #241e63;
+  background: var(--wb-yellow);
+  color: #1a1a1a;
   font-family: var(--font-display);
-  font-weight: 800;
-  border: 2.5px solid #241e63;
-  border-radius: 10px;
-  box-shadow: 0 3px 0 #241e63;
-  transform: rotate(-2deg);
-  padding: 3px 10px;
+  font-weight: bold;
+  border: 1px solid #c7811f;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  padding: 2px 10px;
 }
 
-/* Starburst "NEW!" badge (pure CSS 10-point star) */
+/* Former starburst badge - flat amber square */
 .wb-burst {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #ffc93c;
-  color: #241e63;
+  background: var(--wb-yellow);
+  color: #1a1a1a;
   font-family: var(--font-display);
-  font-weight: 800;
-  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  font-weight: bold;
+  border: 1px solid #c7811f;
+  border-radius: 0;
+  clip-path: none;
 }
 
-/* ── Candy gradients for game card thumbnails ── */
-.wb-thumb-1 { background: linear-gradient(135deg, #8b94ff, #5865f2); }
-.wb-thumb-2 { background: linear-gradient(135deg, #ff9bc8, #ff5c9e); }
-.wb-thumb-3 { background: linear-gradient(135deg, #7be3a0, #3ecf6a); }
-.wb-thumb-4 { background: linear-gradient(135deg, #ffda7a, #ffc93c); }
-.wb-thumb-5 { background: linear-gradient(135deg, #7ad9ff, #37c6f4); }
-.wb-thumb-6 { background: linear-gradient(135deg, #ffb57a, #ff9838); }
+/* ── Flat muted thumbnails for game cards (the HTML's gray preview box) ── */
+.wb-thumb-1 { background: #e0e0e0; }
+.wb-thumb-2 { background: #dce4ee; }
+.wb-thumb-3 { background: #dfe8dc; }
+.wb-thumb-4 { background: #ece4d4; }
+.wb-thumb-5 { background: #dce8ea; }
+.wb-thumb-6 { background: #e8dee0; }
 
 /* Pixel-art rendering (the text logo) */
 .wb-pixel {
   image-rendering: pixelated;
 }
 
-/* ── Old-internet marquee strip ── */
+/* ── Marquee strip (kept for compatibility) ── */
 .wb-marquee {
   overflow: hidden;
 }
@@ -499,72 +616,78 @@ body {
   to { transform: translateX(-50%); }
 }
 
-/* ── Chunky app scrollbars ── */
+/* ── Tk scrollbars (square, gray - exactly like the HTML .scroll) ── */
 .wb-scroll {
   scrollbar-width: auto;
 }
 .wb-scroll::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 .wb-scroll::-webkit-scrollbar-track {
-  background: rgba(88, 101, 242, 0.08);
+  background: #eaeaea;
 }
 .wb-scroll::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #7b84ff, #5865f2);
-  border: 3px solid var(--wb-bg-app);
-  border-radius: 8px;
+  background: #c9c9c9;
+  border: 3px solid #eaeaea;
+  border-radius: 0;
+}
+.wb-scroll::-webkit-scrollbar-thumb:hover {
+  background: #a9a9a9;
+}
+[data-theme="light"] .wb-app-bg .wb-scroll::-webkit-scrollbar-track {
+  background: #eaeaea;
 }
 
-/* ==================== LEGACY DARK-SURFACE -> CLASSIC REMAPS ====================
-   Views not yet hand-restyled (game HUD, studio panels, admin tables,
-   toasts) still use the old slate/indigo Tailwind classes. In Classic
-   (light) mode these remap them onto the new paper palette so nothing
-   looks broken. */
+/* ==================== LEGACY DARK-SURFACE -> Tk REMAPS ====================
+   Views not yet hand-restyled (admin tables, shop-era leftovers, toasts)
+   still use the old slate/indigo Tailwind classes. These remap them onto
+   the Tk palette in light mode so nothing looks broken. In dark mode the
+   slate classes are already dark and blend with Night Tk. */
 [data-theme="light"] [class*="bg-slate-800"] {
   background-color: #ffffff !important;
 }
 [data-theme="light"] [class*="border-slate-700"] {
-  border-color: #d9d2f5 !important;
+  border-color: #9a9a9a !important;
 }
 [data-theme="light"] [class*="bg-slate-700"] {
-  background-color: #e9e4ff !important;
+  background-color: #e0e0e0 !important;
 }
 [data-theme="light"] [class*="bg-slate-900"] {
-  background-color: #f4f1ff !important;
+  background-color: #f0f0f0 !important;
 }
 [data-theme="light"] .text-white {
-  color: #241e63 !important;
+  color: #1a1a1a !important;
 }
 [data-theme="light"] [class*="text-slate-200"] {
-  color: #4a4288 !important;
+  color: #333333 !important;
 }
 [data-theme="light"] [class*="text-slate-300"] {
-  color: #4a4288 !important;
+  color: #333333 !important;
 }
 [data-theme="light"] [class*="text-slate-400"] {
-  color: #6e66ad !important;
+  color: #666666 !important;
 }
 [data-theme="light"] [class*="text-slate-500"] {
-  color: #6e66ad !important;
+  color: #666666 !important;
 }
 [data-theme="light"] [class*="border-indigo-500"] {
-  border-color: rgba(88, 101, 242, 0.35) !important;
+  border-color: var(--wb-blue) !important;
 }
 [data-theme="light"] [class*="hover:bg-slate-800"] {
   --tw-bg-hover: var(--wb-bg-hover) !important;
 }
 [data-theme="light"] [class*="bg-slate-600"] {
-  background-color: #c9c2f0 !important;
+  background-color: #c9c9c9 !important;
 }
 [data-theme="light"] .rounded-full.ring-2 {
-  background-color: #f1edff !important;
+  background-color: #e0e0e0 !important;
 }
 [data-theme="light"] .bg-slate-900\/80 {
-  background-color: rgba(255, 255, 255, 0.95) !important;
+  background-color: rgba(240, 240, 240, 0.97) !important;
 }
 [data-theme="light"] [class*="bg-slate-700/50"] {
-  background-color: rgba(233, 228, 255, 0.6) !important;
+  background-color: rgba(224, 224, 224, 0.6) !important;
 }
 [data-theme="light"] [class*="placeholder:text-slate"] {
   --tw-placeholder-color: var(--wb-text-placeholder) !important;
@@ -573,88 +696,76 @@ body {
 [data-theme="light"] [class*="text-indigo-400"],
 [data-theme="light"] [class*="text-indigo-300"],
 [data-theme="light"] [class*="text-violet-400"] {
-  color: #4752e0 !important;
+  color: var(--wb-text-accent) !important;
 }
-/* Game HUD overlays - keep them dark even in light mode for readability */
-[data-theme="light"] .backdrop-blur-sm[class*="bg-slate-900"] {
-  background-color: rgba(15, 23, 42, 0.8) !important;
-  color: #e2e8f0 !important;
-}
+/* v2.1: the in-game player UI (GamePlayer) sits on the 3D world, so its
+   panels keep Tk raised cards with dark text (handled per-component).
+   No forced white text anymore - the Tk HUD panels are light. */
 
-/* v2.0.1: the in-game player UI (GamePlayer) ALWAYS sits on dark candy
-   surfaces - the world HUD buttons, the Players panel, the chat card,
-   the menu, the test-play bar - in BOTH app themes. The Classic-mode
-   .text-white -> ink remap above is meant for app chrome on paper
-   backgrounds; applied here it turned "Players (2)", the test-play
-   Back button and the HUD icons nearly invisible (ink on ink).
-   Everything under .wb-game-ui keeps its white text. */
-.wb-game-ui .text-white {
-  color: #ffffff !important;
-}
-
-/* ==================== v2.0 STUDIO "ARCADE NIGHT" THEME ====================
-   The studio (WeildCreate) is a pro TOOL floating over a 3D viewport -
-   like the old-school Roblox Studio workbench, it keeps its dark indigo
-   look in BOTH app themes. The editor root (.wb-editor-noselect, set in
-   StudioLayout) pins the wb-* variables to the Arcade Night values, so
-   the light "Classic" app theme never washes the tool panels out. */
+/* ==================== STUDIO Tk THEME ====================
+   The studio (WeildCreate) is a pro tool - in the WeBuild look it is a
+   classic gray tool window: flat #f0f0f0 panels, sunken viewport frame,
+   h-blue ribbon headers, tkbtn toolbar buttons. The editor root
+   (.wb-editor-noselect, set in StudioLayout) pins the wb-* variables to
+   the same values in both app themes so the 3D app theme never washes
+   the tool panels out. */
 .wb-editor-noselect {
-  --wb-bg-app: #16123e;
-  --wb-bg-app-via: #1d1850;
-  --wb-bg-app-to: #141036;
-  --wb-bg-sidebar: rgba(30, 25, 82, 0.97);
-  --wb-bg-header: rgba(43, 36, 108, 0.92);
-  --wb-bg-card: rgba(46, 40, 117, 0.85);
-  --wb-bg-card-solid: #2e2875;
-  --wb-bg-input: #241e63;
-  --wb-bg-input-border: #4a4288;
-  --wb-bg-elevated: #362f8c;
-  --wb-bg-toggle-off: #4a4288;
-  --wb-bg-hover: rgba(59, 51, 138, 0.5);
-  --wb-border: rgba(139, 148, 255, 0.28);
-  --wb-border-subtle: rgba(139, 148, 255, 0.14);
-  --wb-text-primary: #f4f1ff;
-  --wb-text-secondary: #cfc8f7;
-  --wb-text-muted: #9a90db;
-  --wb-text-placeholder: #7a73b5;
-  --wb-text-accent: #9ba4ff;
-  --wb-ring: rgba(123, 132, 255, 0.35);
-  --wb-avatar-bg: #241e63;
-  --wb-card-bg: #2a246e;
-  --wb-card-2: #362f8a;
-  --wb-input-bg: #241e63;
-  --wb-dots: rgba(139, 148, 255, 0.16);
-  --wb-ink-inset: rgba(0, 0, 0, 0.3);
+  --wb-bg-app: #f0f0f0;
+  --wb-bg-app-via: #f0f0f0;
+  --wb-bg-app-to: #f0f0f0;
+  --wb-bg-sidebar: #f0f0f0;
+  --wb-bg-header: #f0f0f0;
+  --wb-bg-card: #ffffff;
+  --wb-bg-card-solid: #ffffff;
+  --wb-bg-input: #ffffff;
+  --wb-bg-input-border: #7a7a7a;
+  --wb-bg-elevated: #eaeaea;
+  --wb-bg-toggle-off: #c9c9c9;
+  --wb-bg-hover: rgba(0, 0, 0, 0.06);
+  --wb-border: #9a9a9a;
+  --wb-border-subtle: #d5d5d5;
+  --wb-text-primary: #1a1a1a;
+  --wb-text-secondary: #333333;
+  --wb-text-muted: #666666;
+  --wb-text-placeholder: #999999;
+  --wb-text-accent: #3b6fc9;
+  --wb-ring: rgba(74, 134, 232, 0.4);
+  --wb-avatar-bg: #e0e0e0;
+  --wb-card-bg: #ffffff;
+  --wb-card-2: #f0f0f0;
+  --wb-input-bg: #ffffff;
+  --wb-dots: transparent;
+  --wb-ink: #9a9a9a;
+  --wb-ink-shadow: rgba(0, 0, 0, 0.3);
+  --wb-ink-inset: rgba(0, 0, 0, 0.12);
 }
 
-/* Re-darken what the app-wide light remaps whitened (the studio must NOT
-   follow the Classic paper palette). Scoped one level deeper, so these
-   win over the generic rules above. */
+/* Re-flavor what the app-wide dark remaps darkened (the studio is always
+   the gray tool look). Scoped one level deeper so these win. */
 [data-theme="light"] .wb-editor-noselect [class*="bg-slate-800"],
 [data-theme="light"] .wb-editor-noselect [class*="bg-slate-700"],
 [data-theme="light"] .wb-editor-noselect [class*="bg-slate-900"] {
-  background-color: rgba(36, 30, 99, 0.92) !important;
-  color: #f4f1ff !important;
+  background-color: #ffffff !important;
+  color: #1a1a1a !important;
 }
 [data-theme="light"] .wb-editor-noselect [class*="bg-slate-600"] {
-  background-color: #4a4288 !important;
+  background-color: #c9c9c9 !important;
 }
 [data-theme="light"] .wb-editor-noselect .text-white {
-  color: #f4f1ff !important;
+  color: #1a1a1a !important;
 }
 [data-theme="light"] .wb-editor-noselect [class*="text-slate"] {
-  color: #cfc8f7 !important;
+  color: #333333 !important;
 }
 [data-theme="light"] .wb-editor-noselect [class*="border-slate"] {
-  border-color: rgba(139, 148, 255, 0.25) !important;
+  border-color: #9a9a9a !important;
 }
 
-/* Retro chunky panel header bar (Explorer / Properties / Output - the
-   "widget title" look from old websites). Applied via .wb-studio-head on
-   the header rows in the panel components. */
+/* Blue panel header bars (Explorer / Properties / Output - h-blue look).
+   Applied via .wb-studio-head on the header rows in the panel components. */
 .wb-studio-head {
-  background: linear-gradient(180deg, #7b84ff, #5865f2);
-  border-bottom: 2.5px solid #0a0724;
+  background: var(--wb-blue);
+  border-bottom: 1px solid var(--wb-blue-border);
   color: #ffffff;
 }
 .wb-studio-head h3,
@@ -664,34 +775,26 @@ body {
 }
 .wb-studio-head h3 {
   font-family: var(--font-display);
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  text-shadow: 0 1px 0 rgba(10, 7, 36, 0.35);
+  font-weight: bold;
+  letter-spacing: 0;
+  text-shadow: none;
 }
 
-/* Candy accents inside the studio: selection = blurple candy, "good"
-   emerald markers = arcade yellow (reads better on indigo). */
+/* Selection accents inside the studio: Tk blue selection, amber markers */
 .wb-editor-noselect [class*="bg-emerald-500/20"] {
-  background-color: rgba(88, 101, 242, 0.3) !important;
+  background-color: rgba(74, 134, 232, 0.2) !important;
 }
 .wb-editor-noselect [class*="text-emerald"] {
-  color: #ffd75e !important;
+  color: #b7791f !important;
 }
 .wb-editor-noselect [class*="border-emerald-400"] {
-  border-color: #ffd75e !important;
+  border-color: #c7811f !important;
 }
 
 /* Animation disable support.
    1.0.1: the game loading screen (.wb-gls) is EXEMPT - the spinning cube
-   is a functional "still loading" indicator, not decoration. With
-   animations disabled in Settings the cube used to freeze into a static
-   square (the kill-switch below ended every animation in 0.01ms), which
-   looked like a bug: "the cube doesn't move - it's a square".
-   1.0.2: loading spinners ([class*="animate-spin"]) are EXEMPT too, for
-   the same reason. Every Button loading state, the "buying item" circle,
-   the friends/admin loading dots... they are all functional progress
-   indicators. A frozen circle reads as "the game hung", not as
-   "animations are off", so they keep spinning everywhere. */
+   is a functional "still loading" indicator, not decoration.
+   1.0.2: loading spinners ([class*="animate-spin"]) are EXEMPT too. */
 [data-animations="false"] *:not(:is(.wb-gls, .wb-gls *, [class*="animate-spin"], .wb-native-splash, .wb-native-splash *)) {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
@@ -736,92 +839,62 @@ input[type="range"].game-zoom-slider {
   appearance: none;
   width: 100%;
   height: 6px;
-  border-radius: 999px;
+  border-radius: 0;
   outline: none;
   cursor: pointer;
 }
 input[type="range"].game-zoom-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
+  width: 14px;
   height: 20px;
-  border-radius: 50%;
-  /* v2.0 retro: candy-yellow knob with a chunky ink ring */
-  background: linear-gradient(180deg, #ffe08a, #ffc93c);
-  border: 2.5px solid #0a0724;
-  box-shadow: 0 2px 0 #060417;
+  border-radius: 0;
+  /* Tk scale thumb: flat gray square */
+  background: #e1e1e1;
+  border: 1px solid #adadad;
+  box-shadow: none;
   cursor: pointer;
-  transition: transform 0.15s ease;
-}
-input[type="range"].game-zoom-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
 }
 input[type="range"].game-zoom-slider::-moz-range-thumb {
-  width: 20px;
+  width: 14px;
   height: 20px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #ffe08a, #ffc93c);
-  border: 2.5px solid #0a0724;
-  box-shadow: 0 2px 0 #060417;
+  border-radius: 0;
+  background: #e1e1e1;
+  border: 1px solid #adadad;
+  box-shadow: none;
   cursor: pointer;
 }
 
 /* ==================== APP CHROME PADDING (1.0.3) ==================== */
-/* ==================== FLUID UI SCALING (v7.1 pass 8) ====================
-   The owner's spec: a UI element that's right-sized on a big monitor
-   shouldn't eat an entire tiny-phone screen, and the layout shouldn't
-   look identical on a 360px phone and a 1440px desktop. Most of the app
-   is sized in rem (Tailwind's p-3, text-sm, gap-2, rounded-lg ...), so
-   scaling the ROOT font-size scales all of it together - text, padding,
-   gaps, icon spacing, card radii - without touching fixed-px chrome
-   (the 224px sidebar, 300px modals) that already has its own responsive
-   rules.
-
-   This only runs BELOW the md breakpoint (768px) - tablets, desktops and
-   giant monitors keep the default 16px root, so they are unchanged. On
-   phones the root fluidly grows from ~13px on a 360px screen to 16px by
-   ~670px, so a tiny phone gets proportionally smaller, denser UI and a
-   large phone settles at the normal size. clamp() keeps it bounded so a
-   very narrow viewport never collapses past 13px. */
+/* ==================== FLUID UI SCALING (v7.1 pass 8) ==================== */
 @media (max-width: 767px) {
   html {
     font-size: clamp(13px, 1.6vw + 7.5px, 16px);
   }
 }
 
-/* The fixed desktop sidebar reserves space for itself by padding the
-   main content area. 1.0.3: on phones (below md) the sidebar is hidden
-   and the bottom navigation bar takes over, so the padding must vanish
-   too - before this, a 390px screen kept a 224px dead zone and the app
-   was squeezed into an unusable sliver. Pure CSS (no JS measuring), so
-   there is no flash-of-squeezed-layout while the app boots. */
+/* The top navigation row reserves space for itself by padding the main
+   content area (same mechanism the old sidebar used). On phones the nav
+   sits at the bottom, so the bottom padding applies below md instead. */
 .wb-chrome-pad {
   padding: 0;
 }
 @media (min-width: 768px) {
-  .wb-chrome-pad.wb-pad-top { padding-top: var(--wb-sidebar-h, 56px); }
-  .wb-chrome-pad.wb-pad-bottom { padding-bottom: var(--wb-sidebar-h, 56px); }
-  .wb-chrome-pad.wb-pad-left { padding-left: var(--wb-sidebar-w, 224px); }
-  .wb-chrome-pad.wb-pad-right { padding-right: var(--wb-sidebar-w, 224px); }
+  .wb-chrome-pad.wb-pad-top { padding-top: var(--wb-nav-h, 56px); }
+  .wb-chrome-pad.wb-pad-bottom { padding-bottom: var(--wb-nav-h, 56px); }
+  .wb-chrome-pad.wb-pad-left { padding-left: 0; }
+  .wb-chrome-pad.wb-pad-right { padding-right: 0; }
+}
+@media (max-width: 767px) {
+  .wb-chrome-pad.wb-pad-bottom { padding-bottom: var(--wb-nav-h, 56px); }
 }
 
 /* ==================== NATIVE LAUNCH SPLASH (1.0.3) ==================== */
-/* The animated mobile launch splash renders on every route, but it is
-   only VISIBLE inside the Capacitor Android shell - the inline head
-   script in layout.tsx sets <html data-native-app> before first paint
-   there. Desktop browsers and the Electron exe (which opens its own
-   splash window) never see it: no flash, no cost. */
 html:not([data-native-app]) .wb-native-splash {
   display: none;
 }
 
-/* ==================== LANDING PAGE ENTRANCES (1.0.3) ==================== */
-/* The minimal welcome screen: "Welcome to..." swooshes in from the left
-   with a playful little overshoot, then the logo / headline / button
-   rise in behind it. Pure CSS so it plays on the first paint of the
-   static export (no JS wait). The [data-animations="false"] kill-switch
-   above still applies: with animations off the elements simply appear
-   at their final state instantly. */
+/* ==================== LANDING PAGE ENTRANCES (kept, harmless) ==================== */
 @keyframes wb-swoosh-in {
   0% {
     opacity: 0;
@@ -856,14 +929,6 @@ html:not([data-native-app]) .wb-native-splash {
 }
 
 /* ==================== EDITOR TEXT SELECTION (v1.1) ==================== */
-/* The studio editor is a tool UI, not a document: dragging gizmos, rubber-
-   band selections and viewport orbits constantly swept across labels and
-   spawned accidental blue text-selection highlights everywhere. The whole
-   editor shell (StudioLayout root carries .wb-editor-noselect) disables
-   native text selection - while real text inputs keep working normally,
-   and elements that explicitly opt in (e.g. the console for copying logs,
-   descriptions meant to be read/selected) can re-enable it with
-   .wb-selectable. */
 .wb-editor-noselect,
 .wb-editor-noselect * {
   -webkit-user-select: none;
@@ -883,26 +948,25 @@ html:not([data-native-app]) .wb-native-splash {
   user-select: text;
 }
 
-/* ==================== STUDIO PANEL SCROLLBARS (v1.1) ==================== */
-/* .studio-panel is the shared hook on every scrollable side-panel body
-   (explorer, properties, material picker, console). It never had a CSS
-   definition - now it gets slim dark scrollbars that match the editor
-   chrome instead of the OS-default thick ones. */
+/* ==================== STUDIO PANEL SCROLLBARS ==================== */
+/* .studio-panel is the shared hook on every scrollable side-panel body.
+   Tk style: slim square gray scrollbars. */
 .studio-panel {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: #c9c9c9 #eaeaea;
 }
 .studio-panel::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 12px;
+  height: 12px;
 }
 .studio-panel::-webkit-scrollbar-track {
-  background: transparent;
+  background: #eaeaea;
 }
 .studio-panel::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 3px;
+  background: #c9c9c9;
+  border: 3px solid #eaeaea;
+  border-radius: 0;
 }
 .studio-panel::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
+  background: #a9a9a9;
 }

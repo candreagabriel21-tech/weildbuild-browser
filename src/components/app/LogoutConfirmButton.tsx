@@ -35,8 +35,9 @@ export function LogoutConfirmButton({
 }: {
   isGuest: boolean;
   onConfirm: () => void;
-  /** "full" = the big Sign Out button in Settings, "icon" = the small top bar button. */
-  variant?: "full" | "icon";
+  /** "full" = the big Sign Out button in Settings, "icon" = the small top bar button,
+   * "header" = the red Logout Tk button in the WeBuild blue header bar. */
+  variant?: "full" | "icon" | "header";
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -60,12 +61,21 @@ export function LogoutConfirmButton({
         >
           <LogOut className="w-5 h-5" /> Sign Out
         </Button>
+      ) : variant === "header" ? (
+        <button
+          onClick={() => { playClickSound(); setOpen(true); }}
+          className="wb-btn wb-btn-red"
+          title="Sign out"
+          data-testid="wb-sign-out-header-btn"
+        >
+          Logout
+        </button>
       ) : (
         <Button
           variant="ghost"
           size="sm"
           onClick={() => { playClickSound(); setOpen(true); }}
-          className="text-[var(--wb-text-secondary)] hover:text-[#ef4d40] hover:bg-[#ff6b5e]/15 h-8 w-8 p-0"
+          className="text-[var(--wb-text-secondary)] hover:text-[#dc3545] hover:bg-[#dc3545]/15 h-8 w-8 p-0"
           title="Sign out"
           aria-label="Sign out"
         >
@@ -88,11 +98,11 @@ export function LogoutConfirmButton({
             {/* Chunky warning sticker (v2.1 user request: the door icon
                 became a warning sign - signing out is a destructive-ish
                 action, the triangle reads instantly at any size) */}
-            <div className="w-14 h-14 mx-auto mb-4 rounded-xl bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] border-2.5 border-[#241e63] shadow-[0_4px_0_#241e63] flex items-center justify-center">
-              <TriangleAlert className="w-7 h-7 text-[#241e63]" strokeWidth={2.5} />
+            <div className="w-14 h-14 mx-auto mb-4 rounded-xl bg-gradient-to-b from-[#f0ad4e] to-[#f0ad4e] border-2.5 border-[#1a1a1a] shadow-[0_4px_0_#1a1a1a] flex items-center justify-center">
+              <TriangleAlert className="w-7 h-7 text-[#1a1a1a]" strokeWidth={2.5} />
             </div>
 
-            <h3 className="text-xl text-[#241e63]" style={{ fontFamily: "var(--font-display)", fontWeight: 800 }}>
+            <h3 className="text-xl text-[#1a1a1a]" style={{ fontFamily: "var(--font-display)", fontWeight: 800 }}>
               {isGuest ? "Delete this guest session?" : "Sign out of WeildBuild?"}
             </h3>
             <p className="text-sm text-[var(--wb-text-secondary)] font-semibold mt-2 leading-relaxed">

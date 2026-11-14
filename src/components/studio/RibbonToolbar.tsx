@@ -1,11 +1,8 @@
 'use client';
 
 import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart } from '@/lib/studio-store';
-import { isUiPartType } from '@/lib/studio-store';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
-import { weluRuntime } from '@/lib/welu/welu-runtime';
-import { playerInventory } from '@/lib/player-inventory';
 import {
   encryptWbworld, decryptWbworld, buildWbworldPayload, importWbworldPayload,
   wbworldFileName, wbworldSizeInfo, decodeGameWorld,
@@ -87,9 +84,10 @@ import {
   HardDrive,
   Code,
   ChevronRight,
-  Gamepad2, SquareMousePointer, Type, Frame } from 'lucide-react';
+  Gamepad2,
+} from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
-import { CodeEditorDialog } from './CodeEditor';
+import { WeLuaCodeDialog } from './WeLuaCodeDialog';
 import { ColorPicker } from './ColorPicker';
 import { playClickSound } from '@/lib/sounds';
 import { useState, useCallback, useMemo, useEffect, useRef, useLayoutEffect } from 'react';
@@ -122,15 +120,15 @@ function ToolButton({ icon, label, active, onClick, size = 'sm', title, disabled
         size === 'sm' ? 'min-w-[44px]' : 'min-w-[52px]'
       } ${
         active
-          ? 'text-[#ffd75e] border border-transparent'
+          ? 'text-[#f0ad4e] border border-transparent'
           : 'text-white/60 hover:text-white hover:bg-white/5 border border-transparent'
       }`}
     >
       {icon}
-      <span className={`text-[11px] leading-tight font-bold ${active ? 'text-[#ffd75e]' : ''}`}>{label}</span>
+      <span className={`text-[11px] leading-tight font-bold ${active ? 'text-[#f0ad4e]' : ''}`}>{label}</span>
       {/* Active indicator dot */}
       <div className={`w-1.5 h-1.5 rounded-full transition-all duration-200 ${
-        active ? 'bg-[#ffc93c] scale-100' : 'bg-transparent scale-0'
+        active ? 'bg-[#f0ad4e] scale-100' : 'bg-transparent scale-0'
       }`} />
     </button>
   );
@@ -298,7 +296,7 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
         <PopupCard className="py-2 min-w-[180px] !p-0" onClose={onClose} triggerRef={triggerRef}>
           <div className="px-4 pb-2 border-b border-white/5">
             <span className="text-[10px] text-indigo-400 font-semibold">Insert Part</span>
-            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view. Buttons, Text and Panels go straight to StarterUI (2D).</span>
+            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view</span>
           </div>
           {([
             { type: 'Block' as const, icon: <Box className="w-4 h-4" style={{color: '#4ff7f5'}} />, label: 'Block' },
@@ -306,18 +304,10 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
             { type: 'Wedge' as const, icon: <Triangle className="w-4 h-4" style={{color: '#f7f54f'}} />, label: 'Wedge' },
             { type: 'Cylinder' as const, icon: <Cylinder className="w-4 h-4" style={{color: '#37e62e'}} />, label: 'Cylinder' },
             { type: 'Spawn' as const, icon: <MapPin className="w-4 h-4" style={{color: '#4a90d9'}} />, label: 'Spawn' },
-            { type: 'Button' as const, icon: <SquareMousePointer className="w-4 h-4" style={{color: '#ffc93c'}} />, label: 'Button' },
-            { type: 'Sign' as const, icon: <Type className="w-4 h-4" style={{color: '#e7e5e4'}} />, label: 'Text' },
-            { type: 'Panel' as const, icon: <Frame className="w-4 h-4" style={{color: '#8b7bff'}} />, label: 'Panel' },
           ]).map((item) => (
             <button
               key={item.type}
-              onClick={() => {
-                // v7.6: UI elements are 2D screen elements - they go straight
-                // to StarterUI (no 3D spot to pick).
-                if (isUiPartType(item.type)) { useStudioStore.getState().addPart(item.type); onClose(); return; }
-                beginPlacement(item.type); onClose();
-              }}
+              onClick={() => { beginPlacement(item.type); onClose(); }}
               className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors"
             >
               {item.icon}
@@ -453,7 +443,7 @@ function RopeControl({ open, onToggle, onClose }: { open: boolean; onToggle: () 
       {open && (
         <PopupCard className="min-w-[240px]" onClose={onClose} triggerRef={triggerRef}>
           <div className="space-y-2">
-            <p className="text-[11px] font-bold text-[#ffd75e] text-center">How long should this rope be?</p>
+            <p className="text-[11px] font-bold text-[#f0ad4e] text-center">How long should this rope be?</p>
             <input
               type="number"
               min={0.05}
@@ -463,7 +453,7 @@ function RopeControl({ open, onToggle, onClose }: { open: boolean; onToggle: () 
               onChange={(e) => setLengthText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleSave(); }}
               autoFocus
-              className="w-full h-8 text-xs bg-[#0a0724] border-2 border-[#2a2363] focus:border-[#5865f2] text-white px-2.5 rounded-lg font-semibold outline-none"
+              className="w-full h-8 text-xs bg-[#1a1a1a] border-2 border-[#2a2363] focus:border-[#4a86e8] text-white px-2.5 rounded-lg font-semibold outline-none"
             />
             <p className="text-[9px] text-white/35 text-center leading-tight">
               Maximum distance between the parts (studs).<br />The rope goes slack when they come closer.
@@ -472,15 +462,15 @@ function RopeControl({ open, onToggle, onClose }: { open: boolean; onToggle: () 
               <button
                 onClick={() => { playClickSound(); handleSave(); }}
                 disabled={!validLength || selectedIds.length < 2}
-                className="flex-1 h-8 rounded-lg text-[11px] font-extrabold text-[#0c3a1e] border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-40"
-                style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)' }}
+                className="flex-1 h-8 rounded-lg text-[11px] font-extrabold text-[#0c3a1e] border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5 disabled:opacity-40"
+                style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #28a745 100%)' }}
               >
                 Save
               </button>
               <button
                 onClick={() => { playClickSound(); onClose(); }}
-                className="flex-1 h-8 rounded-lg text-[11px] font-extrabold text-white border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5"
-                style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ef4d40 100%)' }}
+                className="flex-1 h-8 rounded-lg text-[11px] font-extrabold text-white border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5"
+                style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 100%)' }}
               >
                 Cancel
               </button>
@@ -2511,19 +2501,19 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 p-3">
       <div
-        className="w-[min(740px,96vw)] max-h-[88vh] flex flex-col rounded-2xl overflow-hidden border-[3px] border-[#0a0724] shadow-[0_6px_0_#060417,0_16px_40px_rgba(0,0,0,.5)]"
+        className="w-[min(740px,96vw)] max-h-[88vh] flex flex-col rounded-2xl overflow-hidden border-[3px] border-[#1a1a1a] shadow-[0_6px_0_#1a1a1a,0_16px_40px_rgba(0,0,0,.5)]"
         style={{ background: 'linear-gradient(180deg, #1c1747 0%, #14102f 100%)' }}
       >
         {/* Sticker header */}
         <div
-          className="flex items-center justify-between px-4 py-3 border-b-[2.5px] border-[#0a0724]"
+          className="flex items-center justify-between px-4 py-3 border-b-[2.5px] border-[#1a1a1a]"
           style={{ background: 'linear-gradient(180deg, #2a2363 0%, #1c1747 100%)' }}
         >
           <div className="flex items-center gap-2.5">
-            <Globe className="w-5 h-5 text-[#ffd75e]" />
+            <Globe className="w-5 h-5 text-[#f0ad4e]" />
             <h3
-              className="text-lg font-extrabold text-[#ffd75e] tracking-wide"
-              style={{ fontFamily: 'var(--font-display)', textShadow: '0 2px 0 #060417' }}
+              className="text-lg font-extrabold text-[#f0ad4e] tracking-wide"
+              style={{ fontFamily: 'var(--font-display)', textShadow: '0 2px 0 #1a1a1a' }}
             >
               Your Published Games
             </h3>
@@ -2531,7 +2521,7 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
           </div>
           <button
             onClick={() => { playClickSound(); onClose(); }}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-white/70 hover:text-white bg-white/10 hover:bg-white/20 border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-white/70 hover:text-white bg-white/10 hover:bg-white/20 border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5"
             title="Close"
           >
             <X className="w-4 h-4" />
@@ -2542,7 +2532,7 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
         <div className="flex-1 overflow-y-auto p-4 min-h-0 studio-panel">
           {loadingGames ? (
             <div className="flex flex-col items-center justify-center py-12 gap-3">
-              <div className="w-9 h-9 rounded-full border-4 border-white/15 border-t-[#ffd75e] animate-spin" />
+              <div className="w-9 h-9 rounded-full border-4 border-white/15 border-t-[#f0ad4e] animate-spin" />
               <p className="text-xs text-white/40 font-bold">Loading your games...</p>
             </div>
           ) : games.length === 0 ? (
@@ -2560,10 +2550,10 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
                 return (
                   <div
                     key={game.id}
-                    className={`rounded-xl overflow-hidden border-[2.5px] border-[#0a0724] bg-[#181233] shadow-[0_3px_0_#060417] flex flex-col transition-opacity ${isLoading || isDeleting ? 'opacity-60' : ''}`}
+                    className={`rounded-xl overflow-hidden border-[2.5px] border-[#1a1a1a] bg-[#181233] shadow-[0_3px_0_#1a1a1a] flex flex-col transition-opacity ${isLoading || isDeleting ? 'opacity-60' : ''}`}
                   >
                     {/* Thumbnail header (same style as the home tab cards) */}
-                    <div className={`h-28 relative flex items-center justify-center overflow-hidden border-b-[2.5px] border-[#0a0724] wb-thumb-${(i % 6) + 1}`}>
+                    <div className={`h-28 relative flex items-center justify-center overflow-hidden border-b-[2.5px] border-[#1a1a1a] wb-thumb-${(i % 6) + 1}`}>
                       {game.thumbnail ? (
                         <img
                           src={game.thumbnail}
@@ -2576,11 +2566,11 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
                       )}
                       {isLoading && (
                         <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                          <div className="w-7 h-7 rounded-full border-4 border-white/20 border-t-[#ffd75e] animate-spin" />
+                          <div className="w-7 h-7 rounded-full border-4 border-white/20 border-t-[#f0ad4e] animate-spin" />
                         </div>
                       )}
                       {isDeleting && (
-                        <div className="absolute inset-0 bg-[#ef4d40]/40 flex items-center justify-center">
+                        <div className="absolute inset-0 bg-[#dc3545]/40 flex items-center justify-center">
                           <div className="w-7 h-7 rounded-full border-4 border-white/30 border-t-white animate-spin" />
                         </div>
                       )}
@@ -2597,21 +2587,21 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
 
                       {isConfirming ? (
                         /* Inline delete confirmation (replaces the buttons) */
-                        <div className="mt-2 rounded-lg border-2 border-[#ef4d40]/50 bg-[#ef4d40]/10 p-2">
+                        <div className="mt-2 rounded-lg border-2 border-[#dc3545]/50 bg-[#dc3545]/10 p-2">
                           <p className="text-[10px] font-bold text-[#ff9a8a] text-center leading-tight">Delete this game forever?</p>
                           <div className="grid grid-cols-2 gap-1.5 mt-1.5">
                             <button
                               onClick={() => { playClickSound(); handleDeleteGame(game); }}
                               disabled={!!deletingGame}
-                              className="h-7 rounded-lg text-[10px] font-extrabold text-white border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-50"
-                              style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ef4d40 100%)' }}
+                              className="h-7 rounded-lg text-[10px] font-extrabold text-white border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5 disabled:opacity-50"
+                              style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 100%)' }}
                             >
                               Yes, delete
                             </button>
                             <button
                               onClick={() => { playClickSound(); setConfirmingDelete(null); }}
                               disabled={!!deletingGame}
-                              className="h-7 rounded-lg text-[10px] font-extrabold text-white/80 bg-white/10 hover:bg-white/20 border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-50"
+                              className="h-7 rounded-lg text-[10px] font-extrabold text-white/80 bg-white/10 hover:bg-white/20 border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5 disabled:opacity-50"
                             >
                               No, keep it
                             </button>
@@ -2622,8 +2612,8 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
                           <button
                             onClick={() => { playClickSound(); handleEditGame(game.id); }}
                             disabled={!!loadingGame || !!deletingGame}
-                            className="h-7 rounded-lg text-[10px] font-extrabold text-[#0c3a1e] border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 flex items-center justify-center gap-1 disabled:opacity-50"
-                            style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)' }}
+                            className="h-7 rounded-lg text-[10px] font-extrabold text-[#0c3a1e] border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5 flex items-center justify-center gap-1 disabled:opacity-50"
+                            style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #28a745 100%)' }}
                             title="Open this game in the editor. Save will UPDATE it"
                           >
                             <Pencil className="w-3 h-3" /> Edit
@@ -2631,8 +2621,8 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
                           <button
                             onClick={() => { playClickSound(); setConfirmingDelete(game.id); }}
                             disabled={!!loadingGame || !!deletingGame}
-                            className="h-7 rounded-lg text-[10px] font-extrabold text-white border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 flex items-center justify-center gap-1 disabled:opacity-50"
-                            style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ef4d40 100%)' }}
+                            className="h-7 rounded-lg text-[10px] font-extrabold text-white border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5 flex items-center justify-center gap-1 disabled:opacity-50"
+                            style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 100%)' }}
                             title="Permanently delete this game"
                           >
                             <Trash2 className="w-3 h-3" /> Delete
@@ -2648,25 +2638,25 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Footer: manual Game ID fallback + close */}
-        <div className="px-4 py-3 border-t-[2.5px] border-[#0a0724] bg-[#100d33] flex items-center gap-2">
+        <div className="px-4 py-3 border-t-[2.5px] border-[#1a1a1a] bg-[#3c3f41] flex items-center gap-2">
           <span className="text-[10px] text-white/40 font-bold shrink-0">Game ID:</span>
           <input
             value={manualId}
             onChange={(e) => setManualId(e.target.value)}
             placeholder="Paste a Game ID to edit..."
-            className="flex-1 h-8 text-xs bg-[#0a0724] border-2 border-[#2a2363] focus:border-[#5865f2] text-white px-2.5 rounded-lg font-semibold outline-none min-w-0"
+            className="flex-1 h-8 text-xs bg-[#1a1a1a] border-2 border-[#2a2363] focus:border-[#4a86e8] text-white px-2.5 rounded-lg font-semibold outline-none min-w-0"
           />
           <button
             onClick={() => { playClickSound(); handleEditGame(manualId.trim()); }}
             disabled={!!loadingGame || !manualId.trim()}
-            className="h-8 px-3 rounded-lg text-[10px] font-extrabold text-[#0c3a1e] border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5 disabled:opacity-50"
-            style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)' }}
+            className="h-8 px-3 rounded-lg text-[10px] font-extrabold text-[#0c3a1e] border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5 disabled:opacity-50"
+            style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #28a745 100%)' }}
           >
             {loadingGame ? 'Loading...' : 'Edit'}
           </button>
           <button
             onClick={() => { playClickSound(); onClose(); }}
-            className="h-8 px-3 rounded-lg text-[10px] font-extrabold text-white bg-white/10 hover:bg-white/20 border-2 border-[#0a0724] shadow-[0_2px_0_#060417] transition-all active:translate-y-0.5"
+            className="h-8 px-3 rounded-lg text-[10px] font-extrabold text-white bg-white/10 hover:bg-white/20 border-2 border-[#1a1a1a] shadow-[0_2px_0_#1a1a1a] transition-all active:translate-y-0.5"
           >
             Cancel
           </button>
@@ -2793,7 +2783,7 @@ export function RibbonToolbar() {
       if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const s = useStudioStore.getState();
         if (s.playState.isPlaying) {
-          weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
+          weildCodeEngine.stop();
           s.stopPlayMode();
           addConsoleMessage('info', 'Stopped test play (Esc). State restored.');
           return;
@@ -2984,7 +2974,7 @@ export function RibbonToolbar() {
   const handlePlay = () => {
     if (playState.isPlaying) {
       // Stop play mode - stop engine first, then atomic store stop
-      weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
+      weildCodeEngine.stop();
       stopPlayMode();
       addConsoleMessage('info', 'Stopped test run. State restored.');
     } else {
@@ -3001,7 +2991,7 @@ export function RibbonToolbar() {
   const handleTestPlay = () => {
     if (playState.isPlaying) {
       // Stop play mode - stop engine first, then atomic store stop
-      weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
+      weildCodeEngine.stop();
       stopPlayMode();
       addConsoleMessage('info', 'Stopped test play. State restored.');
       return;
@@ -3040,7 +3030,7 @@ export function RibbonToolbar() {
     } else {
       // Stop play mode if active before starting simulation (mutual exclusion)
       if (playState.isPlaying) {
-        weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
+        weildCodeEngine.stop();
         stopPlayMode();
       }
 
@@ -3253,7 +3243,7 @@ export function RibbonToolbar() {
   };
 
   return (
-    <div className="border-b" style={{ background: 'var(--wb-bg-card-solid)', borderBottom: '2.5px solid #0a0724' }} data-ribbon-toolbar>
+    <div className="border-b" style={{ background: 'var(--wb-bg-card-solid)', borderBottom: '2.5px solid #1a1a1a' }} data-ribbon-toolbar>
       {/* Tab bar */}
       <div className="flex items-center border-b border-white/5">
         <div className="flex items-center px-2 py-1 gap-0.5">
@@ -3263,7 +3253,7 @@ export function RibbonToolbar() {
               onClick={() => setActiveTab(tab.id)}
               className={`px-4 py-2 text-sm font-bold transition-colors ${
                 activeTab === tab.id
-                  ? 'text-[#ffd75e] border-b-[3px] border-[#ffc93c] bg-white/[0.04]'
+                  ? 'text-[#f0ad4e] border-b-[3px] border-[#f0ad4e] bg-white/[0.04]'
                   : 'text-white/50 hover:text-white/80'
               }`}
               style={{ fontFamily: 'var(--font-display), "Trebuchet MS", sans-serif' }}
@@ -3371,10 +3361,11 @@ export function RibbonToolbar() {
             </RibbonGroup>
             <Separator />
             <RibbonGroup label="Edit">
-              {/* v1.6: the real Blockly code editor. With a part selected it
-                  edits that part's rules; without one it opens on GAME rules
-                  (player join/leave, chat). */}
-              <ToolButton icon={<Code className="w-4 h-4" />} label="Code" active={activePopup === 'blockEditor'} onClick={() => openPopup('blockEditor')} title="Code editor. Build rules by dragging blocks (object or game rules)" />
+              {/* WEBUILD MERGE: WeLua - the text code editor. With a part
+                  selected it edits that part's rules; without one it opens
+                  on GAME rules (player join/leave, chat). The drag-and-drop
+                  block editor was removed per the merge spec. */}
+              <ToolButton icon={<Code className="w-4 h-4" />} label="Code" active={activePopup === 'weLua'} onClick={() => openPopup('weLua')} title="WeLua code editor - write object or game rules as text" />
               <div className="relative" ref={materialTriggerRef}>
                 <ToolButton icon={<PaintBucket className="w-4 h-4" />} label="Material" active={activePopup === 'material'} onClick={() => openPopup('material')} />
                 {activePopup === 'material' && (
@@ -3881,7 +3872,7 @@ export function RibbonToolbar() {
       {/* Load Published dialog */}
       {activePopup === 'loadPublished' && <LoadPublishedDialog onClose={closePopup} />}
       {activePopup === 'localDrafts' && <LocalDraftsDialog onClose={closePopup} />}
-      {activePopup === 'blockEditor' && createPortal(<CodeEditorDialog onClose={closePopup} />, document.body)}
+      {activePopup === 'weLua' && createPortal(<WeLuaCodeDialog onClose={closePopup} />, document.body)}
 
     </div>
   );

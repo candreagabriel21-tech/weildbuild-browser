@@ -48,7 +48,6 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStudioStore, isPart } from '@/lib/studio-store';
-import { ScreenUiLayer } from './ScreenUiLayer';
 import {
   PartMesh,
   PhysicsSimulation,
@@ -113,10 +112,6 @@ import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled, useRen
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
-import { weluRuntime } from '@/lib/welu/welu-runtime';
-import { playerInventory, WB_INVENTORY_BRIDGE, WB_INVENTORY_ARM_OVERRIDE } from '@/lib/player-inventory';
-import { PlayerInventoryHotbar } from './PlayerInventoryHud';
-import { HeldInventoryItem, InventoryAimSync } from './HeldInventoryItem';
 import { useAuth } from '@/lib/store';
 import { generateTreeBlocks } from '@/lib/terrain-v2';
 import type { TreeBlock } from '@/lib/terrain-v2';
@@ -357,7 +352,6 @@ class CollisionCache {
       if (!isPart(obj)) return;
       if (obj.isSpawnPoint) return;
       if (obj.isCharacterPart) return;
-      if (obj.isScreenUi) return; // v7.6: 2D elements have no physics body
       // v1.3: the CharacterRoot marker is gone - nothing else to filter.
       if (obj.showInWorld === false) return;
 
@@ -1842,18 +1836,6 @@ function GamePlayerCharacter({
         BTS_PLAYER_BRIDGE.camDir = [_btsCamDir.x, _btsCamDir.y, _btsCamDir.z];
         BTS_PLAYER_BRIDGE.grounded = isGrounded.current;
       }
-      // WeLua pass: the inventory bridge (held items follow the player in
-      // EVERY game mode — written every frame like the TSF/BTS bridges).
-      {
-        camera.getWorldDirection(_btsCamDir);
-        WB_INVENTORY_BRIDGE.x = playerPos.current[0];
-        WB_INVENTORY_BRIDGE.y = playerPos.current[1];
-        WB_INVENTORY_BRIDGE.z = playerPos.current[2];
-        WB_INVENTORY_BRIDGE.bodyYaw = playerRot.current;
-        WB_INVENTORY_BRIDGE.camX = _btsCamDir.x;
-        WB_INVENTORY_BRIDGE.camY = _btsCamDir.y;
-        WB_INVENTORY_BRIDGE.camZ = _btsCamDir.z;
-      }
 
       // v13.8: death = explode into bits. The body is HIDDEN instantly (no
       // tip-over animation at all - everything is cancelled), the debris
@@ -2125,7 +2107,7 @@ function GamePlayerCharacter({
         walkPhaseRef={walkPhase}
         isJumpingRef={isJumping}
         playMode={true}
-        rightArmRotationRef={gameMode === 'tower-sword-fight' ? TSF_ARM_OVERRIDE : gameMode === 'build-to-survive' ? BTS_ARM_OVERRIDE : WB_INVENTORY_ARM_OVERRIDE}
+        rightArmRotationRef={gameMode === 'tower-sword-fight' ? TSF_ARM_OVERRIDE : gameMode === 'build-to-survive' ? BTS_ARM_OVERRIDE : undefined}
       />
     </group>
   );
@@ -2727,8 +2709,6 @@ function PlayScene({
       // Character parts are rendered by CharacterPartsRenderer, NOT here.
       // If we don't filter them, they appear as a "ghost character" at origin.
       if (obj.isCharacterPart) return;
-      // v7.6: screen UI elements render in the 2D overlay, not in 3D.
-      if (obj.isScreenUi) return;
       // v1.3: the CharacterRoot marker is gone.
       // Hidden parts (showInWorld=false) don't render in play mode
       if (obj.showInWorld === false) return;
@@ -2774,11 +2754,6 @@ function PlayScene({
         gameMode={gameMode}
         tsfManager={tsfManager ?? undefined}
       />
-
-      {/* WeLua pass: the player's held inventory item + the aim bridge
-          for the E-key grab raycast. */}
-      <InventoryAimSync />
-      <HeldInventoryItem />
 
       <RemotePlayers players={remotePlayers} chatBubbles={chatBubbles} subscribeRemoteUpdates={subscribeRemoteUpdates} showHitbox={showCharacterHitboxes} showHpBar={showRemoteHpBars} />
 
@@ -3151,53 +3126,6 @@ export function StudioPlayViewport({
     });
   }, [tsfActive, tsfManager]);
 
-  // ─── WeLua pass: inventory keys + click-to-use + WeLua key events ───
-  // 1-4 select/deselect hotbar items (clicking the selected slot again
-  // deselects it — handled inside the manager), E grabs the part/group
-  // under the cursor into the inventory, Q drops the held item back into
-  // the world, left-click USES the held item (arm swing + when_used).
-  useEffect(() => {
-    const isTyping = (e: Event) => {
-      const t = e.target as HTMLElement | null;
-      return !!t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable);
-    };
-    const lastMouse = { x: 0, y: 0, overCanvas: false };
-    const trackMouse = (e: MouseEvent) => {
-      lastMouse.x = e.clientX; lastMouse.y = e.clientY;
-      lastMouse.overCanvas = !!(e.target as HTMLElement)?.closest?.('canvas');
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e) || e.repeat) return;
-      const key = e.key.toLowerCase();
-      // WeLua onKey hears every key (game + part scripts)
-      try { weluRuntime.handleKeyDown(key); } catch { /* ignore */ }
-      try { weildCodeEngine.handleKeyPress(key); } catch { /* ignore */ }
-      const n = parseInt(e.key, 10);
-      if (n >= 1 && n <= 4) { playerInventory.selectSlot(n - 1); return; }
-      if (key === 'e') {
-        const aim = (window as any).__wbInventoryAimState;
-        playerInventory.grabFromWorld(aim ?? null);
-        return;
-      }
-      if (key === 'q') { playerInventory.dropSelected(); return; }
-    };
-    const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      const t = e.target as HTMLElement;
-      if (t.closest('button') || t.closest('input') || t.closest('a')) return;
-      // using an item takes the click
-      playerInventory.use();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', trackMouse);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', trackMouse);
-    };
-  }, []);
-
   // v13.4: loading overlay while a big map mounts progressively
   const loadProgress = useStudioStore((s) => s.loadProgress);
 
@@ -3220,9 +3148,6 @@ export function StudioPlayViewport({
 
   return (
     <div className="w-full h-full relative">
-      {/* v7.6: StarterUI in play mode - buttons are live (same click
-          pipeline as 3D parts: rules + WeLua). */}
-      <ScreenUiLayer playing />
       <Canvas
         shadows={shadowsEnabled}
         camera={{ position: [10, 8, 12], fov: 50, near: 0.01, far: 100000 }}
@@ -3259,10 +3184,6 @@ export function StudioPlayViewport({
         />
       </Canvas>
       <ScreenMessageOverlay />
-
-      {/* WeLua pass: the player's item bar (4 slots + backpack button).
-          Hidden in the embedded TSF/BTS game modes (they have their own). */}
-      <PlayerInventoryHotbar active={!gameMode} />
 
       {/* v7.1: Tower Sword Fight HUD overlays (hotbar + status). Rendered
           OUTSIDE the Canvas as DOM so they use normal events + the platform's

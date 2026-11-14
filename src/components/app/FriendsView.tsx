@@ -1,13 +1,12 @@
 'use client';
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { io, Socket } from "socket.io-client";
 import type { UserData } from "@/lib/store";
 import { useFriends, apiFetch } from "@/lib/store";
 import { moderateText, DEFAULT_AVATAR, getItemColor, isGuestUsername } from "./shared";
 import { AvatarIcon, AvatarIcon3D, UserAvatarIcon, FacePreview } from "./AvatarComponents";
-import { setActiveDmChat } from "@/lib/notifications";
 import { SIMPLE_MODE } from "@/lib/simple-mode";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -20,27 +19,19 @@ import {
 } from "lucide-react";
 
 // ==================== FRIENDS VIEW ====================
-export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened }: {
+// WEBUILD MERGE: the DM/Chat tab is DELETED (user spec: "Delete DMs").
+// Friends, Requests, Find and Blocked remain.
+export function FriendsView({ user, socket, onUpdate }: {
   user: UserData;
   socket: Socket | null;
   onUpdate: (updates: Partial<UserData>) => Promise<void>;
-  /** v1.0: a DM notification click asked to open this conversation. */
-  openChatWith?: string | null;
-  /** Called after openChatWith was consumed (so it can be re-requested). */
-  onChatOpened?: () => void;
 }) {
-  const [friendTab, setFriendTab] = useState<"friends" | "requests" | "search" | "chat" | "blocked">("friends");
+  const [friendTab, setFriendTab] = useState<"friends" | "requests" | "search" | "blocked">("friends");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [sentRequests, setSentRequests] = useState<Set<string>>(new Set());
   const [viewingProfile, setViewingProfile] = useState<string | null>(null);
-  const [chatWith, setChatWith] = useState<string | null>(null);
-  // 1.0.1: the server returns { from, to, content, timestamp } per DM (the
-  // old code only handled the optimistic local shape { sender }).
-  const [dmMessages, setDmMessages] = useState<{ id?: string; from?: string; sender?: string; to?: string; content: string; timestamp?: string }[]>([]);
-  const [dmInput, setDmInput] = useState("");
-  const dmScrollRef = useRef<HTMLDivElement>(null);
   const { unblockUser } = useFriends();
   const { toast } = useToast();
 
@@ -200,82 +191,18 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
     } catch (e: any) { showActionError(e, "Couldn't unblock"); } finally { clearPending(key); }
   };
 
-  const loadDMs = async (friend: string) => {
-    setChatWith(friend);
-    try {
-      const data = await apiFetch(`/friends?action=get_messages&user1=${user.username}&user2=${friend}`);
-      setDmMessages(Array.isArray(data) ? data : []);
-    } catch { setDmMessages([]); }
-  };
-
-  // Live DM push: when the other player sends us a DM, the realtime
-  // server emits dm:new - refresh the conversation if it's open.
-  useEffect(() => {
-    if (!socket) return;
-    const handleDm = (data: { from: string; to: string }) => {
-      if (chatWith && data.from === chatWith) {
-        apiFetch(`/friends?action=get_messages&user1=${user.username}&user2=${chatWith}`)
-          .then(d => setDmMessages(Array.isArray(d) ? d : []))
-          .catch(() => {});
-      }
-    };
-    socket.on("dm:new", handleDm);
-    return () => { socket.off("dm:new", handleDm); };
-  }, [socket, chatWith, user.username]);
-
-  // v1.0 (a): tell the notification system which conversation is on screen
-  // right now. While this chat is active, new DMs from that person refresh
-  // the thread silently instead of popping up ("no pop-up while I'm already
-  // texting them"). Covers tab switches; clears when FriendsView unmounts.
-  useEffect(() => {
-    const active = friendTab === "chat" && chatWith ? chatWith : null;
-    setActiveDmChat(active);
-    return () => { setActiveDmChat(null); };
-  }, [friendTab, chatWith]);
-
-  // v1.0 (b): a DM notification was clicked - open that exact conversation.
-  useEffect(() => {
-    if (!openChatWith) return;
-    setFriendTab("chat");
-    void loadDMs(openChatWith);
-    onChatOpened?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openChatWith]);
-
   // v1.0 (r12): guests can SEARCH and VIEW people ("view people"), but
-  // can't add friends, chat or see messages. The Chat tab and every friend
-  // action button are hidden; the server blocks the calls anyway.
+  // can't add friends or see messages. Every friend action button is
+  // hidden; the server blocks the calls anyway.
   const isGuest = !!user.is_guest;
-
-  const sendDM = async () => {
-    if (!dmInput.trim() || !chatWith) return;
-    // v13.10: same as in-game chat - the DM is ALWAYS sent, bad words just
-    // become same-length asterisks. No more silent drops.
-    const moderated = moderateText(dmInput.trim());
-    if (moderated !== dmInput.trim()) {
-      toast({ title: "Watch your language!", description: "Your message was sent, but some words were censored." });
-    }
-    // 1.0.1: the optimistic message now carries BOTH the local `sender`
-    // shape and the server's `from` shape, so the sent-side rendering stays
-    // correct even before/after a refresh.
-    const msg = { sender: user.username, from: user.username, to: chatWith, content: moderated, timestamp: new Date().toISOString() };
-    setDmMessages(prev => [...prev, msg]);
-    setDmInput("");
-    try {
-      await apiFetch("/friends", { method: "POST",
-        body: JSON.stringify({ action: "send_message", from: user.username, to: chatWith, content: moderated }) });
-      // Push a real-time ping so the recipient sees the DM instantly
-      if (socket) socket.emit("dm:new", { from: user.username, to: chatWith });
-    } catch {}
-  };
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
-      <h2 className="wb-title text-2xl flex items-center gap-2"><Users className="w-6 h-6 text-[#5865f2]" /> Friends</h2>
+      <h2 className="wb-title text-2xl flex items-center gap-2"><Users className="w-6 h-6 text-[#4a86e8]" /> Friends</h2>
       {isGuest && (
         <div className="flex items-center gap-2.5 wb-card-2 px-4 py-3" data-testid="wb-guest-friends-banner">
-          <Users className="w-4 h-4 text-[#2eb356] shrink-0" />
-          <p className="text-sm font-semibold text-[var(--wb-text-secondary)]">You can find and view people as a guest. <span className="text-[var(--wb-text-muted)]">Create a free account to add friends and chat.</span></p>
+          <Users className="w-4 h-4 text-[#28a745] shrink-0" />
+          <p className="text-sm font-semibold text-[var(--wb-text-secondary)]">You can find and view people as a guest. <span className="text-[var(--wb-text-muted)]">Create a free account to add friends.</span></p>
         </div>
       )}
       <Tabs value={friendTab} onValueChange={(v) => setFriendTab(v as any)}>
@@ -285,9 +212,6 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
             Requests {(user.friend_requests?.length || 0) > 0 && <span className="wb-tag wb-tag-pink ml-1" style={{ fontSize: 10 }}>{user.friend_requests.length}</span>}
           </TabsTrigger>
           <TabsTrigger value="search" className="flex-1 text-xs font-bold">Find</TabsTrigger>
-          {/* SIMPLE MODE: the Chat tab is hidden (declutter). DM letters
-              can still open this panel directly via openChatWith. */}
-          {!SIMPLE_MODE && !isGuest && <TabsTrigger value="chat" className="flex-1 text-xs font-bold">Chat</TabsTrigger>}
           <TabsTrigger value="blocked" className="flex-1 text-xs font-bold">Blocked</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -320,7 +244,7 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
             {(!user.friend_requests || user.friend_requests.length === 0) ? <p className="text-slate-500 text-center py-4 text-sm">No incoming requests</p> : user.friend_requests.map((f) => (
               <Card key={f} className="wb-card">
                 <CardContent className="p-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#5865f2]" /><span className="text-sm font-semibold text-[var(--wb-text-secondary)]">{moderateText(f)}</span></div>
+                  <div className="flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#4a86e8]" /><span className="text-sm font-semibold text-[var(--wb-text-secondary)]">{moderateText(f)}</span></div>
                   <div className="flex gap-1">
                     <Button size="sm" className="wb-btn wb-btn-green h-7 text-xs px-2" loading={isPending(`accept:${f}`)} onClick={() => handleAcceptRequest(f)}><Check className="w-3 h-3" /></Button>
                     <Button size="sm" variant="ghost" className="text-red-400 h-7 text-xs px-2" loading={isPending(`decline:${f}`)} onClick={() => handleDeclineRequest(f)}><X className="w-3 h-3" /></Button>
@@ -376,7 +300,7 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
                 <Card key={u.username} className="wb-card">
                   <CardContent className="p-3 flex items-center justify-between">
                     <div className="flex items-center gap-2 cursor-pointer" onClick={() => setViewingProfile(u.username)}>
-                      {u.avatar ? <AvatarIcon avatar={u.avatar} size={28} /> : <div className="w-7 h-7 rounded-full bg-[#8b94ff]" />}
+                      {u.avatar ? <AvatarIcon avatar={u.avatar} size={28} /> : <div className="w-7 h-7 rounded-full bg-[#6f9fe8]" />}
                       <span className="text-sm font-semibold text-[var(--wb-text-secondary)]">{moderateText(u.username)}</span>
                     </div>
                     {isMe ? <span className="wb-tag">You</span> :
@@ -402,57 +326,7 @@ export function FriendsView({ user, socket, onUpdate, openChatWith, onChatOpened
         </div>
       )}
 
-      {/* DM Chat Tab */}
-      {friendTab === "chat" && (
-        <div className="flex gap-3 h-[500px]">
-          <div className="w-1/3 space-y-1 max-h-full overflow-y-auto">
-            <p className="text-sm text-[var(--wb-text-secondary)] mb-2 font-bold">Friends</p>
-            {user.friends.length === 0 ? <p className="text-xs text-[var(--wb-text-muted)]">No friends yet</p> : user.friends.map((f) => (
-              <button key={f} onClick={() => loadDMs(f)}
-                className={`w-full flex items-center gap-2 p-2 rounded-lg transition-all text-left border-2 ${chatWith === f ? "bg-[#ffc93c] text-[#241e63] border-[#241e63] font-bold shadow-[0_2px_0_#241e63]" : "border-transparent hover:bg-[var(--wb-bg-hover)]"}`}>
-                <UserAvatarIcon username={f} size={24} />
-                <span className="text-xs truncate">{moderateText(f)}</span>
-              </button>
-            ))}
-          </div>
-          <div className="flex-1 flex flex-col border-l-2 border-[var(--wb-border-subtle)] pl-3">
-            {chatWith ? (
-              <>
-                <div className="flex items-center gap-2 pb-2 border-b-2 border-[var(--wb-border-subtle)] mb-2">
-                  <UserAvatarIcon username={chatWith} size={24} />
-                  <span className="text-sm font-bold text-[var(--wb-text-primary)]">{moderateText(chatWith)}</span>
-                </div>
-                <div ref={dmScrollRef} className="flex-1 overflow-y-auto space-y-2 mb-2">
-                  {dmMessages.length === 0 && <p className="text-xs text-slate-500 text-center py-8">No messages yet. Say hi!</p>}
-                  {dmMessages.map((m, i) => {
-                    // 1.0.1 DM DIRECTION FIX: the server stores from/to - the
-                    // old code only checked `m.sender`, which is undefined on
-                    // server-loaded messages, so after a refresh EVERY message
-                    // (even your own) rendered as "received".
-                    const isMine = (m.from ?? m.sender) === user.username;
-                    return (
-                      <div key={i} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
-                        <div className={`max-w-[75%] px-3 py-1.5 rounded-lg text-xs border-2 ${isMine ? "bg-[#5865f2] text-white border-[var(--wb-ink)]" : "wb-card-2 font-semibold"}`}>
-                          {moderateText(m.content)}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="flex gap-2">
-                  <Input value={dmInput} onChange={(e) => setDmInput(e.target.value)} placeholder="Type a message..." maxLength={500}
-                    onKeyDown={(e) => e.key === "Enter" && sendDM()} className="wb-input text-xs h-8" />
-                  <Button size="sm" className="wb-btn h-8 w-8 p-0" onClick={sendDM}><Send className="w-3 h-3" /></Button>
-                </div>
-              </>
-            ) : (
-              <div className="flex-1 flex items-center justify-center">
-                <p className="text-sm text-slate-500">Select a friend to chat</p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* WEBUILD MERGE: the DM Chat tab was removed entirely ("Delete DMs"). */}
 
       {/* Blocked Users Tab */}
       {friendTab === "blocked" && (
@@ -560,7 +434,7 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
         <Card className="wb-card overflow-hidden">
           {loading ? (
             <CardContent className="p-8 flex items-center justify-center">
-              <div className="w-8 h-8 border-4 border-[#5865f2] border-t-transparent rounded-full animate-spin" />
+              <div className="w-8 h-8 border-4 border-[#4a86e8] border-t-transparent rounded-full animate-spin" />
             </CardContent>
           ) : !targetData || targetData.error ? (
             <CardContent className="p-8 text-center">
@@ -640,7 +514,7 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
                         </Button>
                       )}
                       {!isBlocked && (
-                        <Button size="sm" variant="ghost" className="text-[#ef4d40] hover:bg-[#ff6b5e]/10 text-xs" loading={pendingActions.has(`block:${targetUsername}`)} onClick={() => { onBlockUser(targetUsername); onClose(); }}>
+                        <Button size="sm" variant="ghost" className="text-[#dc3545] hover:bg-[#dc3545]/10 text-xs" loading={pendingActions.has(`block:${targetUsername}`)} onClick={() => { onBlockUser(targetUsername); onClose(); }}>
                           <Ban className="w-3 h-3 mr-1" /> Block
                         </Button>
                       )}
@@ -655,10 +529,10 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
                   {[
                     // SIMPLE MODE: WeBuy stat hidden (currency decluttered)
                     ...(SIMPLE_MODE ? [] : [
-                      { label: "WeBuy", value: targetData.webuy ?? 0, icon: Coins, chip: "from-[#ffda7a] to-[#ffc93c]" },
+                      { label: "WeBuy", value: targetData.webuy ?? 0, icon: Coins, chip: "from-[#ffda7a] to-[#f0ad4e]" },
                     ] as { label: string; value: any; icon: any; chip: string }[]),
-                    { label: "Friends", value: (targetData.friends || []).length, icon: Users, chip: "from-[#7be3a0] to-[#3ecf6a]" },
-                    { label: "Role", value: targetData.admin_role === "admin" || targetData.admin_role === "top_admin" ? "Admin" : "Player", icon: Shield, chip: "from-[#8b94ff] to-[#5865f2]" },
+                    { label: "Friends", value: (targetData.friends || []).length, icon: Users, chip: "from-[#7be3a0] to-[#28a745]" },
+                    { label: "Role", value: targetData.admin_role === "admin" || targetData.admin_role === "top_admin" ? "Admin" : "Player", icon: Shield, chip: "from-[#6f9fe8] to-[#4a86e8]" },
                   ].map((stat) => (
                     <div key={stat.label} className="wb-card-2 p-3 flex items-center gap-2.5 min-w-0">
                       <div className={`w-9 h-9 rounded-lg bg-gradient-to-br ${stat.chip} border-2 border-[var(--wb-ink)] flex items-center justify-center text-white shrink-0`}>
@@ -674,7 +548,7 @@ export function ViewProfileModal({ targetUsername, currentUser, onClose, onSendR
                     <div className="wb-panel-head px-4 py-2.5 text-sm flex items-center gap-2"><User className="w-4 h-4" /> Account Info</div>
                     <CardContent className="space-y-2 text-sm p-4">
                       <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Username</span><span className="font-bold">{moderateText(targetUsername)}</span></div>
-                      <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Role</span><span className="text-[#5865f2] font-bold capitalize">{targetData.admin_role || "player"}</span></div>
+                      <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Role</span><span className="text-[#4a86e8] font-bold capitalize">{targetData.admin_role || "player"}</span></div>
                       <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Joined</span><span className="font-semibold">{targetData.created ? new Date(targetData.created).toLocaleDateString() : "Unknown"}</span></div>
                       <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Last Login</span><span className="font-semibold">{targetData.last_login ? new Date(targetData.last_login).toLocaleDateString() : "Today"}</span></div>
                       <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Profile Visible</span><span className="font-semibold">{targetData.profile_visible !== false ? "Yes" : "No"}</span></div>

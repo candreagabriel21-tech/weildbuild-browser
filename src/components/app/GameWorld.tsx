@@ -4,7 +4,6 @@ import { useEffect, useState, useRef, useMemo, useCallback, Suspense } from "rea
 import { useFrame, useThree, useLoader } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
-import { PartLabelMesh } from '../PartLabelMesh';
 import type { AvatarData, GameData, PrimitiveData } from "@/lib/store";
 import {
   DEFAULT_AVATAR,
@@ -99,10 +98,10 @@ function MobileActionButton({
         background: pressed
           ? `radial-gradient(circle, ${color} 0%, ${color}aa 100%)`
           : `radial-gradient(circle, ${color}cc 0%, ${color}77 100%)`,
-        border: `3px solid #0a0724`,
+        border: `3px solid #1a1a1a`,
         boxShadow: pressed
-          ? `0 2px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.3)`
-          : `0 5px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.22)`,
+          ? `0 2px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,0.3)`
+          : `0 5px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,0.22)`,
         transform: pressed ? "scale(0.92) translateY(2px)" : "scale(1)",
         transition: "transform 0.08s, background 0.12s, box-shadow 0.12s",
         touchAction: "none",
@@ -208,9 +207,9 @@ function TouchJoystick() {
         background: active
           ? "radial-gradient(circle, rgba(123,132,255,0.35) 0%, rgba(88,101,242,0.14) 78%)"
           : "radial-gradient(circle, rgba(36,30,99,0.55) 0%, rgba(24,19,68,0.45) 78%)",
-        border: `2.5px solid ${active ? "#ffd75e" : "#0a0724"}`,
+        border: `2.5px solid ${active ? "#f0ad4e" : "#1a1a1a"}`,
         backdropFilter: "blur(8px)",
-        boxShadow: active ? "0 4px 0 #060417, 0 0 18px rgba(123,132,255,0.35)" : "0 4px 0 #060417",
+        boxShadow: active ? "0 4px 0 #1a1a1a, 0 0 18px rgba(123,132,255,0.35)" : "0 4px 0 #1a1a1a",
         touchAction: "none",
         userSelect: "none",
         WebkitUserSelect: "none",
@@ -248,10 +247,10 @@ function TouchJoystick() {
           borderRadius: "50%",
           transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
           background: active
-            ? "linear-gradient(135deg, #ffd75e 0%, #ffc93c 100%)"
+            ? "linear-gradient(135deg, #f0ad4e 0%, #f0ad4e 100%)"
             : "linear-gradient(135deg, rgba(123,132,255,0.95) 0%, rgba(88,101,242,0.8) 100%)",
-          border: "2.5px solid #0a0724",
-          boxShadow: active ? "0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.3)" : "0 4px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.2)",
+          border: "2.5px solid #1a1a1a",
+          boxShadow: active ? "0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,0.3)" : "0 4px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,0.2)",
           transition: active ? "none" : "transform 0.18s ease, background 0.18s",
           touchAction: "none",
         }}
@@ -302,10 +301,10 @@ export function MobileControls() {
     background: pressedDirs.has(dir)
       ? 'linear-gradient(180deg, rgba(123,132,255,0.9) 0%, rgba(88,101,242,0.7) 100%)'
       : 'linear-gradient(180deg, rgba(36,30,99,0.85) 0%, rgba(24,19,68,0.85) 100%)',
-    border: '2.5px solid #0a0724',
+    border: '2.5px solid #1a1a1a',
     boxShadow: pressedDirs.has(dir)
-      ? '0 1px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.25)'
-      : '0 3px 0 #060417, inset 0 2px 0 rgba(255,255,255,0.1)',
+      ? '0 1px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,0.25)'
+      : '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,0.1)',
     touchAction: 'none',
     userSelect: 'none',
     WebkitUserSelect: 'none',
@@ -335,7 +334,7 @@ export function MobileControls() {
             borderRadius: 16,
             background: 'rgba(24, 19, 68, 0.6)',
             backdropFilter: 'blur(8px)',
-            border: '2.5px solid #0a0724',
+            border: '2.5px solid #1a1a1a',
             boxShadow: '0 4px 0 rgba(6,4,23,.6)',
           }}
         >
@@ -899,11 +898,8 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   // pass 21: wedge / corner_wedge / ramp join the box-like set - their
   // builders bake planar per-face UVs (applyPlanarFaceUVs), so their repeat
   // must stay (1,1) too, and they need the tileStuds input.
-  // v7.5: UI part text label (Button/Sign/Panel — falls back to "").
-  const label = typeof (merged as any).label === "string" ? (merged as any).label : "";
   const isBoxLike = merged.shape_type === "block" || merged.shape_type === "spawn_point" ||
-    merged.shape_type === "wedge" || merged.shape_type === "corner_wedge" || merged.shape_type === "ramp" ||
-    merged.shape_type === "button" || merged.shape_type === "sign" || merged.shape_type === "panel";
+    merged.shape_type === "wedge" || merged.shape_type === "corner_wedge" || merged.shape_type === "ramp";
   const textureRepeat = useMemo(() => {
     if (!textureSet) return { x: 1, y: 1 };
     if (isBoxLike) return { x: 1, y: 1 };
@@ -1237,11 +1233,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
     case "player":
       return null; // Player is rendered separately by GameWorld
     default:
-      return (<>
-        <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={blockGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>
-        {/* v7.5: UI part label (Button/Sign/Panel) */}
-        {label ? <group position={[x, y, z]} rotation={[rx, ry, rz]}><PartLabelMesh label={label} size={[w, h, d]} /></group> : null}
-      </>);
+      return <mesh position={[x, y, z]} castShadow receiveShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={blockGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
   }
 }
 

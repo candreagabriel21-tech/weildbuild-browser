@@ -144,7 +144,7 @@ export function CreateStandalone() {
         <button
           onClick={() => { playClickSound(); handleTestPlay(); }}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white transition-all hover:brightness-110 active:translate-y-0.5 text-xs font-bold"
-          style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)', color: '#0c3a1e', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.35)' }}
+          style={{ background: 'linear-gradient(180deg, #6ff09a 0%, #28a745 100%)', color: '#0c3a1e', border: '2px solid #1a1a1a', boxShadow: '0 2.5px 0 #1a1a1a, inset 0 1.5px 0 rgba(255,255,255,.35)' }}
           title="Test Play (launches your game inside the studio)"
         >
           <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
@@ -155,7 +155,7 @@ export function CreateStandalone() {
         <button
           onClick={() => { playClickSound(); handleSave(); }}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all hover:brightness-110 active:translate-y-0.5"
-          style={{ background: 'linear-gradient(180deg, #7b84ff 0%, #5865f2 100%)', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
+          style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 100%)', border: '2px solid #1a1a1a', boxShadow: '0 2.5px 0 #1a1a1a, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
           title="Save this project as a draft on this device (Ctrl+S). Publishing is a separate action: File > Publish."
         >
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -166,7 +166,7 @@ export function CreateStandalone() {
         <button
           onClick={() => { playClickSound(); handleExit(); }}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all hover:brightness-110 active:translate-y-0.5 text-xs font-bold"
-          style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 100%)', border: '2px solid #0a0724', boxShadow: '0 2.5px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
+          style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 100%)', border: '2px solid #1a1a1a', boxShadow: '0 2.5px 0 #1a1a1a, inset 0 1.5px 0 rgba(255,255,255,.25)' }}
           title="Exit to the WeildBuild home page"
         >
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -194,9 +194,9 @@ export function CreateStandalone() {
             onClick={(e) => e.stopPropagation()}
             style={{
               background: 'linear-gradient(180deg, #1c1747 0%, #14102f 100%)',
-              border: '3px solid #0a0724',
+              border: '3px solid #1a1a1a',
               borderRadius: 14,
-              boxShadow: '0 6px 0 #060417, 0 12px 28px rgba(0,0,0,.55)',
+              boxShadow: '0 6px 0 #1a1a1a, 0 12px 28px rgba(0,0,0,.55)',
               padding: 22,
               width: 'min(420px, 92vw)',
               color: '#fff',
@@ -207,8 +207,8 @@ export function CreateStandalone() {
                 fontFamily: 'var(--font-display), "Trebuchet MS", sans-serif',
                 fontSize: 18,
                 fontWeight: 800,
-                color: '#ffd75e',
-                textShadow: '0 2px 0 #060417',
+                color: '#f0ad4e',
+                textShadow: '0 2px 0 #1a1a1a',
                 margin: 0,
                 textAlign: 'center',
               }}
@@ -228,7 +228,7 @@ export function CreateStandalone() {
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleGuestSave(); } }}
               style={{
                 width: '100%',
-                background: '#0a0724',
+                background: '#1a1a1a',
                 border: '2px solid #2a2363',
                 borderRadius: 8,
                 color: '#fff',
@@ -247,11 +247,11 @@ export function CreateStandalone() {
                 disabled={guestSaving}
                 style={{
                   flex: 1,
-                  background: 'linear-gradient(180deg, #6ff09a 0%, #3ecf6a 100%)',
+                  background: 'linear-gradient(180deg, #6ff09a 0%, #28a745 100%)',
                   color: '#0c3a1e',
-                  border: '2.5px solid #0a0724',
+                  border: '2.5px solid #1a1a1a',
                   borderRadius: 8,
-                  boxShadow: '0 3px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.35)',
+                  boxShadow: '0 3px 0 #1a1a1a, inset 0 1.5px 0 rgba(255,255,255,.35)',
                   padding: '10px 14px',
                   fontSize: 14,
                   fontWeight: 800,
@@ -266,11 +266,11 @@ export function CreateStandalone() {
                 disabled={guestSaving}
                 style={{
                   flex: 1,
-                  background: 'linear-gradient(180deg, #ff9a8a 0%, #ff6b5e 100%)',
+                  background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 100%)',
                   color: '#fff',
-                  border: '2.5px solid #0a0724',
+                  border: '2.5px solid #1a1a1a',
                   borderRadius: 8,
-                  boxShadow: '0 3px 0 #060417, inset 0 1.5px 0 rgba(255,255,255,.25)',
+                  boxShadow: '0 3px 0 #1a1a1a, inset 0 1.5px 0 rgba(255,255,255,.25)',
                   padding: '10px 14px',
                   fontSize: 14,
                   fontWeight: 800,

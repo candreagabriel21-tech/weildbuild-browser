@@ -61,7 +61,7 @@ export function OrientationGate({ expected = 'landscape' }: { expected?: Expecte
   return (
     <div
       className="fixed inset-0 z-[3000] flex flex-col items-center justify-center text-center p-8 select-none"
-      style={{ background: '#0a0724' }}
+      style={{ background: '#1a1a1a' }}
       aria-live="polite"
       role="dialog"
     >
@@ -72,7 +72,7 @@ export function OrientationGate({ expected = 'landscape' }: { expected?: Expecte
           height="84"
           viewBox="0 0 24 24"
           fill="none"
-          stroke="#ffd75e"
+          stroke="#f0ad4e"
           strokeWidth="1.6"
           strokeLinecap="round"
           strokeLinejoin="round"

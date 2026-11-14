@@ -440,9 +440,9 @@ function PlotClaimLabels({ manager }: { manager: BuildToSurviveManager }) {
           <Html key={m.plotId} position={[m.pos[0], m.pos[1] + 1.4, m.pos[2]]} center distanceFactor={9} zIndexRange={[20, 0]}>
             <div style={{
               whiteSpace: 'nowrap', fontWeight: 700, fontSize: 13, padding: '2px 8px', borderRadius: 8,
-              color: claimed ? '#0c2a16' : '#241e63',
+              color: claimed ? '#0c2a16' : '#1a1a1a',
               background: claimed ? 'rgba(95,255,138,0.92)' : 'rgba(207,200,247,0.92)',
-              border: claimed ? '2px solid #2fae57' : '2px solid #4a4288',
+              border: claimed ? '2px solid #2fae57' : '2px solid #666666',
               pointerEvents: 'none', userSelect: 'none', boxShadow: '0 2px 6px rgba(0,0,0,0.4)',
             }}>
               {text}
@@ -552,8 +552,8 @@ export function BuildToSurviveHud({
       {/* ── Top-center: phase timer / disaster banner (NO start-disaster button) ── */}
       <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1">
         {phase === 'build' && (
-          <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto flex items-center gap-2" style={{ border: '2px solid #241e63' }}>
-            <span className="text-sm font-bold text-[#ffd75e]" style={{ fontFamily: 'var(--font-display)' }}>
+          <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto flex items-center gap-2" style={{ border: '2px solid #1a1a1a' }}>
+            <span className="text-sm font-bold text-[#f0ad4e]" style={{ fontFamily: 'var(--font-display)' }}>
               Build · {fmtTime(snap.buildTimer)}
             </span>
             {/* pass 12 (fix 3): who's in the room (server-synced). */}
@@ -575,12 +575,12 @@ export function BuildToSurviveHud({
 
       {/* ── Claim plot pop-up: only when standing in an UNCLAIMED plot + no plot yet ── */}
       {phase === 'build' && !claimed && snap.currentPlotId && !snap.claims[snap.currentPlotId] && (
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-auto wb-chrome rounded-xl px-5 py-4 text-center" style={{ border: '3px solid #ffd75e', background: 'rgba(28,24,72,0.96)' }}>
-          <div className="text-base font-bold text-[#ffd75e] mb-1" style={{ fontFamily: 'var(--font-display)' }}>Claim this Plot?</div>
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-auto wb-chrome rounded-xl px-5 py-4 text-center" style={{ border: '3px solid #f0ad4e', background: 'rgba(28,24,72,0.96)' }}>
+          <div className="text-base font-bold text-[#f0ad4e] mb-1" style={{ fontFamily: 'var(--font-display)' }}>Claim this Plot?</div>
           <div className="text-[11px] text-[#cfc8f7] mb-3">You're standing on a plot. Claim it to start building.</div>
           <button
             onClick={() => { manager.claimPlot(); }}
-            className="px-4 py-1.5 rounded-lg bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] font-bold border-2 border-[#241e63]"
+            className="px-4 py-1.5 rounded-lg bg-gradient-to-b from-[#f0ad4e] to-[#f0ad4e] text-[#1a1a1a] font-bold border-2 border-[#1a1a1a]"
           >
             Claim This Plot
           </button>
@@ -601,7 +601,7 @@ export function BuildToSurviveHud({
           {(!isTouch || tool === 'hammer') && (
             <button
               onClick={() => setMenuOpen(o => !o)}
-              className={`px-4 py-1.5 rounded-lg font-bold border-2 ${menuOpen ? 'bg-gradient-to-b from-[#ffe08a] to-[#ffc93c] text-[#241e63] border-[#241e63]' : 'bg-[#241e63] text-[#ffd75e] border-[#4a4288]'}`}
+              className={`px-4 py-1.5 rounded-lg font-bold border-2 ${menuOpen ? 'bg-gradient-to-b from-[#f0ad4e] to-[#f0ad4e] text-[#1a1a1a] border-[#1a1a1a]' : 'bg-[#1a1a1a] text-[#f0ad4e] border-[#666666]'}`}
               title="Open the build menu (B)"
             >
               Build Menu
@@ -609,17 +609,17 @@ export function BuildToSurviveHud({
           )}
           {tool === 'hammer' && snap.selectedPartId && (
             <button onClick={() => manager.triggerAction()}
-              className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#6ff09a] to-[#3ecf6a] text-[#0c2a16] font-bold border-2 border-[#1c5a36]">
+              className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#6ff09a] to-[#28a745] text-[#0c2a16] font-bold border-2 border-[#1c5a36]">
               Place Block
             </button>
           )}
           {tool === 'hammer' && !snap.selectedPartId && (
-            <div className="px-3 py-1.5 rounded-lg bg-[#241e63] border-2 border-[#4a4288] text-[#cfc8f7] text-xs font-bold">
+            <div className="px-3 py-1.5 rounded-lg bg-[#1a1a1a] border-2 border-[#666666] text-[#cfc8f7] text-xs font-bold">
               Pick a part from the menu
             </div>
           )}
           {tool === 'pickaxe' && (
-            <div className="px-3 py-1.5 rounded-lg bg-[#3a1530] border-2 border-[#ff6b5e] text-[#ffb3a8] text-xs font-bold">
+            <div className="px-3 py-1.5 rounded-lg bg-[#3a1530] border-2 border-[#dc3545] text-[#ffb3a8] text-xs font-bold">
               Tap a block to break it
             </div>
           )}
@@ -627,15 +627,15 @@ export function BuildToSurviveHud({
             <div className="flex gap-2 items-center">
               <span className="text-[10px] text-[#9fd0ff] font-bold">Rotate:</span>
               <button onClick={() => manager.rotateSelected('x')}
-                className="px-3 py-1.5 rounded-lg bg-[#241e63] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">X</button>
+                className="px-3 py-1.5 rounded-lg bg-[#1a1a1a] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">X</button>
               <button onClick={() => manager.rotateSelected('y')}
-                className="px-3 py-1.5 rounded-lg bg-[#241e63] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">Y</button>
+                className="px-3 py-1.5 rounded-lg bg-[#1a1a1a] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">Y</button>
               <button onClick={() => manager.rotateSelected('z')}
-                className="px-3 py-1.5 rounded-lg bg-[#241e63] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">Z</button>
+                className="px-3 py-1.5 rounded-lg bg-[#1a1a1a] text-[#9fd0ff] text-xs font-bold border-2 border-[#3a6a99]">Z</button>
             </div>
           )}
           {tool === 'wrench' && !snap.wrenchSelectedId && (
-            <div className="px-3 py-1.5 rounded-lg bg-[#241e63] border-2 border-[#3a6a99] text-[#9fd0ff] text-xs font-bold">
+            <div className="px-3 py-1.5 rounded-lg bg-[#1a1a1a] border-2 border-[#3a6a99] text-[#9fd0ff] text-xs font-bold">
               Tap a block to select it
             </div>
           )}
@@ -666,8 +666,8 @@ export function BuildToSurviveHud({
       {/* ── Part-menu popup (opened by the Hammer) ── */}
       {menuOpen && phase === 'build' && claimed && (
         <div className="absolute inset-0 z-40 bg-black/40 flex items-center justify-center" onClick={() => setMenuOpen(false)}>
-          <div className="wb-chrome rounded-xl p-3 max-w-[92vw] max-h-[80vh] overflow-y-auto wb-scroll" style={{ border: '3px solid #241e63', background: 'rgba(28,24,72,0.98)' }} onClick={e => e.stopPropagation()}>
-            <div className="text-sm font-bold text-[#ffd75e] mb-2 text-center" style={{ fontFamily: 'var(--font-display)' }}>Build Menu</div>
+          <div className="wb-chrome rounded-xl p-3 max-w-[92vw] max-h-[80vh] overflow-y-auto wb-scroll" style={{ border: '3px solid #1a1a1a', background: 'rgba(28,24,72,0.98)' }} onClick={e => e.stopPropagation()}>
+            <div className="text-sm font-bold text-[#f0ad4e] mb-2 text-center" style={{ fontFamily: 'var(--font-display)' }}>Build Menu</div>
             {BTS_SHAPES.map(shape => (
               <div key={shape} className="mb-2">
                 <div className="text-[10px] text-[#9a90db] font-bold mb-1 uppercase tracking-wider">{shape}s</div>
@@ -675,8 +675,8 @@ export function BuildToSurviveHud({
                   {BTS_PARTS.filter(p => p.shape === shape).map(p => (
                     <button key={p.id} onClick={() => { manager.selectPart(p.id); setMenuOpen(false); }}
                       className="flex flex-col items-center p-1.5 rounded-lg border-2 transition-all"
-                      style={{ borderColor: snap.selectedPartId === p.id ? '#ffd75e' : 'transparent', background: 'rgba(36,30,99,0.6)' }}>
-                      <div className="w-7 h-7 rounded" style={{ background: p.color, border: '1px solid #0a0724' }} />
+                      style={{ borderColor: snap.selectedPartId === p.id ? '#f0ad4e' : 'transparent', background: 'rgba(36,30,99,0.6)' }}>
+                      <div className="w-7 h-7 rounded" style={{ background: p.color, border: '1px solid #1a1a1a' }} />
                       <span className="text-[8px] mt-0.5 text-[#cfc8f7] truncate w-full text-center">{p.colorName}</span>
                     </button>
                   ))}
@@ -684,7 +684,7 @@ export function BuildToSurviveHud({
               </div>
             ))}
             <button onClick={() => setMenuOpen(false)}
-              className="w-full mt-2 py-1.5 rounded-lg bg-[#241e63] border-2 border-[#4a4288] text-white text-xs font-bold">Close</button>
+              className="w-full mt-2 py-1.5 rounded-lg bg-[#1a1a1a] border-2 border-[#666666] text-white text-xs font-bold">Close</button>
           </div>
         </div>
       )}

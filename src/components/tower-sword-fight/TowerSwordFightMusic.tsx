@@ -151,7 +151,7 @@ export function TowerSwordFightMusic({ active }: { active: boolean }) {
           requested placement, replacing the old bottom-right button). */}
       <div
         className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-2 py-1 rounded-xl pointer-events-auto"
-        style={{ background: 'rgba(30,25,82,0.93)', border: '2.5px solid #0a0724' }}
+        style={{ background: 'rgba(30,25,82,0.93)', border: '2.5px solid #1a1a1a' }}
         role="group"
         aria-label="Music controls"
       >

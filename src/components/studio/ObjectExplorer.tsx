@@ -2,7 +2,7 @@
 
 import { useStudioStore, isPart, StudioObject, StudioPart, rootOrderOf, topMostSelectedIds } from '@/lib/studio-store';
 import {
-  SquareMousePointer, Type, Frame, Box, Circle, Triangle, Cylinder, MapPin,
+  Box, Circle, Triangle, Cylinder, MapPin,
   FolderTree, FolderClosed, FolderOpen,
   ChevronRight, ChevronDown, Lock, Unlock,
   Trash2, Copy, Group, Ungroup, Zap,
@@ -27,9 +27,6 @@ function getObjectIcon(obj: StudioObject, expanded?: boolean) {
       case 'Wedge': return <Triangle className="w-3.5 h-3.5" />;
       case 'Cylinder': return <Cylinder className="w-3.5 h-3.5" />;
       case 'Spawn': return <MapPin className="w-3.5 h-3.5 text-blue-400" />;
-      case 'Button': return <SquareMousePointer className="w-3.5 h-3.5 text-amber-300" />;
-      case 'Sign': return <Type className="w-3.5 h-3.5 text-stone-100" />;
-      case 'Panel': return <Frame className="w-3.5 h-3.5 text-violet-400" />;
     }
   }
   return expanded ? <FolderTree className="w-3.5 h-3.5 text-amber-400/70" /> : <FolderClosed className="w-3.5 h-3.5 text-amber-400/70" />;
@@ -190,7 +187,6 @@ const TreeNode = memo(function TreeNode({ obj, depth, isSelected }: { obj: Studi
         <div ref={contextRef} className="absolute z-50 bg-[#252536] border border-white/10 rounded-lg shadow-xl py-1 min-w-[140px]" style={{ marginLeft: `${depth * 16 + 24}px` }}>
           <button onClick={() => { useStudioStore.getState().removeObject(obj.id); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-red-400 hover:bg-white/5"><Trash2 className="w-3 h-3" /> Delete</button>
           <button onClick={() => { useStudioStore.getState().selectObject(obj.id); useStudioStore.getState().duplicateSelected(); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-white/60 hover:bg-white/5"><Copy className="w-3 h-3" /> Duplicate</button>
-          <button onClick={() => { useStudioStore.getState().sendObjectToInventory(obj.id); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-amber-400 hover:bg-white/5"><Backpack className="w-3 h-3" /> Send to Inventory</button>
           {isGroup && (<><div className="border-t border-white/5 my-1" /><button onClick={() => { useStudioStore.getState().selectObject(obj.id); useStudioStore.getState().ungroupSelected(); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-amber-400 hover:bg-white/5"><Ungroup className="w-3 h-3" /> Ungroup</button></>)}
           {isPart(obj) && isSelected && useStudioStore.getState().selectedIds.length > 1 && (<><div className="border-t border-white/5 my-1" /><button onClick={() => { useStudioStore.getState().groupSelected(); setShowContext(false); }} className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-amber-400 hover:bg-white/5"><Group className="w-3 h-3" /> Group Selection</button></>)}
         </div>
@@ -206,7 +202,7 @@ const TreeNode = memo(function TreeNode({ obj, depth, isSelected }: { obj: Studi
 
 function CollapsibleFolder({
   label, icon, count, defaultOpen = true, accentColor = 'text-white/40',
-  onToggleVisibility, onDelete, onDropObjects, children,
+  onToggleVisibility, onDelete, children,
 }: {
   label: string;
   icon: React.ReactNode;
@@ -217,43 +213,12 @@ function CollapsibleFolder({
   onToggleVisibility?: () => void;
   /** When provided, shows a delete button that affects all contents */
   onDelete?: () => void;
-  /** v7.5: when provided, the folder header accepts dragged objects and
-   *  groups (any folder can be a drop target — not just group rows). */
-  onDropObjects?: (ids: string[]) => void;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [dropHint, setDropHint] = useState(false);
-  // v7.5: shared drag-payload reader (same wire format as TreeNode)
-  const readDragged = (e: React.DragEvent): string[] => {
-    try {
-      const raw = e.dataTransfer.getData('application/x-wb-objects');
-      if (raw) return JSON.parse(raw) as string[];
-    } catch { /* bad payload */ }
-    return [];
-  };
   return (
     <div>
-      <div
-        className={`flex items-center gap-1.5 px-3 py-1.5 cursor-pointer hover:bg-white/5 transition-colors select-none group ${dropHint ? 'bg-amber-500/20 ring-1 ring-amber-400/70' : ''}`}
-        onClick={() => setOpen(!open)}
-        onDragOver={onDropObjects ? (e) => {
-          if (e.dataTransfer.types.includes('application/x-wb-objects')) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            setDropHint(true);
-          }
-        } : undefined}
-        onDragLeave={onDropObjects ? (e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropHint(false);
-        } : undefined}
-        onDrop={onDropObjects ? (e) => {
-          e.preventDefault();
-          setDropHint(false);
-          const ids = readDragged(e);
-          if (ids.length > 0) onDropObjects(ids);
-        } : undefined}
-      >
+      <div className="flex items-center gap-1.5 px-3 py-1.5 cursor-pointer hover:bg-white/5 transition-colors select-none group" onClick={() => setOpen(!open)}>
         <span className="text-white/30">{open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}</span>
         <span className={accentColor}>{open ? <FolderOpen className="w-3.5 h-3.5" /> : <FolderClosed className="w-3.5 h-3.5" />}</span>
         <span className={`w-3.5 h-3.5 ${accentColor}`}>{icon}</span>
@@ -301,7 +266,6 @@ export function ObjectExplorer() {
   const objects = useStudioStore.getState().objects;
   const treeInstances = useStudioStore((s) => s.treeInstances);
   const waterBodies = useStudioStore((s) => s.waterBodies);
-  const inventoryItems = useStudioStore((s) => s.inventory);
   const selectedIds = useStudioStore((s) => s.selectedIds);
   // pass 26.1 (user request): search bar.
   const [search, setSearch] = useState('');
@@ -313,7 +277,7 @@ export function ObjectExplorer() {
   // both the Model and its parts vanished from the tree entirely.
   const rootObjects = allObjects.filter((obj) => {
     if (obj.parentId !== null) return false;
-    if (isPart(obj)) return !obj.isCharacterPart && !obj.isScreenUi; // v7.6: screen UI lives in StarterUI only
+    if (isPart(obj)) return !obj.isCharacterPart;
     return 'children' in obj; // StudioModel group
   });
   // Folder-level batch actions (visibility/delete) operate on PARTS only -
@@ -322,9 +286,6 @@ export function ObjectExplorer() {
   // for a group node itself.
   const primitiveObjects = rootObjects.filter((obj) => isPart(obj));
   const characterParts = allObjects.filter((obj) => isPart(obj) && obj.isCharacterPart) as StudioPart[];
-  // v7.6: StarterUI = the screen-space 2D elements (isScreenUi), wherever
-  // they live in the tree.
-  const uiParts = allObjects.filter((obj) => isPart(obj) && obj.isScreenUi) as StudioPart[];
   // v1.3: the CharacterRoot part was deleted (see the Player folder below).
   const charPartOrder = ['head', 'face', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
   characterParts.sort((a, b) => charPartOrder.indexOf(a.characterPartType || '') - charPartOrder.indexOf(b.characterPartType || ''));
@@ -474,7 +435,6 @@ export function ObjectExplorer() {
           icon={<Box className="w-3.5 h-3.5" />}
           count={rootObjects.length + treeInstances.length + waterBodies.length}
           accentColor="text-blue-400/70"
-          onDropObjects={(ids) => useStudioStore.getState().reparentObjects(ids, null)}
           onToggleVisibility={() => toggleVisibilityForParts(primitiveObjects as StudioPart[])}
           onDelete={() => {
             // Delete every root object (parts directly, groups via cascade).
@@ -561,77 +521,15 @@ export function ObjectExplorer() {
               ))
             )}
           </CollapsibleFolder>
-          <CollapsibleFolder
-            label="Inventory"
-            icon={<Backpack className="w-3.5 h-3.5" />}
-            count={inventoryItems.length}
-            accentColor="text-amber-400/60"
-            defaultOpen={false}
-            onDropObjects={(ids) => {
-              // v7.5: drop parts OR groups straight into the inventory.
-              const store = useStudioStore.getState();
-              ids.forEach((id) => store.sendObjectToInventory(id));
-              store.addConsoleMessage('success', `[Inventory] Sent ${ids.length} object(s) to the player inventory.`);
-            }}
-          >
-            {inventoryItems.length === 0 && (
-              <div className="px-4 py-3 text-center"><Backpack className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">Right-click a part or group and pick</p><p className="text-[10px] text-white/15">"Send to Inventory" to fill this</p></div>
-            )}
-            {inventoryItems.map((item) => (
-              <div key={item.id} className="group flex items-center gap-1.5 px-2 py-1 mx-2 mb-1 rounded bg-amber-500/5 border-l-2 border-amber-400/40 hover:bg-amber-500/10 cursor-pointer" title={`${item.sourceType} item — spawns back into the world when clicked`}>
-                <Backpack className="w-3 h-3 text-amber-400/70 shrink-0" />
-                <span className="text-xs text-white/70 truncate flex-1">{item.name}</span>
-                <span className="text-[9px] text-white/25">{item.sourceType}</span>
-                <button
-                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().spawnInventoryItem(item.id); }}
-                  className="opacity-0 group-hover:opacity-100 text-[9px] px-1.5 py-0.5 rounded bg-white/5 text-emerald-300 hover:bg-white/10 border border-white/10"
-                  title="Spawn back into the world"
-                >spawn</button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().removeInventoryItem(item.id); }}
-                  className="opacity-0 group-hover:opacity-100 text-white/30 hover:text-red-400"
-                  title="Delete item"
-                ><Trash2 className="w-3 h-3" /></button>
-              </div>
-            ))}
+          <CollapsibleFolder label="Inventory" icon={<Backpack className="w-3.5 h-3.5" />} count={0} accentColor="text-amber-400/60" defaultOpen={false}>
+            <div className="px-4 py-3 text-center"><Backpack className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">Player inventory items</p><p className="text-[10px] text-white/15">will appear here</p></div>
           </CollapsibleFolder>
         </CollapsibleFolder>
 
-        {/* v7.6: StarterUI REPLACED Interface - the home of every 2D screen
-            element (they render on the viewport overlay, move/resize in 2D). */}
-        <CollapsibleFolder
-          label="StarterUI"
-          icon={<Layout className="w-3.5 h-3.5" />}
-          count={uiParts.length}
-          accentColor="text-violet-400/70"
-          defaultOpen={true}
-          onDropObjects={(ids) => useStudioStore.getState().reparentObjects(ids, null)}
-        >
-          {uiParts.length === 0 ? (
-            <div className="px-4 py-3 text-center"><Layout className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/25">No UI elements yet</p><p className="text-[10px] text-white/35">Insert a Button, Text or Panel (Insert Part menu)</p></div>
-          ) : (
-            uiParts.map((p) => (
-              <div
-                key={p.id}
-                data-obj-id={p.id}
-                onClick={(e) => { const store = useStudioStore.getState(); if (!(e.shiftKey || e.ctrlKey || e.metaKey)) store.selectObject(null); store.selectObject(p.id, e.shiftKey || e.ctrlKey || e.metaKey); }}
-                className={`group flex items-center gap-1.5 py-1 px-2 mx-1 mb-1 rounded cursor-pointer transition-colors ${selectedIds.includes(p.id) ? 'bg-violet-500/20 text-violet-200' : 'text-white/60 hover:bg-white/5 hover:text-white/80'}`}
-                style={{ paddingLeft: '52px' }}
-              >
-                <span className="shrink-0">{getObjectIcon(p)}</span>
-                <span className="text-xs truncate flex-1">{p.name}</span>
-                {p.label ? <span className="text-[9px] text-white/45 truncate max-w-[80px]">“{p.label}”</span> : null}
-                {/* v7.6: tiny trash can to delete UI elements (Ctrl+Z undoes) */}
-                <button
-                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().removeObject(p.id); }}
-                  className="shrink-0 text-white/25 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                  title="Delete this UI element"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            ))
-          )}
+        <CollapsibleFolder label="Interface" icon={<Layout className="w-3.5 h-3.5" />} count={0} accentColor="text-violet-400/70" defaultOpen={false}>
+          <CollapsibleFolder label="StarterUI" icon={<Layout className="w-3.5 h-3.5" />} count={0} accentColor="text-violet-400/60" defaultOpen={true}>
+            <div className="px-4 py-3 text-center"><Layout className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">UI elements</p><p className="text-[10px] text-white/15">will appear here</p></div>
+          </CollapsibleFolder>
         </CollapsibleFolder>
 
         <CollapsibleFolder label="OverseerTools" icon={<Wrench className="w-3.5 h-3.5" />} count={0} accentColor="text-cyan-400/70" defaultOpen={false}>

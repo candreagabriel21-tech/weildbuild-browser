@@ -12,7 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion';
  */
 
 const DISCORD_INVITE_URL = 'https://discord.gg/9FU338GYcJ';
-const DISCORD_BLURPLE = '#5865F2';
+const DISCORD_BLURPLE = '#4a86e8';
 
 function DiscordIcon({ className }: { className?: string }) {
   return (
@@ -52,11 +52,11 @@ export function DiscordWidget() {
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: 20, scale: 0.9 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="mb-1 mr-1 rounded-2xl border border-[#5865F2]/30 bg-[#1a1a2e]/95 backdrop-blur-xl shadow-2xl shadow-[#5865F2]/20 p-4 w-64"
+            className="mb-1 mr-1 rounded-2xl border border-[#4a86e8]/30 bg-[#1a1a2e]/95 backdrop-blur-xl shadow-2xl shadow-[#4a86e8]/20 p-4 w-64"
           >
             {/* Header with Discord branding */}
             <div className="flex items-center gap-2 mb-3">
-              <div className="w-8 h-8 rounded-lg bg-[#5865F2] flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-[#4a86e8] flex items-center justify-center">
                 <DiscordIcon className="w-5 h-5 text-white" />
               </div>
               <div>
@@ -70,7 +70,7 @@ export function DiscordWidget() {
               href={DISCORD_INVITE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="block w-full text-center rounded-lg bg-[#5865F2] hover:bg-[#4752C4] text-white font-semibold text-sm py-2.5 transition-colors duration-200"
+              className="block w-full text-center rounded-lg bg-[#4a86e8] hover:bg-[#4752C4] text-white font-semibold text-sm py-2.5 transition-colors duration-200"
             >
               Join
             </a>
@@ -81,14 +81,14 @@ export function DiscordWidget() {
       {/* Discord icon button */}
       <button
         onClick={() => setExpanded(!expanded)}
-        className="relative w-14 h-14 rounded-2xl overflow-hidden border border-white/10 shadow-lg shadow-[#5865F2]/20 hover:shadow-[#5865F2]/40 transition-all duration-200 hover:scale-105 active:scale-95 flex items-center justify-center bg-[#5865F2]"
+        className="relative w-14 h-14 rounded-2xl overflow-hidden border border-white/10 shadow-lg shadow-[#4a86e8]/20 hover:shadow-[#4a86e8]/40 transition-all duration-200 hover:scale-105 active:scale-95 flex items-center justify-center bg-[#4a86e8]"
         aria-label={expanded ? 'Close Discord popup' : 'Open Discord popup'}
         title="Join our Discord!"
       >
         <DiscordIcon className="w-8 h-8 text-white" />
         {/* Pulse ring when collapsed */}
         {!expanded && (
-          <span className="absolute inset-0 rounded-2xl ring-2 ring-[#5865F2]/40 animate-ping" style={{ animationDuration: '2s' }} />
+          <span className="absolute inset-0 rounded-2xl ring-2 ring-[#4a86e8]/40 animate-ping" style={{ animationDuration: '2s' }} />
         )}
       </button>
     </div>
@@ -105,7 +105,7 @@ export function DiscordIconButton() {
       href={DISCORD_INVITE_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-[#5865F2] transition-colors"
+      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-[#4a86e8] transition-colors"
       aria-label="Join our Discord server"
       title="Join our Discord server!"
     >

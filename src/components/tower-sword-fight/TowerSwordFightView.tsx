@@ -471,7 +471,7 @@ function NpcAvatar({
     const pct = Math.max(0, Math.min(1, npc.hp / npc.maxHp));
     if (hpFillRef.current) {
       hpFillRef.current.style.width = `${pct * 100}%`;
-      hpFillRef.current.style.background = pct > 0.5 ? '#5fd66a' : pct > 0.25 ? '#ffd75e' : '#ff5c5c';
+      hpFillRef.current.style.background = pct > 0.5 ? '#5fd66a' : pct > 0.25 ? '#f0ad4e' : '#ff5c5c';
     }
   });
 
@@ -901,19 +901,19 @@ export function TowerSwordFightStatus({ active, snap }: { active: boolean; snap:
   if (!active || !snap) return null;
   return (
     <div className="flex flex-col items-start gap-2">
-      <span className="px-2 py-1 rounded-lg text-[11px] font-bold text-white" style={{ background: 'rgba(88,101,242,0.92)', border: '2px solid #0a0724' }}>
+      <span className="px-2 py-1 rounded-lg text-[11px] font-bold text-white" style={{ background: 'rgba(88,101,242,0.92)', border: '2px solid #1a1a1a' }}>
         KILLS {snap.player.kills}
       </span>
-      <span className="px-2 py-1 rounded-lg text-[11px] font-bold text-white" style={{ background: 'rgba(255,92,92,0.9)', border: '2px solid #0a0724' }}>
+      <span className="px-2 py-1 rounded-lg text-[11px] font-bold text-white" style={{ background: 'rgba(255,92,92,0.9)', border: '2px solid #1a1a1a' }}>
         DEATHS {snap.player.deaths}
       </span>
       {snap.player.invincibleFor > 0 && (
-        <span className="px-2 py-1 rounded-lg text-[10px] font-bold text-white" style={{ background: 'rgba(95,214,106,0.9)', border: '2px solid #0a0724' }}>
+        <span className="px-2 py-1 rounded-lg text-[10px] font-bold text-white" style={{ background: 'rgba(95,214,106,0.9)', border: '2px solid #1a1a1a' }}>
           SHIELD {snap.player.invincibleFor.toFixed(1)}s
         </span>
       )}
       {snap.player.hp <= 0 && (
-        <span className="px-2 py-1 rounded-lg text-[10px] font-bold text-white" style={{ background: 'rgba(255,92,92,0.9)', border: '2px solid #0a0724' }}>
+        <span className="px-2 py-1 rounded-lg text-[10px] font-bold text-white" style={{ background: 'rgba(255,92,92,0.9)', border: '2px solid #1a1a1a' }}>
           Respawn in a moment
         </span>
       )}

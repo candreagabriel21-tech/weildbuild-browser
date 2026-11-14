@@ -50,8 +50,8 @@ export function ProfileView({ user, onUpdate }: { user: UserData; onNavigate: (v
       {/* Profile Header - chunky player card */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
         className="wb-card relative overflow-hidden p-6 sm:p-8">
-        <div className="absolute -top-12 -right-12 w-44 h-44 rounded-full bg-gradient-to-br from-[#8b94ff] to-[#5865f2] opacity-20 pointer-events-none" />
-        <div className="absolute -bottom-16 -left-12 w-48 h-48 rounded-full bg-gradient-to-br from-[#ffda7a] to-[#ffc93c] opacity-20 pointer-events-none" />
+        <div className="absolute -top-12 -right-12 w-44 h-44 rounded-full bg-gradient-to-br from-[#6f9fe8] to-[#4a86e8] opacity-20 pointer-events-none" />
+        <div className="absolute -bottom-16 -left-12 w-48 h-48 rounded-full bg-gradient-to-br from-[#ffda7a] to-[#f0ad4e] opacity-20 pointer-events-none" />
         <div className="relative flex items-center gap-6 flex-wrap">
           <div className="w-28 h-28 shrink-0">
             <AvatarIcon3D avatar={user.avatar} size={112} />
@@ -81,11 +81,11 @@ export function ProfileView({ user, onUpdate }: { user: UserData; onNavigate: (v
       {/* Stats, SIMPLE MODE drops the WeBuy card (currency hidden) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: "Games", value: (user as any).games_created?.length || 0, icon: Gamepad2, chip: "from-[#8b94ff] to-[#5865f2]" },
-          { label: "Items", value: user.items_owned.length, icon: Palette, chip: "from-[#ff9bc8] to-[#ff5c9e]" },
-          { label: "Friends", value: user.friends.length, icon: Users, chip: "from-[#7be3a0] to-[#3ecf6a]" },
+          { label: "Games", value: (user as any).games_created?.length || 0, icon: Gamepad2, chip: "from-[#6f9fe8] to-[#4a86e8]" },
+          { label: "Items", value: user.items_owned.length, icon: Palette, chip: "from-[#ff9bc8] to-[#ff6b6b]" },
+          { label: "Friends", value: user.friends.length, icon: Users, chip: "from-[#7be3a0] to-[#28a745]" },
           ...(SIMPLE_MODE ? [] : [
-            { label: "WeBuy", value: user.webuy, icon: Coins, chip: "from-[#ffda7a] to-[#ffc93c]" },
+            { label: "WeBuy", value: user.webuy, icon: Coins, chip: "from-[#ffda7a] to-[#f0ad4e]" },
           ] as { label: string; value: any; icon: any; chip: string }[]),
         ].map((stat) => (
           <Card key={stat.label} className="wb-card">
@@ -105,7 +105,7 @@ export function ProfileView({ user, onUpdate }: { user: UserData; onNavigate: (v
           <div className="wb-panel-head px-4 py-2.5 text-sm flex items-center gap-2"><User className="w-4 h-4" /> Account Info</div>
           <CardContent className="space-y-2 text-sm p-4">
             <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Username</span><span className="font-bold">{moderateText(user.username)}</span></div>
-            <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Role</span><span className="text-[#5865f2] font-bold capitalize">{user.admin_role || "player"}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Role</span><span className="text-[#4a86e8] font-bold capitalize">{user.admin_role || "player"}</span></div>
             <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Joined</span><span className="font-semibold">{user.created ? new Date(user.created).toLocaleDateString() : "Unknown"}</span></div>
             <div className="flex justify-between"><span className="text-[var(--wb-text-muted)]">Status</span><span className="wb-tag wb-tag-green">Online</span></div>
           </CardContent>

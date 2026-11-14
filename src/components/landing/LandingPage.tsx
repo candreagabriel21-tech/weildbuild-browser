@@ -1,198 +1,259 @@
 'use client';
 
-import { useState } from 'react';
-import { useAuth } from '@/lib/store';
+// ═══════════════════════════════════════════════════════════════════════
+// WeildBuild - Login / Register (WEBUILD MERGE)
+// ═══════════════════════════════════════════════════════════════════════
+// The marketing landing page is gone. What renders here instead is the
+// WeBuild HTML login screen, ported 1:1: the blue h-blue header bar and
+// the raised card with the Username / Password rows and the blue Login +
+// green Register buttons (the HTML's renderLogin / renderRegister).
+//
+// Underneath it still uses the REAL WeildBuild auth (server accounts,
+// guests, moderation, the Terms agreement) - only the look changed.
+
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Button } from '@/components/ui/button';
-import { AuthDialogs } from '@/components/landing/AuthDialogs';
-import { DiscordWidget } from '@/components/landing/DiscordWidget';
+import { useAuth } from '@/lib/store';
+import { moderateText } from '@/components/app/shared';
+import { AgreementCheckbox } from '@/components/app/AgreementCheckbox';
+import { saveVisualSettings } from '@/lib/visual-settings';
+import { requestWebNotificationPermission } from '@/lib/notifications';
 import { playClickSound } from '@/lib/sounds';
-import { ArrowRight, LogOut, Wrench, Star } from 'lucide-react';
-
-// ═══════════════════════════════════════════════════════════════════
-// LandingPage (v2.0 RETRO) - old-internet welcome mat.
-//
-// The v2.0 "Fun & Games" theme: lavender dot-grid paper, chunky ink
-// borders, the new pixel-art text logo, an old-school marquee strip
-// and big beveled candy buttons. The page stays simple: swooshing
-// "Welcome to..." above the centered logo, "Ready to Start Playing?"
-// and the join button below it.
-//
-// Nav links match the info-page footer set: Devlogs / Rules / Terms /
-// Privacy.
-// ═══════════════════════════════════════════════════════════════════
-
-// The old-internet marquee strip: "★ WELCOME TO WEILDBUILD ★ BUILD..."
-// duplicated twice so the -50% translate loop is seamless.
-const MARQUEE_ITEMS = [
-  'WELCOME TO WEILDBUILD',
-  'BUILD YOUR OWN WORLDS',
-  'PLAY WITH FRIENDS',
-  '100% FREE',
-  'CREATE ANYTHING',
-  'SHARE YOUR GAMES',
-];
-
-function MarqueeStrip() {
-  const row = (key: string) => (
-    <span key={key} className="inline-flex items-center">
-      {MARQUEE_ITEMS.map((item, i) => (
-        <span key={`${key}-${i}`} className="inline-flex items-center">
-          <Star className="w-3.5 h-3.5 mx-3 fill-[#241e63] text-[#241e63] shrink-0" />
-          <span className="font-bold tracking-wide">{item}</span>
-        </span>
-      ))}
-    </span>
-  );
-  return (
-    <div className="wb-marquee bg-[#ffc93c] text-[#241e63] border-b-[3px] border-[#241e63] py-1.5 text-xs select-none" style={{ fontFamily: 'var(--font-display)' }}>
-      <div className="wb-marquee-track">
-        {row('a')}
-        {row('b')}
-      </div>
-    </div>
-  );
-}
 
 export default function LandingPage() {
-  const { isLoggedIn, user, refreshUser, logout } = useAuth();
-  const [authSignal, setAuthSignal] = useState(0);
+  const { login, register, loginAsGuest } = useAuth();
+  const [tab, setTab] = useState<'login' | 'register'>('login');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [guestLoading, setGuestLoading] = useState(false);
+  // The Terms/Rules/Privacy agreement box (Register tab only).
+  const [agreed, setAgreed] = useState(false);
 
-  const triggerAuth = () => setAuthSignal(s => s + 1);
+  // v1.0 (r12): a guest clicked "Create Account" in the app's blue header.
+  // That logs the guest out (their session is deleted by design) and lands
+  // here; the flag left behind opens the Register tab immediately.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('wb_open_signup') === '1') {
+        sessionStorage.removeItem('wb_open_signup');
+        setTab('register');
+      }
+    } catch {}
+  }, []);
+
+  const handleSubmit = async () => {
+    // Moderation check (same as the old AuthScreen/AuthDialogs)
+    const moderatedName = moderateText(username);
+    if (moderatedName !== username) { setError('Username contains inappropriate content'); return; }
+    if (!username || !password) { setError('Please enter both username and password.'); return; }
+    if (tab === 'register') {
+      if (password !== confirm) { setError('Passwords do not match.'); return; }
+      if (!agreed) { setError('Please agree to the Terms, Rules and Privacy Policy to continue'); return; }
+    }
+
+    setError('');
+    setLoading(true);
+    const result = tab === 'login' ? await login(username, password) : await register(username, password);
+    setLoading(false);
+    if (result.success) {
+      if (tab === 'register') {
+        // New accounts: nav row on TOP (the WeBuild default, a device-level
+        // setting applied right away) and desktop notifications requested
+        // once, here (a no-op inside the desktop exe where it is granted).
+        try { saveVisualSettings({ sidebar_position: 'top' }); } catch {}
+        try { void requestWebNotificationPermission(); } catch {}
+      }
+      setUsername('');
+      setPassword('');
+      setConfirm('');
+      setError('');
+    } else {
+      setError(result.error || 'Something went wrong');
+    }
+  };
+
+  // v1.0 (r12): "Continue as Guest". The server invents a Guest-NNNN
+  // account; guests can build, play and join servers - the restricted
+  // things show a friendly "create a free account" hint wherever they
+  // appear. Signing out deletes the session.
+  const handleGuest = async () => {
+    setError('');
+    setGuestLoading(true);
+    const result = await loginAsGuest();
+    setGuestLoading(false);
+    if (!result.success) {
+      setError(result.error || 'Could not start a guest session');
+    }
+  };
+
+  const cellLabel: React.CSSProperties = { textAlign: 'right', padding: '5px 10px', fontSize: 13 };
+  const cellField: React.CSSProperties = { padding: '5px 10px' };
+  const entryStyle: React.CSSProperties = { width: 170, maxWidth: '100%' };
 
   return (
-    <div className="min-h-screen flex flex-col wb-app-bg">
-      {/* Old-internet marquee strip */}
-      <MarqueeStrip />
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'var(--wb-bg-app, #f0f0f0)',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'auto',
+      }}
+    >
+      {/* The blue header bar (h-blue), exactly like the WeBuild HTML */}
+      <div className="wb-hblue" style={{ height: 80, fontSize: 32, flex: '0 0 auto', justifyContent: 'center' }}>
+        WeildBuild{tab === 'register' ? ' - Register' : ''}
+      </div>
 
-      {/* Navigation - white bar with a chunky ink border */}
-      <nav className="sticky top-0 z-50 bg-white/95 backdrop-blur-sm border-b-[3px] border-[#241e63] shadow-[0_3px_0_rgba(36,30,99,0.15)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center gap-3">
-              {/* v2.1: the square logo sits EDGE-TO-EDGE inside its ink border
-                  (no white padding ring around it, the logo art is a
-                  full-bleed square, so any padding looked like stray
-                  whitespace between the logo and its border). */}
-              <div className="rounded-lg border-2 border-[#241e63] shadow-[0_2px_0_#241e63] overflow-hidden">
-                <img src="/logos/logo.png" alt="WeildBuild" className="w-10 h-10 object-cover block" />
-              </div>
-              <img src="/logos/text_logo_retro.png" alt="WeildBuild" className="h-8 w-auto object-contain wb-pixel" />
-            </div>
-
-            <div className="hidden md:flex items-center gap-5" style={{ fontFamily: 'var(--font-display)' }}>
-              <Link href="/devlogs" className="text-[#4a4288] hover:text-[#5865f2] transition-colors text-sm font-bold">Devlogs</Link>
-              <Link href="/rules" className="text-[#4a4288] hover:text-[#5865f2] transition-colors text-sm font-bold">Rules</Link>
-              <Link href="/terms" className="text-[#4a4288] hover:text-[#5865f2] transition-colors text-sm font-bold">Terms</Link>
-              <Link href="/privacy" className="text-[#4a4288] hover:text-[#5865f2] transition-colors text-sm font-bold">Privacy</Link>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {isLoggedIn && user ? (
-                <>
-                  <div className="hidden sm:flex items-center gap-2 text-sm text-[#241e63] font-bold">
-                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#8b94ff] to-[#5865f2] border-2 border-[#241e63] flex items-center justify-center text-white text-xs font-extrabold">
-                      {user.username[0].toUpperCase()}
-                    </div>
-                    <span>{user.username}</span>
-                    <span className="wb-tag wb-tag-yellow">💰 {user.webuy}</span>
-                  </div>
-                  <Link href="/studio">
-                    <Button className="wb-btn gap-2" onClick={() => playClickSound()}>
-                      <Wrench className="w-4 h-4" />
-                      Open Studio
-                    </Button>
-                  </Link>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-[#6e66ad] hover:text-[#241e63] hover:bg-[#e9e4ff]"
-                    onClick={() => { playClickSound(); logout(); }}
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </Button>
-                </>
-              ) : (
-                <AuthDialogs openSignal={authSignal} />
+      <div style={{ flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '0 16px 24px' }}>
+        <div className="wb-card" style={{ marginTop: 50, padding: '14px 6px', minWidth: 330, maxWidth: '100%' }}>
+          <div style={{ textAlign: 'center', fontSize: 24, fontWeight: 'bold', padding: 10 }}>
+            {tab === 'login' ? 'Login' : 'Create Account'}
+          </div>
+          <table style={{ margin: '0 auto' }}>
+            <tbody>
+              <tr>
+                <td style={cellLabel}>Username:</td>
+                <td style={cellField}>
+                  <input
+                    className="wb-input"
+                    style={entryStyle}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit(); }}
+                    maxLength={20}
+                    autoComplete="off"
+                    data-testid="wb-login-username"
+                  />
+                </td>
+              </tr>
+              <tr>
+                <td style={cellLabel}>Password:</td>
+                <td style={cellField}>
+                  <input
+                    className="wb-input"
+                    type="password"
+                    style={entryStyle}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit(); }}
+                    maxLength={128}
+                    autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
+                    data-testid="wb-login-password"
+                  />
+                </td>
+              </tr>
+              {tab === 'register' && (
+                <tr>
+                  <td style={cellLabel}>Confirm Password:</td>
+                  <td style={cellField}>
+                    <input
+                      className="wb-input"
+                      type="password"
+                      style={entryStyle}
+                      value={confirm}
+                      onChange={(e) => setConfirm(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit(); }}
+                      maxLength={128}
+                      autoComplete="new-password"
+                    />
+                  </td>
+                </tr>
               )}
+              {tab === 'register' && (
+                <tr>
+                  <td colSpan={2} style={{ padding: '5px 10px' }}>
+                    <AgreementCheckbox checked={agreed} onChange={setAgreed} id="wb-agree-landing" />
+                  </td>
+                </tr>
+              )}
+              <tr>
+                <td colSpan={2} style={{ padding: 10 }}>
+                  <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+                    {tab === 'login' ? (
+                      <>
+                        <button
+                          className="wb-btn wb-btn-blue"
+                          style={{ width: 118 }}
+                          onClick={() => { playClickSound(); handleSubmit(); }}
+                          disabled={loading}
+                          data-testid="wb-login-btn"
+                        >
+                          {loading ? 'Logging in...' : 'Login'}
+                        </button>
+                        <button
+                          className="wb-btn wb-btn-green"
+                          style={{ width: 118 }}
+                          onClick={() => { playClickSound(); setTab('register'); setError(''); }}
+                        >
+                          Register
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="wb-btn wb-btn-green"
+                          style={{ width: 118 }}
+                          onClick={() => { playClickSound(); handleSubmit(); }}
+                          disabled={loading}
+                        >
+                          {loading ? 'Creating...' : 'Register'}
+                        </button>
+                        <button
+                          className="wb-btn wb-btn-gray"
+                          style={{ width: 118 }}
+                          onClick={() => { playClickSound(); setTab('login'); setError(''); }}
+                        >
+                          Back to Login
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          {error && (
+            <div style={{ color: '#dc3545', fontSize: 13, fontWeight: 'bold', textAlign: 'center', padding: '0 12px 8px' }}>
+              {error}
+            </div>
+          )}
+
+          {/* Continue as Guest - a WeildBuild feature kept under the card
+              (the WeBuild HTML had no guest mode; this is the one addition) */}
+          <div style={{ textAlign: 'center', padding: '4px 0 10px' }}>
+            <button
+              className="wb-btn wb-btn-gray"
+              style={{ width: 170 }}
+              onClick={() => { playClickSound(); handleGuest(); }}
+              disabled={guestLoading || loading}
+              title="Explore WeildBuild without an account. Build, play and join servers. Signing out deletes the session and everything in it."
+              data-testid="wb-continue-as-guest"
+            >
+              {guestLoading ? 'Starting guest session...' : 'Continue as Guest'}
+            </button>
+            <div style={{ fontSize: 11, color: 'var(--wb-text-muted)', marginTop: 4 }}>
+              No account needed. Signing out deletes the session.
             </div>
           </div>
         </div>
-      </nav>
+      </div>
 
-      {/* Hero - the whole page: "Welcome to..." swooshes in above the
-          centered pixel logo, with the ready-to-play headline + CTA below */}
-      <main className="flex-1 relative overflow-hidden flex items-center justify-center">
-        <div className="relative z-10 text-center px-4 py-14 sm:py-16 flex flex-col items-center w-full">
-          {/* "Welcome to..." - swooshes in on load */}
-          <p className="wb-swoosh text-xl sm:text-3xl font-bold text-[#4a4288] mb-5 sm:mb-7" style={{ fontFamily: 'var(--font-display)' }}>
-            Welcome to...
-          </p>
-
-          {/* Text logo - dead center of the screen, with a chunky drop shadow */}
-          <div className="wb-rise relative" style={{ animationDelay: '220ms' }}>
-            <img
-              src="/logos/text_logo_retro.png"
-              alt="WeildBuild"
-              className="h-28 sm:h-40 md:h-44 w-auto object-contain max-w-[88vw] wb-pixel"
-              style={{ filter: 'drop-shadow(0 6px 0 rgba(36, 30, 99, 0.25))' }}
-            />
-            {/* v2.1 "The Game" sticker - old-internet badge, slightly
-                rotated (no icon - just the text, per user request) */}
-            <div className="wb-sticker absolute -top-1 -right-2 sm:right-2 rotate-6 text-[11px] sm:text-xs">
-              The Game
-            </div>
-          </div>
-
-          {/* Ready to Start Playing? - v2.1: a touch lighter (#4a4288, the
-              page's soft indigo) so the big headline reads friendlier and
-              the gradient half carries the contrast. */}
-          <h1 className="wb-rise text-2xl sm:text-4xl mt-8 sm:mt-10 mb-8 sm:mb-10 leading-tight text-[#4a4288]" style={{ fontFamily: 'var(--font-display)', fontWeight: 800, animationDelay: '420ms' }}>
-            Ready to <span className="gradient-text">Start Playing?</span>
-          </h1>
-
-          {/* CTA button - big beveled candy. v2.1.1 (user request): the
-              Sparkles icon was removed from the Join the Fun button - just
-              the text and the arrow now, cleaner and less busy. */}
-          <div className="wb-rise flex flex-col items-center" style={{ animationDelay: '580ms' }}>
-            {!isLoggedIn ? (
-              <Button
-                className="wb-btn wb-btn-green text-base px-8 py-4 h-auto"
-                onClick={() => { playClickSound(); triggerAuth(); }}
-              >
-                Join the Fun
-                <ArrowRight className="w-5 h-5 ml-1" />
-              </Button>
-            ) : (
-              <Link href="/studio">
-                <Button className="wb-btn text-base px-8 py-4 h-auto" onClick={() => playClickSound()}>
-                  <Wrench className="w-5 h-5 mr-1" />
-                  Open Studio
-                  <ArrowRight className="w-5 h-5 ml-1" />
-                </Button>
-              </Link>
-            )}
-          </div>
-        </div>
-      </main>
-
-      {/* Footer - matches the classic paper look */}
-      <footer className="border-t-[3px] border-[#241e63] bg-white/70 py-6">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
-            <div className="flex items-center gap-5 text-sm text-[#4a4288] font-bold" style={{ fontFamily: 'var(--font-display)' }}>
-              <Link href="/devlogs" className="hover:text-[#5865f2] transition-colors">Devlogs</Link>
-              <Link href="/rules" className="hover:text-[#5865f2] transition-colors">Rules</Link>
-              <Link href="/terms" className="hover:text-[#5865f2] transition-colors">Terms</Link>
-              <Link href="/privacy" className="hover:text-[#5865f2] transition-colors">Privacy</Link>
-            </div>
-            <span className="text-sm text-[#6e66ad]">© {new Date().getFullYear()} WeildBuild</span>
-          </div>
-        </div>
-      </footer>
-
-      {/* Floating Discord widget */}
-      <DiscordWidget />
+      {/* Legal pages stay reachable (they were links on the old landing) */}
+      <div style={{ textAlign: 'center', padding: '0 16px 12px', fontSize: 12, color: 'var(--wb-text-muted)' }}>
+        <Link href="/rules" style={{ color: 'var(--wb-text-accent)' }}>Rules</Link>
+        {' · '}
+        <Link href="/terms" style={{ color: 'var(--wb-text-accent)' }}>Terms</Link>
+        {' · '}
+        <Link href="/privacy" style={{ color: 'var(--wb-text-accent)' }}>Privacy</Link>
+        {' · '}
+        <Link href="/devlogs" style={{ color: 'var(--wb-text-accent)' }}>Devlogs</Link>
+      </div>
     </div>
   );
 }

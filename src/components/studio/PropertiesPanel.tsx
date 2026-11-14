@@ -1,7 +1,6 @@
 'use client';
 
 import { useStudioStore, isPart, StudioPart, StudioModel, MaterialType, BodyMover, BodyMoverType, PartEffect, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, normalizeRotationValue } from '@/lib/studio-store';
-import { isUiPartType } from '@/lib/studio-store';
 import { MATERIALS, getMaterialNames, getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -18,7 +17,7 @@ import { Separator } from '@/components/ui/separator';
 import { Box, Circle, Triangle, Cylinder, MapPin, Plus, Trash2, Zap, Link, ChevronDown, ChevronRight, Flame, Cloud, Lightbulb, Globe, Sun, Moon, CloudRain, CloudSnow, Eye, EyeOff, Clock, Star, Wind, FolderTree, Ungroup, Palette, Code } from 'lucide-react';
 import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { CodeEditorDialog } from './CodeEditor';
+import { WeLuaCodeDialog } from './WeLuaCodeDialog';
 
 // ─── Deferred Color Picker ───
 // Stores pending color in local state while the user drags the picker.
@@ -1229,7 +1228,7 @@ export function PropertiesPanel() {
       {/* v1.7: Code button lives right next to the Properties title now
           (it used to sit at the bottom of the retired Logic panel). */}
       {showCodeEditor && createPortal(
-        <CodeEditorDialog onClose={() => setShowCodeEditor(false)} />,
+        <WeLuaCodeDialog onClose={() => setShowCodeEditor(false)} />,
         document.body,
       )}
       <div className="flex items-center gap-2 px-3 py-2 wb-studio-head">
@@ -1237,8 +1236,8 @@ export function PropertiesPanel() {
         <div className="flex-1" />
         <button
           onClick={() => setShowCodeEditor(true)}
-          className="flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white border-2 border-[#0a0724] transition-colors font-bold"
-          title={`Code rules on "${selectedPart.name}". Build them by dragging blocks`}
+          className="flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white border-2 border-[#1a1a1a] transition-colors font-bold"
+          title={`WeLua rules on "${selectedPart.name}" - edit them as text`}
         >
           <Code className="w-3 h-3" /> Code
         </button>
@@ -1261,18 +1260,6 @@ export function PropertiesPanel() {
               className="h-6 text-xs bg-white/5 border-white/10 text-white"
             />
           </div>
-          {/* v7.6: the text a UI element (Button/Text/Panel) displays. */}
-          {isUiPartType(selectedPart.type) && (
-            <div className="space-y-0.5">
-              <Label className="text-[10px] text-white/40">Text</Label>
-              <Input
-                value={selectedPart.label ?? ''}
-                onChange={(e) => handleUpdate({ label: e.target.value })}
-                placeholder="What it says on screen"
-                className="h-6 text-xs bg-white/5 border-white/10 text-white"
-              />
-            </div>
-          )}
         </div>
 
         <Separator className="bg-white/5" />

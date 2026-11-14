@@ -66,7 +66,7 @@ export function WelcomePopup({ open, username, onClose }: { open: boolean; usern
                   className="w-24 h-24 rounded-2xl object-cover border-[3px] border-[var(--wb-ink)] shadow-[0_3px_0_var(--wb-ink)]"
                 />
                 <h2 className="wb-title text-2xl text-center mt-4">
-                  Welcome to <span className="text-[#5865f2]">WeildBuild</span>!
+                  Welcome to <span className="text-[#4a86e8]">WeildBuild</span>!
                 </h2>
                 <p className="text-[15px] leading-relaxed text-[var(--wb-text-secondary)] mt-3 font-semibold">
                   Welcome to WeildBuild, <span className="text-[var(--wb-text-primary)] font-extrabold">{username}</span>! Have fun playing!

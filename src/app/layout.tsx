@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Baloo_2, Nunito, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { ServerConnectionPopup } from "@/components/app/ServerConnectionPopup";
@@ -10,25 +9,9 @@ import { AnnouncementLetter } from "@/components/app/AnnouncementLetter";
 import { GlobalContextMenuGuard } from "@/components/app/GlobalContextMenuGuard";
 import { NativeLaunchSplash } from "@/components/app/NativeLaunchSplash";
 
-// v2.0 RETRO THEME: Baloo 2 (chunky, playful display font for headings
-// and buttons) + Nunito (rounded, friendly body font). Together they give
-// the platform the old-school game-site feel without being unreadable.
-const baloo = Baloo_2({
-  variable: "--font-baloo",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-});
-
-const nunito = Nunito({
-  variable: "--font-nunito",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+// WEBUILD MERGE: the Google display/body fonts are gone - the WeBuild look
+// is plain Arial/Helvetica everywhere (see --font-display/--font-body in
+// globals.css). No next/font needed.
 
 export const metadata: Metadata = {
   title: "WeildBuild - Let's start building!",
@@ -45,16 +28,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    // v2.0: the next/font variable classes go on <html>, NOT <body> -
-    // globals.css declares "--font-display: var(--font-baloo), ..." on
-    // :root, and a custom property's var() references are substituted on
-    // the element where they're DECLARED. On <body> the chain never
-    // resolved (:root can't see body-level vars) and every .wb-btn /
-    // .wb-title silently fell back to the body font.
+    // WEBUILD MERGE: no next/font variable classes anymore - globals.css
+    // declares the Arial font stacks directly on :root.
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${baloo.variable} ${nunito.variable} ${geistMono.variable}`}
     >
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />

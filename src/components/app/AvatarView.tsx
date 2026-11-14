@@ -73,7 +73,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
           const isEquipped = equippedId === item.id;
           return (
             <motion.div key={item.id} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i * 0.03, 0.3) }}>
-              <Card className={`wb-card overflow-hidden ${isEquipped ? "ring-4 ring-[#ffc93c]" : ""}`}>
+              <Card className={`wb-card overflow-hidden ${isEquipped ? "ring-4 ring-[#f0ad4e]" : ""}`}>
                 <div className={`flex items-center justify-center relative border-b-2 border-[var(--wb-ink)] wb-thumb-${(i % 6) + 1}`}>
                   <Item3DPreview item={item} />
                   {isEquipped && <span className="wb-tag wb-tag-yellow absolute top-1.5 right-1.5"><Check className="w-3 h-3" /> Worn</span>}
@@ -116,7 +116,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
       </div>
       {isGuest && (
         <div className="flex items-center gap-2.5 wb-card-2 px-4 py-3" data-testid="wb-guest-avatar-banner">
-          <User className="w-4 h-4 text-[#2eb356] shrink-0" />
+          <User className="w-4 h-4 text-[#28a745] shrink-0" />
           <p className="text-sm font-semibold text-[var(--wb-text-secondary)]">You are browsing as a guest. <span className="text-[var(--wb-text-muted)]">Create a free account to customize your avatar.</span></p>
         </div>
       )}
@@ -162,8 +162,8 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
                 <div className="grid grid-cols-5 gap-2">
                   {SKIN_COLORS.map(({ name, color }) => (
                     <button key={color} onClick={() => { playClickSound(); setLocalAvatar({ ...localAvatar, skin: color }); }}
-                      className={`flex flex-col items-center p-1.5 rounded-lg transition-all border-2 ${localAvatar.skin === color ? "border-[#241e63] bg-[#ffc93c] shadow-[0_2px_0_#241e63]" : "border-transparent hover:border-[#d9d2f5] hover:bg-[var(--wb-card-2)]"}`}>
-                      <div className="w-8 h-8 rounded-md border-2 border-[#241e63]" style={{ backgroundColor: color }} />
+                      className={`flex flex-col items-center p-1.5 rounded-lg transition-all border-2 ${localAvatar.skin === color ? "border-[#1a1a1a] bg-[#f0ad4e] shadow-[0_2px_0_#1a1a1a]" : "border-transparent hover:border-[#d9d2f5] hover:bg-[var(--wb-card-2)]"}`}>
+                      <div className="w-8 h-8 rounded-md border-2 border-[#1a1a1a]" style={{ backgroundColor: color }} />
                       <span className="text-[11px] font-bold text-[var(--wb-text-secondary)] mt-1 truncate w-full text-center leading-tight">{name}</span>
                     </button>
                   ))}

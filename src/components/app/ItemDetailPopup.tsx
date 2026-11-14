@@ -109,7 +109,7 @@ export function ItemDetailPopup({
               {/* Info Card */}
               <Card className="wb-card-2 overflow-hidden">
                 <div className="px-4 pt-3 pb-1 text-sm font-extrabold flex items-center gap-2" style={{ fontFamily: "var(--font-display)" }}>
-                  <Info className="w-4 h-4 text-[#5865f2]" /> Item Info
+                  <Info className="w-4 h-4 text-[#4a86e8]" /> Item Info
                 </div>
                 <CardContent className="space-y-2 text-sm px-4 pb-3">
                   {/* Description */}

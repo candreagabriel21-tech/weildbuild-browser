@@ -16,10 +16,10 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
   useEffect(() => { if (unreadCount > 0) onMarkRead(); }, []);
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
-      <h2 className="wb-title text-2xl flex items-center gap-2"><Bell className="w-6 h-6 text-[#ffc93c] fill-[#ffc93c]" /> Notifications</h2>
+      <h2 className="wb-title text-2xl flex items-center gap-2"><Bell className="w-6 h-6 text-[#f0ad4e] fill-[#f0ad4e]" /> Notifications</h2>
       {notifications.length === 0 ? (
         <Card className="wb-card"><CardContent className="p-8 text-center">
-          <Bell className="w-12 h-12 text-[#8b94ff] mx-auto mb-3" /><p className="text-[var(--wb-text-secondary)] font-semibold">No notifications yet</p>
+          <Bell className="w-12 h-12 text-[#6f9fe8] mx-auto mb-3" /><p className="text-[var(--wb-text-secondary)] font-semibold">No notifications yet</p>
         </CardContent></Card>
       ) : (
         <div className="space-y-2">
@@ -38,7 +38,7 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
             return (
             <Card
               key={n.id}
-              className={`wb-card ${!n.read ? (isModeration ? "border-l-8 !border-l-[#ffc93c]" : isAnnouncement ? "border-l-8 !border-l-[#ffc93c]" : isWelcome ? "border-l-8 !border-l-[#5865f2]" : "border-l-8 !border-l-[#5865f2]") : "opacity-80"} ${n.type === "banned" ? "ring-4 ring-[#ff6b5e]/40" : ""} ${isAnnouncement ? "cursor-pointer hover:-translate-y-0.5 transition-transform" : ""}`}
+              className={`wb-card ${!n.read ? (isModeration ? "border-l-8 !border-l-[#f0ad4e]" : isAnnouncement ? "border-l-8 !border-l-[#f0ad4e]" : isWelcome ? "border-l-8 !border-l-[#4a86e8]" : "border-l-8 !border-l-[#4a86e8]") : "opacity-80"} ${n.type === "banned" ? "ring-4 ring-[#dc3545]/40" : ""} ${isAnnouncement ? "cursor-pointer hover:-translate-y-0.5 transition-transform" : ""}`}
               onClick={isAnnouncement ? () => openLetter({
                 title: n.title || "WeildBuild Update",
                 message: n.message,

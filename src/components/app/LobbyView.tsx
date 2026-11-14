@@ -299,15 +299,15 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
         className="wb-card relative overflow-hidden p-6 sm:p-8">
         {/* candy corner blobs */}
-        <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-gradient-to-br from-[#ff9bc8] to-[#ff5c9e] opacity-25 pointer-events-none" />
-        <div className="absolute -bottom-14 -left-10 w-44 h-44 rounded-full bg-gradient-to-br from-[#7ad9ff] to-[#37c6f4] opacity-20 pointer-events-none" />
+        <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-gradient-to-br from-[#ff9bc8] to-[#ff6b6b] opacity-25 pointer-events-none" />
+        <div className="absolute -bottom-14 -left-10 w-44 h-44 rounded-full bg-gradient-to-br from-[#7ad9ff] to-[#4a86e8] opacity-20 pointer-events-none" />
         <div className="relative flex items-center gap-6 flex-wrap">
           <div className="hidden md:flex items-center justify-center shrink-0">
             <AvatarIcon avatar={user.avatar} size={112} />
           </div>
           <div className="flex-1 min-w-[220px]">
             <div className="wb-sticker text-xs mb-2"><Hand className="w-3.5 h-3.5" /> HELLO AGAIN!</div>
-            <h2 className="wb-title text-2xl sm:text-3xl">Welcome back, <span className="text-[#5865f2]">{moderateText(user.username)}</span>!</h2>
+            <h2 className="wb-title text-2xl sm:text-3xl">Welcome back, <span className="text-[#4a86e8]">{moderateText(user.username)}</span>!</h2>
             <p className="text-[var(--wb-text-secondary)] mt-2 text-base sm:text-lg font-semibold">Ready to create something amazing?</p>
           </div>
           <div className="flex gap-2">
@@ -322,7 +322,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
       <AnimatePresence>
         {showCreate && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#241e63]/60 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1a1a1a]/60 backdrop-blur-sm"
             onClick={() => setShowCreate(false)}>
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}>
@@ -363,7 +363,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
       <section>
         <div className="flex items-center justify-between mb-4">
           <h3 className="wb-title text-xl sm:text-2xl flex items-center gap-2">
-            <Gift className="w-5 h-5 text-[#5865f2]" />
+            <Gift className="w-5 h-5 text-[#4a86e8]" />
             Pre-added Games
           </h3>
           <span className="wb-tag wb-tag-cyan hidden sm:inline-flex">
@@ -415,7 +415,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                     {ready && (
                       <button
                         onClick={() => setInfoGame(buildPreAddedGameData(game))}
-                        className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#241e63]/85 border-2 border-[#0a0724] text-white flex items-center justify-center hover:bg-[#362f8a] transition-colors shadow-[0_2px_0_#0a0724]"
+                        className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#1a1a1a]/85 border-2 border-[#1a1a1a] text-white flex items-center justify-center hover:bg-[#4a4d50] transition-colors shadow-[0_2px_0_#1a1a1a]"
                         title="Game info"
                         aria-label={`Info about ${game.name}`}
                         data-testid={`wb-game-info-${game.id}`}
@@ -486,7 +486,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
 
       <section>
         <div className="flex items-center justify-between mb-4">
-          <h3 className="wb-title text-xl sm:text-2xl flex items-center gap-2"><Star className="w-5 h-5 text-[#ffc93c] fill-[#ffc93c]" /> Featured Games</h3>
+          <h3 className="wb-title text-xl sm:text-2xl flex items-center gap-2"><Star className="w-5 h-5 text-[#f0ad4e] fill-[#f0ad4e]" /> Featured Games</h3>
           <div className="flex items-center gap-2">
             {/* v6.4: a tiny manual refresh button - the spinner doubles as
                 the "refreshing" indicator for the scroll-to-refresh above. */}
@@ -535,7 +535,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
         </div>
         {featuredGames.length === 0 ? (
           <Card className="wb-card"><CardContent className="p-8 text-center">
-            <Gamepad2 className="w-12 h-12 text-[#8b94ff] mx-auto mb-3" />
+            <Gamepad2 className="w-12 h-12 text-[#6f9fe8] mx-auto mb-3" />
             <p className="text-[var(--wb-text-secondary)] font-semibold">{games.length === 0 ? "No games yet! Create one to get started." : "No games match your search or filters."}</p>
           </CardContent></Card>
         ) : (
@@ -572,7 +572,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                         glyph nearly invisible on the navy button. */}
                     <button
                       onClick={() => setInfoGame(game)}
-                      className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#241e63]/85 border-2 border-[#0a0724] text-white flex items-center justify-center hover:bg-[#362f8a] transition-colors shadow-[0_2px_0_#0a0724]"
+                      className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-[#1a1a1a]/85 border-2 border-[#1a1a1a] text-white flex items-center justify-center hover:bg-[#4a4d50] transition-colors shadow-[0_2px_0_#1a1a1a]"
                       title="Game info"
                       aria-label={`Info about ${game.name}`}
                       data-testid={`wb-game-info-${game.id}`}
@@ -601,7 +601,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
       <AnimatePresence>
         {infoGame && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-[#241e63]/60 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#1a1a1a]/60 backdrop-blur-sm p-4"
             onClick={() => setInfoGame(null)}>
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
               onClick={(e) => e.stopPropagation()} className="w-full max-w-sm">
@@ -620,14 +620,14 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                   {infoGame.multiplayer && <span className="wb-tag wb-tag-cyan absolute top-2 right-2"><Users className="w-3 h-3" /> Multiplayer</span>}
                 </div>
                 <CardContent className="p-4 space-y-3">
-                  <h4 className="text-xl text-[#241e63]" style={{ fontFamily: "var(--font-display)", fontWeight: 800 }}>{moderateText(infoGame.name)}</h4>
+                  <h4 className="text-xl text-[#1a1a1a]" style={{ fontFamily: "var(--font-display)", fontWeight: 800 }}>{moderateText(infoGame.name)}</h4>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="wb-card-2 p-2.5 flex items-center gap-2">
-                      <UserIcon className="w-4 h-4 text-[#5865f2] shrink-0" />
+                      <UserIcon className="w-4 h-4 text-[#4a86e8] shrink-0" />
                       <div className="min-w-0"><p className="text-xs font-extrabold truncate">{moderateText(infoGame.creator)}</p><p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">Creator</p></div>
                     </div>
                     <div className="wb-card-2 p-2.5 flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-[#ff5c9e] shrink-0" />
+                      <Calendar className="w-4 h-4 text-[#ff6b6b] shrink-0" />
                       <div className="min-w-0"><p className="text-xs font-extrabold truncate">{infoGame.created ? new Date(infoGame.created).toLocaleDateString() : "Unknown"}</p><p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">Uploaded</p></div>
                     </div>
                   </div>

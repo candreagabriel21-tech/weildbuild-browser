@@ -70,7 +70,7 @@ export default function CreatePage() {
       {user?.is_guest && (
         <div
           className="shrink-0 flex items-center justify-center gap-2 px-4 py-1.5 text-xs font-bold"
-          style={{ background: 'linear-gradient(180deg, #ffe08a, #ffc93c)', color: '#241e63', borderBottom: '2.5px solid #241e63' }}
+          style={{ background: 'linear-gradient(180deg, #f0ad4e, #f0ad4e)', color: '#1a1a1a', borderBottom: '2.5px solid #1a1a1a' }}
         >
           You are building as a guest.
           <span className="font-semibold opacity-80">Sign out from the app to create a free account and publish your games.</span>
@@ -79,7 +79,7 @@ export default function CreatePage() {
       {phase === 'offline' && (
         <div
           className="shrink-0 flex items-center justify-center gap-2 px-4 py-1.5 text-xs font-bold"
-          style={{ background: 'linear-gradient(180deg, #ff9a8a, #ff6b5e)', color: '#fff', borderBottom: '2.5px solid #0a0724' }}
+          style={{ background: 'linear-gradient(180deg, #ff9a8a, #dc3545)', color: '#fff', borderBottom: '2.5px solid #1a1a1a' }}
         >
           Could not reach the WeildBuild server, the studio is running offline on this device.
         </div>
