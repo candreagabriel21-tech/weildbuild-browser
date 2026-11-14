@@ -30,6 +30,7 @@ function getObjectIcon(obj: StudioObject, expanded?: boolean) {
       case 'Button': return <SquareMousePointer className="w-3.5 h-3.5 text-amber-300" />;
       case 'Sign': return <Type className="w-3.5 h-3.5 text-stone-100" />;
       case 'Panel': return <Frame className="w-3.5 h-3.5 text-violet-400" />;
+      case 'Text': return <Type className="w-3.5 h-3.5 text-white/80" />;
     }
   }
   return expanded ? <FolderTree className="w-3.5 h-3.5 text-amber-400/70" /> : <FolderClosed className="w-3.5 h-3.5 text-amber-400/70" />;
@@ -218,7 +219,7 @@ function CollapsibleFolder({
   /** When provided, shows a delete button that affects all contents */
   onDelete?: () => void;
   /** v7.5: when provided, the folder header accepts dragged objects and
-   *  groups (any folder can be a drop target — not just group rows). */
+   *  groups (any folder can be a drop target - not just group rows). */
   onDropObjects?: (ids: string[]) => void;
   children: React.ReactNode;
 }) {
@@ -295,13 +296,14 @@ export function ObjectExplorer() {
   // tree no longer re-renders on every drag frame. That re-render was a big
   // part of the "moving/resizing objects is laggy" problem on large maps.
   const objectsVersion = useStudioStore((s) => s.objectsVersion);
-  // pass 26.1: bumped on every world (re)load — folded into the node keys
+  // pass 26.1: bumped on every world (re)load - folded into the node keys
   // below so the whole tree remounts and every folder comes back COLLAPSED.
   const worldLoadNonce = useStudioStore((s) => s.worldLoadNonce);
   const objects = useStudioStore.getState().objects;
   const treeInstances = useStudioStore((s) => s.treeInstances);
   const waterBodies = useStudioStore((s) => s.waterBodies);
   const inventoryItems = useStudioStore((s) => s.inventory);
+  const [selectedInventoryItemId, setSelectedInventoryItemId] = useState<string | null>(null);
   const selectedIds = useStudioStore((s) => s.selectedIds);
   // pass 26.1 (user request): search bar.
   const [search, setSearch] = useState('');
@@ -359,7 +361,7 @@ export function ObjectExplorer() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [objectsVersion]);
 
-  // pass 26.1: search — a flat, capped results list over ALL objects
+  // pass 26.1: search - a flat, capped results list over ALL objects
   // (parts and groups), each row showing where it lives. Empty query =
   // the normal tree.
   const searchResults = useMemo(() => {
@@ -379,7 +381,7 @@ export function ObjectExplorer() {
         p = parent.parentId;
       }
       out.push({ obj, path: parts.join(' / ') });
-      if (out.length >= 80) return; // cap — huge maps stay snappy
+      if (out.length >= 80) return; // cap - huge maps stay snappy
     });
     return out;
   }, [search, objectsVersion, worldLoadNonce]);
@@ -484,7 +486,7 @@ export function ObjectExplorer() {
             deleteAllWater();
           }}
         >
-          {/* pass 26.1: drop zone — dragging objects here moves them OUT of
+          {/* pass 26.1: drop zone - dragging objects here moves them OUT of
               their group, back to the top level. */}
           <div
             className="wb-root-dropzone"
@@ -565,7 +567,7 @@ export function ObjectExplorer() {
             label="Inventory"
             icon={<Backpack className="w-3.5 h-3.5" />}
             count={inventoryItems.length}
-            accentColor="text-amber-400/60"
+            accentColor="text-white/40"
             defaultOpen={false}
             onDropObjects={(ids) => {
               // v7.5: drop parts OR groups straight into the inventory.
@@ -578,9 +580,18 @@ export function ObjectExplorer() {
               <div className="px-4 py-3 text-center"><Backpack className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">Right-click a part or group and pick</p><p className="text-[10px] text-white/15">"Send to Inventory" to fill this</p></div>
             )}
             {inventoryItems.map((item) => (
-              <div key={item.id} className="group flex items-center gap-1.5 px-2 py-1 mx-2 mb-1 rounded bg-amber-500/5 border-l-2 border-amber-400/40 hover:bg-amber-500/10 cursor-pointer" title={`${item.sourceType} item — spawns back into the world when clicked`}>
-                <Backpack className="w-3 h-3 text-amber-400/70 shrink-0" />
-                <span className="text-xs text-white/70 truncate flex-1">{item.name}</span>
+              <div
+                key={item.id}
+                onClick={(e) => { e.stopPropagation(); setSelectedInventoryItemId(selectedInventoryItemId === item.id ? null : item.id); }}
+                className={`group flex items-center gap-1.5 px-2 py-1 mx-2 mb-1 rounded border-l-2 cursor-pointer transition-colors ${
+                  selectedInventoryItemId === item.id
+                    ? 'bg-white/10 border-[#4a86e8]'
+                    : 'border-transparent hover:bg-white/5'
+                }`}
+                title={`${item.sourceType} item: click to select, spawn puts it back into the world`}
+              >
+                <Backpack className="w-3 h-3 text-white/45 shrink-0" />
+                <span className={`text-xs truncate flex-1 ${selectedInventoryItemId === item.id ? 'text-white/90' : 'text-white/70'}`}>{item.name}</span>
                 <span className="text-[9px] text-white/25">{item.sourceType}</span>
                 <button
                   onClick={(e) => { e.stopPropagation(); useStudioStore.getState().spawnInventoryItem(item.id); }}

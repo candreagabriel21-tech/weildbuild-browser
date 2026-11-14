@@ -5,7 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 // The drag-and-drop BLOCK editor was removed per the merge spec
 // ("remove block coding, keep the WeLua code"). This dialog now hosts
-// ONLY the WeLua editor (v7.4+) — same entry points (the ribbon "Code"
+// ONLY the WeLua editor (v7.4+) - same entry points (the ribbon "Code"
 // button and the Properties "Code" button), same popup wiring, and the
 // same part/game context resolution: with a part selected it edits that
 // part's WeLua scripts, without one it edits the game scripts.

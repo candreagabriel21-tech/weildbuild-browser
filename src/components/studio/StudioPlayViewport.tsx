@@ -113,7 +113,7 @@ import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled, useRen
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
-import { weluRuntime } from '@/lib/welu/welu-runtime';
+import { weluRuntime, WB_CAMERA_BRIDGE } from '@/lib/welu/welu-runtime';
 import { playerInventory, WB_INVENTORY_BRIDGE, WB_INVENTORY_ARM_OVERRIDE } from '@/lib/player-inventory';
 import { PlayerInventoryHotbar } from './PlayerInventoryHud';
 import { HeldInventoryItem, InventoryAimSync } from './HeldInventoryItem';
@@ -122,7 +122,7 @@ import { generateTreeBlocks } from '@/lib/terrain-v2';
 import type { TreeBlock } from '@/lib/terrain-v2';
 import type { PhysicsWorld } from '@/lib/game-engine/physics';
 import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
-// pass 25: the camera occlusion is Roblox's Popper.lua, ported — see
+// pass 25: the camera occlusion is Roblox's Popper.lua, ported - see
 // lib/game-engine/camera-popper.ts for the algorithm and the part-state
 // guarantees (shape/size/full-rotation-exact raycasts).
 import { CameraPopper, makePopperPart } from '@/lib/game-engine/camera-popper';
@@ -319,7 +319,7 @@ class CollisionCache {
   dynamicShapes = new Map<string, PopperShape>();
   /** pass 25: the camera popper's occluder list (statics + tree blocks,
    *  filtered to canCollide ∧ opaque ∧ !cameraCanLookThrough, with FULL
-   *  Euler rotation and the real shape — rebuilt with the same cadence as
+   *  Euler rotation and the real shape - rebuilt with the same cadence as
    *  staticParts). */
   popperStatics: PopperPart[] = [];
   private lastObjectCount = -1;
@@ -379,7 +379,7 @@ class CollisionCache {
       }
 
       // pass 25: the camera popper's occluder filter (popper.lua
-      // canOcclude): collidable ∧ opaque (transparency < 0.2 — glass you
+      // canOcclude): collidable ∧ opaque (transparency < 0.2 - glass you
       // are meant to see through) ∧ not the per-part "Camera Can Look
       // Through" flag. Shape + FULL Euler rotation go in so the popper
       // raycasts the part exactly where it renders (the old code ignored
@@ -467,7 +467,7 @@ class CollisionCache {
         px: body.position.x, py: body.position.y, pz: body.position.z,
         hw, hh, hd,
         // pass 25 fix: the physics mirror's rotation is DEGREES (synced
-        // from the cannon quaternion with a rad→deg conversion) — the old
+        // from the cannon quaternion with a rad→deg conversion) - the old
         // code copied it as-if radians, so any rotated dynamic part had a
         // wildly wrong collider in when_touched.
         rotY: body.rotation.y * Math.PI / 180,
@@ -824,7 +824,7 @@ function GamePlayerCharacter({
       if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target))) return;
       e.preventDefault();
       // Scroll all the way in → enter first person (pass 27: hysteresis
-      // thresholds synced with the pinch — 2.2 in / 2.8 out)
+      // thresholds synced with the pinch - 2.2 in / 2.8 out)
       const newDist = Math.max(2, Math.min(30, cameraDistTarget.current + e.deltaY * 0.01));
       cameraDistTarget.current = newDist;
       if (newDist <= 2.2) firstPersonRef.current = true;
@@ -852,12 +852,12 @@ function GamePlayerCharacter({
     let lookId: number | null = null;
     let lastLook: [number, number] = [0, 0];
     let pinchDist: number | null = null;
-    // pass 27: the pinch drove onCameraZoomChange on EVERY touchmove —
+    // pass 27: the pinch drove onCameraZoomChange on EVERY touchmove -
     // the parent round-trips that through React state
     // (setCameraZoom → cameraZoomOverride prop → effect writes the
     // target), so pinching re-rendered the whole game HUD at up to
     // 60 Hz. On a phone that starved the very touchmove events doing
-    // the zooming — the "mobile zoom works very slowly/badly" report.
+    // the zooming - the "mobile zoom works very slowly/badly" report.
     // Throttle to 4 Hz during the gesture, sync once more at the end.
     let lastZoomNotify = 0;
     const notifyZoom = (final = false) => {
@@ -905,14 +905,14 @@ function GamePlayerCharacter({
         const pts = [...canvasTouches.values()];
         const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
         if (d > 0 && pinchDist > 0) {
-          // pass 27 FIX: the ratio used to be INVERTED — spreading your
+          // pass 27 FIX: the ratio used to be INVERTED - spreading your
           // fingers pulled the camera IN (the code comment said the
           // opposite of what the math did). Now, like the comment always
           // said and like Roblox: fingers spreading => zoom OUT
           // (distance up), fingers closing => zoom IN (distance down).
           const newDist = Math.max(2, Math.min(30, cameraDistTarget.current * (d / pinchDist)));
           cameraDistTarget.current = newDist;
-          // First-person hysteresis — tight (pass 27): the old 2.5/4 gap
+          // First-person hysteresis - tight (pass 27): the old 2.5/4 gap
           // left a wide "pinch does nothing visible" dead zone right
           // where players pinch hardest (in first person).
           if (newDist <= 2.2) firstPersonRef.current = true;
@@ -1684,6 +1684,7 @@ function GamePlayerCharacter({
         // when_touched('player') itself with the touching player's
         // username as actor.)
         weildCodeEngine.handleTouch(id, 'player', weildCodeEngine.getLocalUsername());
+        try { weluRuntime.handleTouch(id, 'player', weildCodeEngine.getLocalUsername(), weildCodeEngine.getLocalUsername()); } catch { /* never kill the loop */ }
       }
       touchedPartsRef.current = stillTouched;
     }
@@ -1843,7 +1844,7 @@ function GamePlayerCharacter({
         BTS_PLAYER_BRIDGE.grounded = isGrounded.current;
       }
       // WeLua pass: the inventory bridge (held items follow the player in
-      // EVERY game mode — written every frame like the TSF/BTS bridges).
+      // EVERY game mode - written every frame like the TSF/BTS bridges).
       {
         camera.getWorldDirection(_btsCamDir);
         WB_INVENTORY_BRIDGE.x = playerPos.current[0];
@@ -1971,11 +1972,11 @@ function GamePlayerCharacter({
     const desiredY = tpY * (1 - blend) + fpY * blend;
     const desiredZ = tpZ * (1 - blend) + fpZ * blend;
 
-    // ─── pass 25 camera occlusion — Roblox Popper.lua, ported ───
+    // ─── pass 25 camera occlusion - Roblox Popper.lua, ported ───
     // The camera keeps the classic Roblox formula: position = subject +
     // direction * distance, with the distance clamped by the popper (see
     // lib/game-engine/camera-popper.ts). Pull-ins (hard limits, and soft
-    // limits that pass the persistence test) apply INSTANTLY — the Roblox
+    // limits that pass the persistence test) apply INSTANTLY - the Roblox
     // "pop"; re-extension eases back out so zooming out feels like the old
     // spring. The pass-21..24 position spring is GONE: a spring chases its
     // target through walls (the source of the boxed-in lockout that code
@@ -2011,11 +2012,11 @@ function GamePlayerCharacter({
             },
           );
           // popper can go negative when the subject itself is inside
-          // geometry — the camera then collapses onto the subject and
+          // geometry - the camera then collapses onto the subject and
           // clears the moment the character walks out.
           const clamped = Math.max(0.15, popped);
           if (blend > 0.7) {
-            // First person: the eye is rigid — apply the clamp instantly in
+            // First person: the eye is rigid - apply the clamp instantly in
             // BOTH directions (an eased eye inside a wall is see-through).
             effDist = Math.min(clamped, targetDist);
           } else if (clamped < camEffDistRef.current) {
@@ -2027,7 +2028,7 @@ function GamePlayerCharacter({
             effDist = camEffDistRef.current + (goal - camEffDistRef.current) * (1 - Math.exp(-8 * dt));
           }
         } else {
-          // Occlusion off (or a free camera): no clamp, no pop — exactly
+          // Occlusion off (or a free camera): no clamp, no pop - exactly
           // the desired distance, like the old code with occlusion off.
           effDist = targetDist;
         }
@@ -2087,6 +2088,23 @@ function GamePlayerCharacter({
       camLookRef.current.y + _shake.current.y * 0.3,
       camLookRef.current.z + _shake.current.z * 0.3,
     );
+
+    // ─── WeLua cutscene camera: while a script owns the camera it wins ───
+    if (WB_CAMERA_BRIDGE.active) {
+      if (WB_CAMERA_BRIDGE.position) {
+        camera.position.set(WB_CAMERA_BRIDGE.position.x, WB_CAMERA_BRIDGE.position.y, WB_CAMERA_BRIDGE.position.z);
+      }
+      const yawDeg = WB_CAMERA_BRIDGE.yaw ?? cameraYaw.current;
+      const pitchDeg = WB_CAMERA_BRIDGE.pitch ?? 0;
+      const yawRad = (yawDeg * Math.PI) / 180;
+      const pitchRad = (pitchDeg * Math.PI) / 180;
+      const cp = Math.cos(pitchRad);
+      camera.lookAt(
+        camera.position.x - Math.sin(yawRad) * cp,
+        camera.position.y + Math.sin(pitchRad),
+        camera.position.z - Math.cos(yawRad) * cp,
+      );
+    }
 
     // ─── pass 25: feed the popper the FINAL camera transform ───
     // Soft→hard promotion compares against the current camera's near-plane
@@ -3153,7 +3171,7 @@ export function StudioPlayViewport({
 
   // ─── WeLua pass: inventory keys + click-to-use + WeLua key events ───
   // 1-4 select/deselect hotbar items (clicking the selected slot again
-  // deselects it — handled inside the manager), E grabs the part/group
+  // deselects it - handled inside the manager), E grabs the part/group
   // under the cursor into the inventory, Q drops the held item back into
   // the world, left-click USES the held item (arm swing + when_used).
   useEffect(() => {

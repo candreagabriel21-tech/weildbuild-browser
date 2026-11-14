@@ -30,3 +30,7 @@ yarn-error.log*
 
 # Internal skill directory
 skills/
+
+# Crash dumps (never commit these - GitHub rejects files over 100 MB)
+core
+core.*

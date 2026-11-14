@@ -205,7 +205,7 @@ export interface ScriptRule {
 // match). SmoothPlastic is removed. The 14 new materials added. Metalness
 // lowered for Metal/DiamondPlate/Foil/CorrodedMetal so the albedo shows
 // instead of rendering black (high metalness suppresses diffuse without an
-// env map). MATERIAL_COLOR_TINT is empty — pass 19 binds the albedo for
+// env map). MATERIAL_COLOR_TINT is empty - pass 19 binds the albedo for
 // every textured material, so the texture's own colour shows through a
 // white base; the old tints would have over-darkened it.
 export const MATERIAL_ROUGHNESS: Record<string, number> = { plastic: 0.5, roughplastic: 0.7, neon: 0.0, glass: 0.05, wood: 0.8, woodplanks: 0.85, woodbark: 0.9, metal: 0.3, diamondplate: 0.4, grass: 0.9, sand: 0.95, ice: 0.1, slate: 0.9, concrete: 0.95, brick: 0.85, normalbricks: 0.85, fabric: 0.95, granite: 0.85, marble: 0.3, corrodedmetal: 0.7, foil: 0.1, cobblestone: 0.9, smallcobblestone: 0.9, pebble: 0.85, stone: 0.85, roughstone: 0.95, rockyground: 0.9, dirt: 0.95, snow: 0.6, tiles: 0.3, geometrictiles: 0.4, cardboard: 0.9, leather: 0.7, lava: 0.5, magma: 0.6, wireframe: 0.6 };
@@ -222,7 +222,7 @@ export const MATERIAL_OPACITY: Record<string, number> = { glass: 0.35, ice: 0.7 
  * photographic PBR sets and .png for the synthetic wireframe_grid (see
  * TEXTURE_EXT below). Omitted = flat colour.
  *
- * pass 19: all 32 of the owner's texture sets are mapped — the 14 that had
+ * pass 19: all 32 of the owner's texture sets are mapped - the 14 that had
  * no material in pass 18 (WoodBark, NormalBricks, SmallCobblestone, Stone,
  * RoughStone, RockyGround, Dirt, Snow, Tiles, GeometricTiles, Cardboard,
  * Leather, Lava, Magma) are now first-class materials. 'brick' pulls from
@@ -278,7 +278,7 @@ export const TEXTURE_EXT: Record<string, 'jpg' | 'png'> = {
 
 /**
  * Materials whose albedo map should be bound to the mesh (so the texture's
- * own colour shows). pass 19: EVERY textured material binds the albedo —
+ * own colour shows). pass 19: EVERY textured material binds the albedo -
  * the owner's fix for "barely visible" textures was to render the
  * albedo/color over a white base instead of dropping it (pass 18) and
  * relying on normal/roughness bumps alone. The material's default colour is
@@ -302,7 +302,7 @@ export const MATERIAL_USE_ALBEDO: Record<string, boolean> = {
  * wireframe tiles at 10 studs so one tile shows the full 1-stud minor +
  * 10-stud major grid). When unset, WorldPrimitive derives tile size from
  * the part's longest axis (1 stud for small parts, growing up to 2 studs
- * for big walls — the "max 2:1 stretch" cap).
+ * for big walls - the "max 2:1 stretch" cap).
  */
 export const MATERIAL_TEXTURE_TILE_STUDS: Record<string, number> = {
   wireframe: 10,
@@ -319,7 +319,7 @@ export const MATERIAL_EMISSIVE_MATCHES_COLOR: Record<string, boolean> = {
 };
 
 /**
- * Per-stud tiling count for textured materials (legacy field — pass 17
+ * Per-stud tiling count for textured materials (legacy field - pass 17
  * derives tile size from part size with a 2:1 growth cap, plus
  * MATERIAL_TEXTURE_TILE_STUDS for fixed-size tiles like the wireframe grid).
  */

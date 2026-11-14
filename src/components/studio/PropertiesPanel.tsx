@@ -1215,6 +1215,17 @@ export function PropertiesPanel() {
     }
   })();
 
+  // v7.7: screen UI elements (StarterUI) show screen-space fields and
+  // hide everything physical (position/size/rotation in world studs,
+  // material, physics sliders, the anchored/cancollide/camera checks).
+  const isScreenUiPart = isUiPartType(selectedPart.type);
+  const pct = (v: number | undefined, d: number) => Math.round((typeof v === 'number' && Number.isFinite(v) ? v : d) * 1000) / 10;
+  const patchRect = (patch: Partial<{ x: number; y: number; w: number; h: number }>) => {
+    const r = selectedPart.screenRect ?? { x: 0.5, y: 0.5, w: 0.18, h: 0.08 };
+    handleUpdate({ screenRect: { ...r, ...patch } } as any);
+  };
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo));
+
   const bodyMoverTypes: { type: BodyMoverType; label: string; color: string }[] = [
     { type: 'BodyForce', label: 'Force', color: 'text-red-400' },
     { type: 'BodyVelocity', label: 'Velocity', color: 'text-blue-400' },
@@ -1277,28 +1288,112 @@ export function PropertiesPanel() {
 
         <Separator className="bg-white/5" />
 
-        {/* Position */}
-        <Vector3Input
-          label="Position"
-          value={selectedPart.position}
-          onChange={(v) => handleUpdate({ position: v })}
-        />
+        {isScreenUiPart ? (
+          <>
+            {/* ─── Screen UI: position IS the position on the screen ─── */}
+            <div className="space-y-1">
+              <Label className="text-[10px] text-sky-400/70 uppercase font-semibold tracking-wider">Screen UI</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-0.5">
+                  <Label className="text-[10px] text-white/40">Position X (%)</Label>
+                  <Input
+                    type="number" step={0.1} min={0} max={100}
+                    value={pct(selectedPart.screenRect?.x, 50)}
+                    onChange={(e) => patchRect({ x: clamp(Number(e.target.value), 0, 100) / 100 })}
+                    className="h-6 text-xs bg-white/5 border-white/10 text-white"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <Label className="text-[10px] text-white/40">Position Y (%)</Label>
+                  <Input
+                    type="number" step={0.1} min={0} max={100}
+                    value={pct(selectedPart.screenRect?.y, 50)}
+                    onChange={(e) => patchRect({ y: clamp(Number(e.target.value), 0, 100) / 100 })}
+                    className="h-6 text-xs bg-white/5 border-white/10 text-white"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <Label className="text-[10px] text-white/40">Width (%)</Label>
+                  <Input
+                    type="number" step={0.1} min={1} max={100}
+                    value={pct(selectedPart.screenRect?.w, 18)}
+                    onChange={(e) => patchRect({ w: clamp(Number(e.target.value), 1, 100) / 100 })}
+                    className="h-6 text-xs bg-white/5 border-white/10 text-white"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <Label className="text-[10px] text-white/40">Height (%)</Label>
+                  <Input
+                    type="number" step={0.1} min={1} max={100}
+                    value={pct(selectedPart.screenRect?.h, 8)}
+                    onChange={(e) => patchRect({ h: clamp(Number(e.target.value), 1, 100) / 100 })}
+                    className="h-6 text-xs bg-white/5 border-white/10 text-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-0.5">
+                  <Label className="text-[10px] text-white/40">Rotation (deg)</Label>
+                  <Input
+                    type="number" step={1} min={0} max={359}
+                    value={Math.round(selectedPart.screenRotation ?? 0)}
+                    onChange={(e) => handleUpdate({ screenRotation: ((Math.round(Number(e.target.value) || 0) % 360) + 360) % 360 } as any)}
+                    className="h-6 text-xs bg-white/5 border-white/10 text-white"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <Label className="text-[10px] text-white/40">Layer (higher on top)</Label>
+                  <Input
+                    type="number" step={1} min={-10} max={100}
+                    value={Math.round(selectedPart.uiLayer ?? 0)}
+                    onChange={(e) => handleUpdate({ uiLayer: Math.round(clamp(Number(e.target.value), -10, 100)) } as any)}
+                    className="h-6 text-xs bg-white/5 border-white/10 text-white"
+                  />
+                </div>
+              </div>
+              <div className="space-y-0.5">
+                <Label className="text-[10px] text-white/40">Corners</Label>
+                <Select
+                  value={selectedPart.uiCorner ?? 'rounded'}
+                  onValueChange={(v) => handleUpdate({ uiCorner: v as 'sharp' | 'rounded' } as any)}
+                >
+                  <SelectTrigger className="h-6 text-[10px] bg-white/5 border-white/10 text-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-[#252536] border-white/10">
+                    <SelectItem value="rounded" className="text-[10px] text-white/70 focus:text-white focus:bg-white/5">Rounded corners</SelectItem>
+                    <SelectItem value="sharp" className="text-[10px] text-white/70 focus:text-white focus:bg-white/5">Sharp corners</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Position */}
+            <Vector3Input
+              label="Position"
+              value={selectedPart.position}
+              onChange={(v) => handleUpdate({ position: v })}
+            />
 
-        {/* Size */}
-        <Vector3Input
-          label="Size"
-          value={selectedPart.size}
-          onChange={(v) => handleUpdate({ size: v })}
-          rules={sizeFieldRules}
-        />
+            {/* Size */}
+            <Vector3Input
+              label="Size"
+              value={selectedPart.size}
+              onChange={(v) => handleUpdate({ size: v })}
+              rules={sizeFieldRules}
+            />
 
-        {/* Rotation */}
-        <Vector3Input
-          label="Rotation"
-          value={selectedPart.rotation}
-          onChange={(v) => handleUpdate({ rotation: v })}
-          rules={rotationFieldRules}
-        />
+            {/* Rotation */}
+            <Vector3Input
+              label="Rotation"
+              value={selectedPart.rotation}
+              onChange={(v) => handleUpdate({ rotation: v })}
+              rules={rotationFieldRules}
+            />
+          </>
+        )}
 
         <Separator className="bg-white/5" />
 
@@ -1319,8 +1414,8 @@ export function PropertiesPanel() {
           </div>
         </div>
 
-        {/* Material */}
-        <div className="space-y-1">
+        {/* Material (not for screen UI - a 2D element has no material) */}
+        <div className="space-y-1" style={isScreenUiPart ? { display: 'none' } : undefined}>
           <Label className="text-[10px] text-white/40 uppercase">Material</Label>
           <Select
             value={selectedPart.material}
@@ -1358,8 +1453,8 @@ export function PropertiesPanel() {
           />
         </div>
 
-        {/* Reflectance */}
-        <div className="space-y-1">
+        {/* Reflectance (not for screen UI) */}
+        <div className="space-y-1" style={isScreenUiPart ? { display: 'none' } : undefined}>
           <div className="flex items-center justify-between">
             <Label className="text-[10px] text-white/40 uppercase">Reflectance</Label>
             <span className="text-[10px] text-white/30 font-mono">{selectedPart.reflectance.toFixed(2)}</span>
@@ -1374,9 +1469,10 @@ export function PropertiesPanel() {
           />
         </div>
 
-        <Separator className="bg-white/5" />
+        <Separator className="bg-white/5" style={isScreenUiPart ? { display: 'none' } : undefined} />
 
-        {/* ─── Physics Properties ─── */}
+        {/* ─── Physics Properties (3D parts only - screen UI is never physical) ─── */}
+        {!isScreenUiPart && (<>
 
         <div className="space-y-1">
           <Label className="text-[10px] text-amber-400/60 uppercase font-semibold tracking-wider">Physics</Label>
@@ -1491,6 +1587,8 @@ export function PropertiesPanel() {
             <span className="text-[8px] text-white/20 ml-auto">Camera ignores this part</span>
           </div>
         </div>
+
+        </>)}
 
         {/* ─── Avatar Modification (character parts only) ─── */}
         {selectedPart.isCharacterPart && (

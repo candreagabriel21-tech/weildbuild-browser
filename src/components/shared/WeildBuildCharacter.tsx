@@ -239,7 +239,7 @@ export function WeildBuildCharacter({
 // Just the head, centered at the group origin and facing +Z, with the
 // player's skin color + face. The editor camera renders this AT the camera
 // position oriented to the look direction (the "camera is the player's
-// head" request — ready for multiplayer, where players will see each
+// head" request - ready for multiplayer, where players will see each
 // other's heads where their cameras are). From inside, the head is
 // invisible: three.js materials are single-sided, so the box faces and
 // the face decal all backface-cull from the camera's own viewpoint.

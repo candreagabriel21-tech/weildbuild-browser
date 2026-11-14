@@ -16,7 +16,7 @@ import { playClickSound } from '@/lib/sounds';
 // (https://www.weildbuild.app/).
 //
 // pass 26 (user request): the Save button NEVER publishes. It opens the
-// save popup (name + green Save + red Cancel) and writes a device draft —
+// save popup (name + green Save + red Cancel) and writes a device draft -
 // the guest-mode behavior, for everyone. Publishing a game stays an
 // explicit, separate action (File > Publish).
 //

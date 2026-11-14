@@ -129,6 +129,7 @@ export function PlayerInventoryHotbar({ active }: { active: boolean }) {
   const isPlaying = useStudioStore((s) => s.playState.isPlaying);
   const live = active && isPlaying && !!snap && snap.items.length > 0;
   const [backpackOpen, setBackpackOpen] = useState(false);
+  const [barDragging, setBarDragging] = useState<string | null>(null);
   const showExpand = live && snap!.items.length > HOTBAR_SLOT_COUNT;
 
   if (!live) return null;
@@ -137,7 +138,7 @@ export function PlayerInventoryHotbar({ active }: { active: boolean }) {
 
   return (
     <>
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-end gap-1.5">
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-end gap-1.5">
         {Array.from({ length: HOTBAR_SLOT_COUNT }).map((_, i) => {
           const itemId = snap!.slots[i];
           const item = itemId ? itemById.get(itemId) : undefined;
@@ -146,9 +147,20 @@ export function PlayerInventoryHotbar({ active }: { active: boolean }) {
             <button
               key={i}
               onClick={() => playerInventory.selectSlot(i)}
+              draggable={!!item}
+              onDragStart={(e) => { if (item) { e.dataTransfer.setData('text/wb-item', item.itemId); setBarDragging(item.itemId); } }}
+              onDragEnd={() => setBarDragging(null)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const id = e.dataTransfer.getData('text/wb-item') || barDragging;
+                if (!id) return;
+                if (itemId && id !== itemId) playerInventory.swapSlotWithItem(i, id); // object onto object = switch
+                else if (!itemId) playerInventory.assignSlot(id, i);
+              }}
               className={`wb-btn w-16 h-20 flex flex-col items-center justify-center relative overflow-hidden ${selected ? 'wb-btn-yellow' : ''}`}
               style={{ opacity: item ? 1 : 0.4 }}
-              title={item ? `${item.name} (click to ${selected ? 'deselect' : 'hold'})` : 'Empty slot'}
+              title={item ? `${item.name} (click to ${selected ? 'deselect' : 'hold'}, drag to move)` : 'Empty slot'}
             >
               <span className="absolute top-0.5 left-1 text-[9px] text-white/50 font-bold">{i + 1}</span>
               {item ? (
@@ -174,7 +186,7 @@ export function PlayerInventoryHotbar({ active }: { active: boolean }) {
         )}
       </div>
       {backpackOpen && (
-        <PlayerBackpackOverlay snap={snap!} onClose={() => setBackpackOpen(false)} />
+        <PlayerBackpackOverlay snap={snap!} barDragging={barDragging} onBarDragging={setBarDragging} onClose={() => setBackpackOpen(false)} />
       )}
     </>
   );
@@ -182,20 +194,15 @@ export function PlayerInventoryHotbar({ active }: { active: boolean }) {
 
 // ─── the backpack (drag & drop items into the bar, Roblox-style) ───
 
-function PlayerBackpackOverlay({ snap, onClose }: { snap: InventorySnapshot; onClose: () => void }) {
+function PlayerBackpackOverlay({ snap, barDragging, onBarDragging, onClose }: {
+  snap: InventorySnapshot;
+  /** Item currently dragged out of the REAL hotbar below (the dialog has no hotbar of its own). */
+  barDragging: string | null;
+  onBarDragging: (id: string | null) => void;
+  onClose: () => void;
+}) {
   const [dragging, setDragging] = useState<string | null>(null);
   const itemById = new Map(snap.items.map((i) => [i.itemId, i]));
-
-  const assignToSlot = useCallback((itemId: string, slot: number | null) => {
-    playerInventory.assignSlot(itemId, slot);
-  }, []);
-
-  const drop = useCallback((slot: number) => {
-    if (dragging) {
-      assignToSlot(dragging, slot);
-      setDragging(null);
-    }
-  }, [dragging, assignToSlot]);
 
   return (
     <div className="absolute inset-0 z-40 bg-black/40 flex items-center justify-center" onClick={onClose}>
@@ -209,43 +216,11 @@ function PlayerBackpackOverlay({ snap, onClose }: { snap: InventorySnapshot; onC
           <button onClick={onClose} className="text-white/40 hover:text-white" title="Close"><X className="w-4 h-4" /></button>
         </div>
 
-        {/* the bar (drop targets) */}
-        <div className="flex items-center justify-center gap-1.5 mb-4 pb-3 border-b border-white/10">
-          {Array.from({ length: HOTBAR_SLOT_COUNT }).map((_, i) => {
-            const itemId = snap.slots[i];
-            const item = itemId ? itemById.get(itemId) : undefined;
-            return (
-              <div
-                key={i}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/wb-item') || dragging; if (id) assignToSlot(id, i); }}
-                onClick={() => { if (dragging) { drop(i); } }}
-                className={`wb-btn w-14 h-16 flex flex-col items-center justify-center cursor-pointer transition-colors ${dragging ? 'ring-2 ring-amber-400/70' : ''}`}
-                style={{ opacity: item ? 1 : 0.35 }}
-                title={item ? item.name : `Slot ${i + 1} — click a placed item to send it back, or drag an item here`}
-              >
-                <span className="text-[8px] text-white/40 self-start ml-1">{i + 1}</span>
-                {item ? (
-                  <>
-                    <InventoryItemPreview objects={playerInventory.getItemObjects(item.itemId)} size={36} />
-                    <span className="text-[8px] font-bold max-w-full truncate px-1">{item.name}</span>
-                    <span
-                      className="text-[8px] text-red-400/70 hover:text-red-300 mt-0.5"
-                      onClick={(e) => { e.stopPropagation(); assignToSlot(item.itemId, null); }}
-                      title="Remove from bar (back to backpack)"
-                    >remove</span>
-                  </>
-                ) : (
-                  <span className="text-[9px] text-white/25">drop here</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
         {/* the backpack grid */}
         <p className="text-[10px] text-white/40 mb-2">
-          {dragging ? 'Now click a bar slot above to place it.' : 'Drag an item onto a bar slot (or tap it, then tap a slot).'}
+          {dragging
+            ? 'Drop it on a slot in the bar below (or on another item to switch them).'
+            : 'Drag items to the hotbar below. Dropping one item onto another switches them.'}
         </p>
         <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
           {snap.items.map((item) => {
@@ -255,8 +230,19 @@ function PlayerBackpackOverlay({ snap, onClose }: { snap: InventorySnapshot; onC
               <div
                 key={item.itemId}
                 draggable
-                onDragStart={(e) => { e.dataTransfer.setData('text/wb-item', item.itemId); setDragging(item.itemId); }}
+                onDragStart={(e) => { e.dataTransfer.setData('text/wb-item', item.itemId); if (barDragging) onBarDragging(null); setDragging(item.itemId); }}
                 onDragEnd={() => setDragging(null)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  // Dropping a hotbar item onto a backpack item switches them:
+                  // the backpack item takes the slot, the hotbar item falls back.
+                  e.preventDefault();
+                  const id = e.dataTransfer.getData('text/wb-item') || barDragging;
+                  if (!id || id === item.itemId) return;
+                  const slot = playerInventory.slotOf(id);
+                  if (slot >= 0) playerInventory.swapSlotWithItem(slot, item.itemId);
+                  onBarDragging(null);
+                }}
                 onClick={() => setDragging(dragging === item.itemId ? null : item.itemId)}
                 className={`wb-btn p-2 flex flex-col items-center cursor-grab active:cursor-grabbing ${dragging === item.itemId ? 'ring-2 ring-amber-400' : ''}`}
               >

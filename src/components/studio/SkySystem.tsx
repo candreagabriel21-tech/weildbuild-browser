@@ -47,15 +47,15 @@ function nightFactor(timeOfDay: number): number {
 // is dark-blue, never black.
 
 export interface SkyLighting {
-  /** 0..1 — how "day" it is (smooth across the horizon band). */
+  /** 0..1 - how "day" it is (smooth across the horizon band). */
   dayFactor: number;
-  /** 0..1 — how high the moon is (smooth across the horizon band). */
+  /** 0..1 - how high the moon is (smooth across the horizon band). */
   moonFactor: number;
   /** Directional sun intensity (stud-lit at noon). */
   sunIntensity: number;
-  /** Directional moon intensity — like the sun, reduced. */
+  /** Directional moon intensity - like the sun, reduced. */
   moonIntensity: number;
-  /** Ambient intensity — blends to a moonlit night floor, never black. */
+  /** Ambient intensity - blends to a moonlit night floor, never black. */
   ambientIntensity: number;
   /** Hemisphere intensity (moonlit floor at night). */
   hemiIntensity: number;
@@ -278,7 +278,7 @@ function Sun() {
           opacity={fade}
         />
       </mesh>
-      {/* Directional light from the sun — smooth across the horizon band
+      {/* Directional light from the sun - smooth across the horizon band
           (pass 26: the old heightFactor * 1.8 clipped at 0 below the
           horizon with a hard pop at dawn/dusk). */}
       <directionalLight
@@ -331,7 +331,7 @@ function MoonInner() {
         />
       </mesh>
       {/* pass 26: moonlight is a DIRECTIONAL light like the sun, reduced
-          (the old pointLight was 350 studs away with a 600 range — it lit
+          (the old pointLight was 350 studs away with a 600 range - it lit
           nothing, which is why night was pitch black). Inside the follow
           group it gets retargeted exactly like the sun's light. */}
       <directionalLight
@@ -654,7 +654,7 @@ function AdaptiveLighting() {
 
   // pass 26: continuous sun/moon lighting (see computeSkyLighting). The
   // old code CLIFFED at sundown (up to 1.5 → 0.03) and cut the ambient to
-  // 12% — that double drop is why "objects are pure black when the sun is
+  // 12% - that double drop is why "objects are pure black when the sun is
   // gone". Now everything ramps across the horizon band and the ambient
   // blends to a moonlit-blue floor, so night is dark but readable.
   const lighting = computeSkyLighting(worldSettings.timeOfDay, worldSettings.ambientLightIntensity);
@@ -741,7 +741,7 @@ function DayNightCycle() {
 
   useFrame((_, delta) => {
     if (!worldSettings.dayNightEnabled) return;
-    // pass 26 (user request): the auto-cycle may only run in GAMES — test
+    // pass 26 (user request): the auto-cycle may only run in GAMES - test
     // play and published play. In the editor the stored time-of-day stays
     // frozen; stopPlayMode restores it, so a test session that runs from
     // midnight to noon leaves the project exactly at midnight.

@@ -629,13 +629,13 @@ function TeleporterParticle({ offset, boxSize, color, isOutward }: { offset: num
  * pass 17 (shared-texture-cache bug): useLoader returns the SAME cached
  * THREE.Texture instance for every part that shares a textureSet. The old
  * code mutated `.repeat.set(rx, ry)` on that shared texture, so the LAST
- * part to render won — a 4-stud block reusing the baseplate's brick
+ * part to render won - a 4-stud block reusing the baseplate's brick
  * texture overwrote the baseplate's 100×100 repeat with 4×4, making the
  * baseplate show one stretched 4×4 tile. We now clone the loaded textures
  * per-part inside useMemo so each part owns its own `.repeat` / `.offset`.
  * The clone shares the source image (TextureLoader cache) AND the GPU
  * upload (the WebGL backend keys GPU textures by source), so the cost is
- * one extra Texture wrapper per part — no re-fetch, no re-upload.
+ * one extra Texture wrapper per part - no re-fetch, no re-upload.
  */
 function useWorldPartTextures(textureSet: string, repeatX: number, repeatY: number) {
   const base = `/textures/${textureSet}`;
@@ -683,10 +683,10 @@ function useWorldPartTextures(textureSet: string, repeatX: number, repeatY: numb
  * by the caller), and the rest stay flat-coloured.
  *
  * pass 17 (tint, not replace): for surface materials (grass, brick, …)
- * only the normal + roughness maps are bound — NOT the albedo. The mesh's
+ * only the normal + roughness maps are bound - NOT the albedo. The mesh's
  * `color` therefore tints the surface, so a green-grass normal map on a
  * red ball renders as red grass with grass bumps (not black). The one
- * exception is the Wireframe material, whose albedo IS the grid texture —
+ * exception is the Wireframe material, whose albedo IS the grid texture -
  * it stays bound so the grid lines show, and `color` tints them.
  *
  * Split into FlatPartMaterial / TexturedPartMaterial so the useLoader hook
@@ -753,8 +753,8 @@ function WorldPartMaterial({
 /**
  * Rewrite a BoxGeometry's UV attribute so each of the 6 faces tiles the
  * texture in WORLD units (faceWidth/tile × faceHeight/tile) instead of the
- * default (0..1) per face. With uniform texture.repeat this is impossible —
- * one repeat value stretches some face — so the UVs themselves carry the
+ * default (0..1) per face. With uniform texture.repeat this is impossible -
+ * one repeat value stretches some face - so the UVs themselves carry the
  * per-face tiling. Result: a 20×1×2 wall shows ~20 tiles along its long
  * face and ~1 tile on the short face, all square in world space (no
  * stretching). This is the "textures stretch uglily on stretched blocks"
@@ -857,7 +857,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   const baseOpacity = matOpacity !== undefined ? matOpacity : 1;
   const opacity = baseOpacity * (1 - transparency);
   // pass 18: Neon (emissiveMatchesColor) glows in the part's own colour at
-  // full intensity (2.0, matching the studio editor) — the old 0.5 was too
+  // full intensity (2.0, matching the studio editor) - the old 0.5 was too
   // dim and the fixed-red emissive made every Neon part read as red-ish
   // pink. Other emissive materials (none currently) fall back to finalColor.
   const emissiveMatchesColor = !!MATERIAL_EMISSIVE_MATCHES_COLOR[mat];
@@ -870,7 +870,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
 
   // pass 17: PBR texture set for the standard shapes. The Wireframe
   // material now renders via the wireframe_grid texture (a baked baseplate
-  // grid) instead of the built-in `wireframe` flag — that flag drew
+  // grid) instead of the built-in `wireframe` flag - that flag drew
   // triangle outlines, not a grid.
   // pass 24: the albedo is now a greyscale DETAIL map for every textured
   // material (the part's `color` is the only hue source - grass on a white
@@ -883,7 +883,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   const useAlbedo = !!textureSet;
   // Tile size in world studs. Fixed override (e.g. wireframe = 10) wins;
   // otherwise grow with the part's longest axis. pass 20 doubled every
-  // surface tile (the owner: "textures too small, make them double") — the
+  // surface tile (the owner: "textures too small, make them double") - the
   // floor is now 2 studs/tile and the cap 4, so a small block shows 2× bigger
   // tiles than pass 19's 1-stud floor and a huge wall caps at 4× instead of 2×.
   const tileStuds = useMemo(() => {
@@ -899,7 +899,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
   // pass 21: wedge / corner_wedge / ramp join the box-like set - their
   // builders bake planar per-face UVs (applyPlanarFaceUVs), so their repeat
   // must stay (1,1) too, and they need the tileStuds input.
-  // v7.5: UI part text label (Button/Sign/Panel — falls back to "").
+  // v7.5: UI part text label (Button/Sign/Panel - falls back to "").
   const label = typeof (merged as any).label === "string" ? (merged as any).label : "";
   const isBoxLike = merged.shape_type === "block" || merged.shape_type === "spawn_point" ||
     merged.shape_type === "wedge" || merged.shape_type === "corner_wedge" || merged.shape_type === "ramp" ||
@@ -1053,7 +1053,7 @@ function WorldPrimitive({ primitive, doorOpen, onClick, runtimeState }: { primit
       return <mesh position={[x, y, z]} castShadow rotation={[rx, ry, rz]} onClick={handleClick} geometry={cornerWedgeGeo}><Suspense fallback={<meshStandardMaterial {...stdMatProps} color={finalColor} />}><WorldPartMaterial textureSet={textureSet} repeatX={textureRepeat.x} repeatY={textureRepeat.y} useAlbedo={useAlbedo} {...stdMatProps} /></Suspense></mesh>;
     case "spawn_point":
       // Spawn points render only the SpawnMarker (a tiny custom glowing
-      // object), NOT a square block — pass 17 briefly added a textured
+      // object), NOT a square block - pass 17 briefly added a textured
       // block underneath; the owner reverted that decision. Textures do
       // NOT apply to spawn points.
       return <group position={[x, y, z]} onClick={handleClick}><SpawnMarker /></group>;

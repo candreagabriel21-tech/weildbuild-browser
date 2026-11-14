@@ -1,19 +1,19 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// WeluCodeEditor — the WeLua tab of the Code dialog (v7.5 restyle)
+// WeluCodeEditor - the WeLua tab of the Code dialog (v7.5 restyle)
 // ═══════════════════════════════════════════════════════════════════
 // A real code editor for WeLua (Lua): a script list per object (or game
 // scripts when nothing is selected), syntax HIGHLIGHTED editing with
 // line numbers, live syntax checking (the actual WeLua parser), a
-// pasteable API reference and examples — and a big friendly EXIT
+// pasteable API reference and examples - and a big friendly EXIT
 // button, because "how do I leave" should never be a puzzle.
 //
 // Scripts are stored on the part (StudioPart.weluScripts) / the game
 // (gameWeluScripts) and run in play mode via the WeLua runtime.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Braces, Plus, Trash2, Power, BookOpen, Sparkles, FileCode2, LogOut, Wand2, CircleCheck, CircleAlert } from 'lucide-react';
+import { Braces, Plus, Trash2, Power, BookOpen, FileCode2, LogOut, CircleCheck, CircleAlert } from 'lucide-react';
 import { useStudioStore, isPart, StudioPart } from '@/lib/studio-store';
 import { WeluScript, createWeluScript, WELU_API_REFERENCE, WELU_EXAMPLES } from '@/lib/welu/welu-types';
 import { checkLuaSyntax } from '@/lib/welu/lua-parser';
@@ -22,7 +22,7 @@ import { checkLuaSyntax } from '@/lib/welu/lua-parser';
 // One tokenizer pass: comments → strings → numbers → keywords → the
 // welu world API + stdlib. Everything is HTML-escaped before wrapping.
 const LUA_TOKEN_RE =
-  /(--\[\[[\s\S]*?\]\]|--[^\n]*)|(\[\[[\s\S]*?\]\]|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|\b(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b(welu|print|pairs|ipairs|tostring|tonumber|type|pcall|xpcall|select|next|unpack|math|table|string|os|self)\b/g;
+  /(--\[\[[\s\S]*?\]\]|--[^\n]*)|(\[\[[\s\S]*?\]\]|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|\b(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b(welu|print|pairs|ipairs|tostring|tonumber|type|pcall|xpcall|select|next|unpack|math|table|string|os|self|spawn|after|every|distance|magnitude|moveTowards|lerp|hud)\b/g;
 
 const HL_CLASSES: Record<string, string> = {
   comment: 'text-[#6a9955] italic',
@@ -218,7 +218,7 @@ export function WeluCodeEditor({
         >
           <Plus className="w-3 h-3" /> New
         </button>
-        {/* THE EXIT BUTTON — applies your scripts and leaves the editor */}
+        {/* THE EXIT BUTTON - applies your scripts and leaves the editor */}
         <button
           onClick={onClose}
           className="wb-btn wb-btn-yellow"
@@ -272,7 +272,7 @@ export function WeluCodeEditor({
 
           {/* examples */}
           <div className="mt-3 px-2 pt-2" style={{ borderTop: '1px solid var(--wb-border-subtle)' }}>
-            <p className="text-[9px] uppercase tracking-wider font-bold mb-1 flex items-center gap-1" style={{ color: 'var(--wb-text-muted)' }}><Wand2 className="w-3 h-3" /> Examples (click to add)</p>
+            <p className="text-[9px] uppercase tracking-wider font-bold mb-1" style={{ color: 'var(--wb-text-muted)' }}>Examples</p>
             {WELU_EXAMPLES.map((ex) => (
               <div
                 key={ex.title}
@@ -284,7 +284,7 @@ export function WeluCodeEditor({
                 className="mb-1 px-2 py-1.5 text-[10px] cursor-pointer transition-all wb-nav-btn"
                 title={ex.code}
               >
-                <Sparkles className="w-3 h-3 inline mr-1 -mt-0.5" />{ex.title}
+                {ex.title}
               </div>
             ))}
           </div>

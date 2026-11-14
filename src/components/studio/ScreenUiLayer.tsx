@@ -1,13 +1,14 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// ScreenUiLayer — StarterUI: 2D screen elements (v7.6)
+// ScreenUiLayer - StarterUI: 2D screen elements (v7.7)
 // ═══════════════════════════════════════════════════════════════════
 // Renders every isScreenUi part as a real 2D element on an overlay
 // (absolutely positioned over the canvas container, pointer-events on).
 //
 // EDIT mode: click to select (syncs with the 3D selection), drag the
-// body to move, drag the corner handle to resize (one undo entry per
+// body to move, drag the corner handle to resize, and with the Rotate
+// tool active drag the top handle to rotate (one undo entry per
 // gesture via beginTransformGesture/endTransformGesture). Delete key
 // and the explorer trash work because these are ordinary parts.
 //
@@ -15,14 +16,26 @@
 // part click does (WeildCode when_clicked rules + WeLua welu.onClick).
 // Elements are read-only (no drag/resize) while playing.
 //
-// Rects are normalized (0..1 of the container) so layouts scale with
-// the window. Colors follow the part color; labels are plain DOM text.
+// SIZING (v7.7): the CENTER position stays normalized (0..1 of the
+// container = "position on the screen"), but the SIZE is in absolute
+// DESIGN PIXELS (rect.w * 1280, rect.h * 720). That is what keeps a
+// button the same physical size in the studio viewport and in the
+// published game player - the old version scaled both axes with the
+// container, so the same element rendered bigger or stretched in the
+// game window. Rotation is in degrees (screenRotation).
+//
+// Layers (uiLayer, higher renders on top) and corner style
+// (uiCorner: "sharp" | "rounded") come from the properties panel.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStudioStore, isPart, StudioPart } from '@/lib/studio-store';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
 import { weluRuntime } from '@/lib/welu/welu-runtime';
 import { reportClick } from '@/lib/netcode-bridge';
+
+/** Design space: rect.w/h are stored as fractions of this. */
+export const UI_DESIGN_W = 1280;
+export const UI_DESIGN_H = 720;
 
 /** One 2D element. Play mode adds nothing; edit mode adds chrome. */
 function ScreenElement({ part, playing, container }: {
@@ -31,17 +44,26 @@ function ScreenElement({ part, playing, container }: {
   container: React.RefObject<HTMLDivElement | null>;
 }) {
   const selected = useStudioStore((s) => s.selectedIds.includes(part.id));
+  const activeTool = useStudioStore((s) => s.activeTool);
   const [dragging, setDragging] = useState(false);
   const gestureRef = useRef(false);
 
   const rect = part.screenRect ?? { x: 0.5, y: 0.5, w: 0.18, h: 0.08 };
+  const rotation = part.screenRotation ?? 0;
+  const layer = part.uiLayer ?? 0;
   const label = part.label ?? '';
+  const pxW = Math.max(24, rect.w * UI_DESIGN_W);
+  const pxH = Math.max(16, rect.h * UI_DESIGN_H);
+  const isText = part.type === 'Text';
+  const sharp = part.uiCorner === 'sharp';
   const style: React.CSSProperties = {
     position: 'absolute',
     left: `${(rect.x - rect.w / 2) * 100}%`,
     top: `${(rect.y - rect.h / 2) * 100}%`,
-    width: `${rect.w * 100}%`,
-    height: `${rect.h * 100}%`,
+    width: pxW,
+    height: pxH,
+    transform: rotation ? `rotate(${rotation}deg)` : undefined,
+    zIndex: 100 + layer,
     // the element opts into pointer events (its container passes them through)
     pointerEvents: 'auto',
   };
@@ -110,7 +132,7 @@ function ScreenElement({ part, playing, container }: {
     window.addEventListener('pointerup', onUp);
   }, [playing, part.id, rect, container]);
 
-  // ── resize: corner handle ──
+  // ── resize: corner handle (the Resize tool for UI elements) ──
   const onPointerDownHandle = useCallback((e: React.PointerEvent) => {
     e.stopPropagation();
     const el = container.current;
@@ -120,8 +142,8 @@ function ScreenElement({ part, playing, container }: {
     const startRect = { ...rect };
     let resized = false;
     const onMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startPx.x) / box.width;
-      const dy = (ev.clientY - startPx.y) / box.height;
+      const dx = ((ev.clientX - startPx.x) / box.width) * UI_DESIGN_W;
+      const dy = ((ev.clientY - startPx.y) / box.height) * UI_DESIGN_H;
       if (!resized) {
         resized = true;
         startGesture();
@@ -129,8 +151,8 @@ function ScreenElement({ part, playing, container }: {
       useStudioStore.getState().updateObject(part.id, {
         screenRect: {
           ...startRect,
-          w: Math.min(1, Math.max(0.04, startRect.w + dx)),
-          h: Math.min(1, Math.max(0.03, startRect.h + dy)),
+          w: Math.max(0.02, startRect.w + dx / UI_DESIGN_W),
+          h: Math.max(0.015, startRect.h + dy / UI_DESIGN_H),
         },
       } as any);
     };
@@ -143,14 +165,51 @@ function ScreenElement({ part, playing, container }: {
     window.addEventListener('pointerup', onUp);
   }, [part.id, rect, container]);
 
-  // look per type: Button = chunky rounded, Sign = banner, Panel = plate
+  // ── rotate: top handle, visible when the Rotate tool is active ──
+  const onPointerDownRotate = useCallback((e: React.PointerEvent) => {
+    e.stopPropagation();
+    const el = container.current;
+    if (!el) return;
+    const box = el.getBoundingClientRect();
+    // rotation pivot = the element's center, in screen px
+    const cx = box.left + rect.x * box.width;
+    const cy = box.top + rect.y * box.height;
+    const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+    const startRot = rotation;
+    let rotated = false;
+    startGesture();
+    const onMove = (ev: PointerEvent) => {
+      const angle = Math.atan2(ev.clientY - cy, ev.clientX - cx) * (180 / Math.PI);
+      let next = startRot + (angle - startAngle);
+      if (ev.shiftKey) next = Math.round(next / 15) * 15; // shift = 15 degree steps
+      next = ((Math.round(next) % 360) + 360) % 360;
+      useStudioStore.getState().updateObject(part.id, { screenRotation: next } as any);
+      rotated = true;
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (!rotated) endGesture();
+      endGesture();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, [part.id, rect.x, rect.y, rotation, container]);
+
+  // look per type: Button = chunky, Sign = banner, Panel = plate, Text = bare text
   const base = 'absolute inset-0 flex items-center justify-center overflow-hidden user-select-none';
-  const look =
-    part.type === 'Button'
-      ? 'rounded-xl border-b-4'
+  const radius = sharp ? 'rounded-none' : '';
+  const look = isText
+    ? ''
+    : part.type === 'Button'
+      ? `${sharp ? 'rounded-none' : 'rounded-xl'} border-b-4`
       : part.type === 'Sign'
-        ? 'rounded-md border-2'
-        : 'rounded-lg border';
+        ? `${sharp ? 'rounded-none' : 'rounded-md'} border-2`
+        : `${sharp ? 'rounded-none' : 'rounded-lg'} border`;
+
+  // font: fixed pixel size driven by the element's design-px box (no vw,
+  // so the text-to-element proportion is identical in studio and game)
+  const fontPx = Math.round(Math.min(Math.max(10, pxH * 0.42), (pxW / Math.max(4, label.length)) * 1.6, 64));
 
   return (
     <div
@@ -162,23 +221,25 @@ function ScreenElement({ part, playing, container }: {
       <div
         className={`${base} ${look} transition-shadow`}
         style={{
-          backgroundColor: part.color,
+          backgroundColor: isText ? 'transparent' : part.color,
           borderColor: part.type === 'Button' ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.35)',
           opacity: part.transparency > 0 ? Math.max(0.1, 1 - part.transparency) : 1,
           cursor: playing ? 'pointer' : dragging ? 'grabbing' : 'grab',
           boxShadow: selected
-            ? '0 0 0 2px #a3e635, 0 4px 14px rgba(0,0,0,0.35)'
-            : dragging
-              ? '0 6px 18px rgba(0,0,0,0.4)'
-              : '0 2px 8px rgba(0,0,0,0.25)',
+            ? '0 0 0 2px #4a86e8'
+            : isText
+              ? 'none'
+              : dragging
+                ? '0 6px 18px rgba(0,0,0,0.4)'
+                : '0 2px 8px rgba(0,0,0,0.25)',
         }}
       >
         <span
           className="px-2 text-center leading-tight font-bold"
           style={{
-            color: '#ffffff',
-            textShadow: '0 1px 2px rgba(0,0,0,0.6)',
-            fontSize: `clamp(10px, ${Math.max(rect.w, 0.08) * 3.2}vw, 42px)`,
+            color: isText ? part.color : '#ffffff',
+            textShadow: isText ? 'none' : '0 1px 2px rgba(0,0,0,0.6)',
+            fontSize: fontPx,
           }}
         >
           {label}
@@ -189,7 +250,15 @@ function ScreenElement({ part, playing, container }: {
         <div
           onPointerDown={onPointerDownHandle}
           title="Drag to resize"
-          className="absolute -right-1 -bottom-1 w-3.5 h-3.5 rounded-sm bg-lime-400 border-2 border-[#0f1522] cursor-nwse-resize opacity-0 group-hover:opacity-100 transition-opacity"
+          className="absolute -right-1 -bottom-1 w-3.5 h-3.5 rounded-sm bg-[#4a86e8] border-2 border-[#23272a] cursor-nwse-resize opacity-0 group-hover:opacity-100 transition-opacity"
+        />
+      )}
+      {/* rotate handle (edit mode, Rotate tool active) */}
+      {!playing && activeTool === 'Rotate' && (
+        <div
+          onPointerDown={onPointerDownRotate}
+          title="Drag to rotate (hold Shift for 15 degree steps)"
+          className="absolute left-1/2 -top-5 -translate-x-1/2 w-4 h-4 rounded-full bg-[#f0ad4e] border-2 border-[#23272a] cursor-grab opacity-0 group-hover:opacity-100 transition-opacity"
         />
       )}
     </div>
@@ -209,7 +278,7 @@ export function ScreenUiLayer({ playing = false }: { playing?: boolean }) {
   const uiParts = useMemo(() => {
     const out: StudioPart[] = [];
     objects.forEach((obj) => {
-      if (isPart(obj) && obj.isScreenUi) out.push(obj);
+      if (isPart(obj) && obj.isScreenUi && obj.showInWorld !== false) out.push(obj);
     });
     return out;
   }, [objects]);

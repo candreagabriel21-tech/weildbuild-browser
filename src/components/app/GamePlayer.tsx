@@ -891,7 +891,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     }
     // v7.4: chat events also fire LOCALLY (the gamehost fires them for
     // everyone; this makes the player's own onChat rules/scripts run with
-    // zero latency — and works in singleplayer/Test Play too).
+    // zero latency - and works in singleplayer/Test Play too).
     try { weildCodeEngine.handleChatMessage(user.username, moderated); } catch { /* never break chat */ }
     try { weluRuntime.handleChat(user.username, moderated); } catch { /* never break chat */ }
     setChatInput("");
@@ -1378,7 +1378,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
              embedded combat / NPC / inventory systems for the tagged
              game. Normal (user-built) games have no game_mode, so this
              is undefined and the play viewport behaves exactly as before. */
-          gameMode={game.game_mode}
+          gameMode={game.game_mode ?? (game.studioState as { gameMode?: 'build-to-survive' | 'tower-sword-fight' | null } | undefined)?.gameMode ?? undefined}
         />
 
       {/* HUD - Game info top-left */}

@@ -1,32 +1,32 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// EditorCameraRig (pass 26, fixed in 26.1) — the camera is your head
+// EditorCameraRig (pass 26, fixed in 26.1) - the camera is your head
 // ═══════════════════════════════════════════════════════════════════
 // Replaces OrbitControls. The camera IS the player's head (AvatarHead:
 // skin color + face decal) sitting at the camera position, rotated to
-// face wherever you look — invisible from your own viewpoint (you are
+// face wherever you look - invisible from your own viewpoint (you are
 // inside it), exactly the shape multiplayer needs later.
 //
-//   • WASD — move relative to where you look
-//   • Arrow Keys — also move, EXCEPT while an object is selected: then
+//   • WASD - move relative to where you look
+//   • Arrow Keys - also move, EXCEPT while an object is selected: then
 //     ArrowUp/ArrowDown reorder the selection in the explorer instead
 //     (the user's tree-reorder shortcut).
-//   • Space / Shift — fly straight up / straight down
-//   • Left drag — look around (drag up = look down, drag down = look up —
+//   • Space / Shift - fly straight up / straight down
+//   • Left drag - look around (drag up = look down, drag down = look up -
 //     the user's requested convention, pass 26.1)
-//   • Right drag — pan diagonally (screen-space left/right/up/down)
-//   • Wheel — move forward/backwards along the view
-//   • Pinch (touch) — two fingers on the canvas zoom along the view
-//     (spread = pull back, pinch together = push in — same direction as
+//   • Right drag - pan diagonally (screen-space left/right/up/down)
+//   • Wheel - move forward/backwards along the view
+//   • Pinch (touch) - two fingers on the canvas zoom along the view
+//     (spread = pull back, pinch together = push in - same direction as
 //     the play camera's zoom, pass 27)
-//   • Focus (F on a selection) — ONE-SHOT (pass 26.1): glide close to the
-//     object and end up facing it. No lock, no orbit mode — afterwards
+//   • Focus (F on a selection) - ONE-SHOT (pass 26.1): glide close to the
+//     object and end up facing it. No lock, no orbit mode - afterwards
 //     you are back in normal free-fly.
-//   • Axis gizmo (pass 27) — clicking X/Y/Z TURNS the camera to look
+//   • Axis gizmo (pass 27) - clicking X/Y/Z TURNS the camera to look
 //     along that axis and NOTHING else: the position never moves (drei's
 //     built-in tween re-seated the camera on a sphere around the
-//     controls target — that was the "clicking XYZ shifts and glitches"
+//     controls target - that was the "clicking XYZ shifts and glitches"
 //     report). The rig owns the turn as a short eased yaw/pitch
 //     animation, so there is no external camera writer to fight.
 //
@@ -34,14 +34,14 @@
 //   • The camera ORIENTATION is absorbed as a full quaternion: while an
 //     external animation moves the camera (the axis gizmo's tween), the
 //     rig stands down for that frame instead of re-projecting yaw/pitch
-//     onto a mid-tween (possibly rolled) orientation — that fight was the
+//     onto a mid-tween (possibly rolled) orientation - that fight was the
 //     "XYZ axis is bugged when clicking" report.
 //   • `minPolarAngle` exists on the rig object so drei's GizmoHelper
 //     recognizes it as orbit-style and RESETS camera.up after its tween.
 //   • Presses in the bottom-right corner (the axis gizmo) never start a
 //     look-drag.
 //   • The camera state survives remounts in a module-level cache (Test
-//     Play unmounts the editor canvas) — re-entering the editor no longer
+//     Play unmounts the editor canvas) - re-entering the editor no longer
 //     snaps you to the default "looking down at the baseplate" view.
 //
 // Compatibility: TransformControls, the face-resize handles,
@@ -66,7 +66,7 @@ const MOVE_SMOOTHING = 12; // velocity approach rate (1/s)
 const DOLLY_STUDS_PER_WHEEL_UNIT = 0.03; // wheel dolly (forward/backwards)
 const FOCUS_FLY_SECONDS = 0.35;
 /** Pinch zoom (touch): studs travelled per unit of pinch ratio. One
- *  "spread to 2×" gesture moves ~60 studs — multiplicative, map-like. */
+ *  "spread to 2×" gesture moves ~60 studs - multiplicative, map-like. */
 const PINCH_DOLLY_STUDS = 60;
 /** Duration of the axis-gizmo look turn. */
 const TURN_SECONDS = 0.25;
@@ -92,7 +92,7 @@ function groupCenter(objects: Map<string, StudioObject>, id: string): THREE.Vect
 
 // ─── Session camera cache (pass 26.1) ───
 // Test Play unmounts the editor canvas; without this, remounting reset
-// the view to the default "high above the baseplate, looking down" shot —
+// the view to the default "high above the baseplate, looking down" shot -
 // the "when you're looking up and enter first person, it looks down"
 // report. Module scope, so it survives unmount/remount within the tab.
 const sessionCamera = {
@@ -108,7 +108,7 @@ interface RigState {
   pitch: number;
   vel: THREE.Vector3;
   keys: Set<string>;
-  /** Only the pointer that STARTED the drag drives it — with a second
+  /** Only the pointer that STARTED the drag drives it - with a second
    *  finger on the canvas every pointermove used to steer the look. */
   drag: null | { button: 0 | 2; pointerId: number; lastX: number; lastY: number };
   /** The one-shot focus glide (F key): position + orientation eased over
@@ -121,7 +121,7 @@ interface RigState {
     toQuat: THREE.Quaternion;
   };
   /** The axis-gizmo look turn (pass 27): yaw/pitch eased over
-   *  TURN_SECONDS. Orientation ONLY — the position never moves. */
+   *  TURN_SECONDS. Orientation ONLY - the position never moves. */
   turnAnim: null | {
     t: number;
     fromYaw: number;
@@ -158,7 +158,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
   const headRef = useRef<THREE.Group>(null);
 
   // Ref state, initialized lazily INSIDE the callbacks (never read
-  // during render — the react-hooks/refs rule).
+  // during render - the react-hooks/refs rule).
   const stRef = useRef<RigState | null>(null);
 
   // ── The controls object (OrbitControls-shaped surface) ──
@@ -169,7 +169,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     target: new THREE.Vector3(),
     minPolarAngle: 0,
     /** Axis-gizmo click: turn to look along a WORLD direction. The
-     *  position is never touched — this is the whole point of pass 27
+     *  position is never touched - this is the whole point of pass 27
      *  (drei's tween used to re-seat the camera around its target). */
     lookAlong: (x: number, y: number, z: number) => {
       const st = stRef.current;
@@ -185,7 +185,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       };
     },
     update: (_delta?: number) => {
-      /* nothing to update — the rig drives the camera in useFrame */
+      /* nothing to update - the rig drives the camera in useFrame */
     },
   }), []);
 
@@ -217,7 +217,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       if (isTyping() || e.ctrlKey || e.metaKey || e.altKey) return;
       if (!isCameraKey(e.code)) return;
       // pass 26.1: with a selection, the vertical arrows belong to the
-      // explorer's move-up/down-in-tree shortcut — don't move the camera.
+      // explorer's move-up/down-in-tree shortcut - don't move the camera.
       if (e.code.startsWith('Arrow') && useStudioStore.getState().selectedIds.length > 0) return;
       st.keys.add(e.code);
       if (st.focusAnim) st.focusAnim = null; // input cancels the focus glide
@@ -341,7 +341,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       if (canvasTouches.size < 2) pinchDist = null;
       if (st.drag && e.pointerId !== st.drag.pointerId) return;
       st.drag = null;
-      // A lifted pinch may leave one finger — hand it the look role so
+      // A lifted pinch may leave one finger - hand it the look role so
       // the user keeps looking without lifting and re-touching.
       if (canvasTouches.size === 1) {
         const first = canvasTouches.entries().next().value;
@@ -407,11 +407,11 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
 
     // ── Absorb external camera moves (the axis gizmo tweens the camera
     //    directly). If someone else moved/rotated it since our last
-    //    write, adopt the new transform AND STAND DOWN this frame —
+    //    write, adopt the new transform AND STAND DOWN this frame -
     //    writing our own yaw/pitch projection mid-tween used to fight
     //    the tween (rolled intermediates) and left the view wrong.
-    //    (pass 27: the gizmo no longer tweens the camera — our own
-    //    turnAnim/focusAnim own every frame while animating — but the
+    //    (pass 27: the gizmo no longer tweens the camera - our own
+    //    turnAnim/focusAnim own every frame while animating - but the
     //    absorb stays as a safety net for any future external writer.)
     const externalMove = !st.focusAnim && !st.turnAnim
       && (!camera.position.equals(st.wrotePos) || !camera.quaternion.equals(st.wroteQuat));
@@ -423,7 +423,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       st.vel.set(0, 0, 0);
     }
 
-    // ── Focus requests (F on a selection) — pass 26.1: ONE-SHOT glide:
+    // ── Focus requests (F on a selection) - pass 26.1: ONE-SHOT glide:
     //    come close to the object and end up facing it, then free-fly.
     const req = useStudioStore.getState().cameraFocusRequest;
     if (req && req.nonce !== st.lastFocusNonce) {
@@ -447,7 +447,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
         if (dir.lengthSq() < 0.001) dir.set(1, 0.6, 1);
         dir.normalize();
         const toPos = center.clone().addScaledVector(dir, dist);
-        // Face the object (standard up — roll-free, like the gizmo).
+        // Face the object (standard up - roll-free, like the gizmo).
         _m4.lookAt(toPos, center, _worldUp);
         st.focusAnim = {
           t: 0,
@@ -483,7 +483,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
         st.focusAnim = null;
       }
     } else if (externalMove) {
-      // An external animation owns the camera this frame — already
+      // An external animation owns the camera this frame - already
       // absorbed above; do not write anything back.
     } else {
       // ── Axis-gizmo look turn (pass 27): animate yaw/pitch ONLY. The

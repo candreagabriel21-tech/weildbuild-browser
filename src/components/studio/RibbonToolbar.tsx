@@ -298,7 +298,7 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
         <PopupCard className="py-2 min-w-[180px] !p-0" onClose={onClose} triggerRef={triggerRef}>
           <div className="px-4 pb-2 border-b border-white/5">
             <span className="text-[10px] text-indigo-400 font-semibold">Insert Part</span>
-            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view. Buttons, Text and Panels go straight to StarterUI (2D).</span>
+            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view. Buttons, Text, Signs and Panels go straight to StarterUI (2D). Text is bare text with no card behind it.</span>
           </div>
           {([
             { type: 'Block' as const, icon: <Box className="w-4 h-4" style={{color: '#4ff7f5'}} />, label: 'Block' },
@@ -307,8 +307,9 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
             { type: 'Cylinder' as const, icon: <Cylinder className="w-4 h-4" style={{color: '#37e62e'}} />, label: 'Cylinder' },
             { type: 'Spawn' as const, icon: <MapPin className="w-4 h-4" style={{color: '#4a90d9'}} />, label: 'Spawn' },
             { type: 'Button' as const, icon: <SquareMousePointer className="w-4 h-4" style={{color: '#f0ad4e'}} />, label: 'Button' },
-            { type: 'Sign' as const, icon: <Type className="w-4 h-4" style={{color: '#e7e5e4'}} />, label: 'Text' },
+            { type: 'Sign' as const, icon: <Type className="w-4 h-4" style={{color: '#e7e5e4'}} />, label: 'Sign' },
             { type: 'Panel' as const, icon: <Frame className="w-4 h-4" style={{color: '#8b7bff'}} />, label: 'Panel' },
+            { type: 'Text' as const, icon: <Type className="w-4 h-4" style={{color: '#ffffff'}} />, label: 'Text' },
           ]).map((item) => (
             <button
               key={item.type}
@@ -3810,7 +3811,7 @@ export function RibbonToolbar() {
               <ToggleSetting icon={<Magnet className="w-3.5 h-3.5" />} label="Toggle Snapping" active={snapToGrid} onClick={() => setSnapToGrid(!snapToGrid)} />
               {/* v1.2: typeable snap unit. pass 26 (user request): the
                   field can be EMPTIED while typing and accepts 0 (0 = no
-                  snapping — free movement/placement; every snap site treats
+                  snapping - free movement/placement; every snap site treats
                   a zero step as a no-op). Range [0, 100]. Hold G while
                   dragging to invert the snap setting. */}
               <SnapUnitInput />

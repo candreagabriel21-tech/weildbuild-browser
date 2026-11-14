@@ -1,12 +1,12 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// PartLabelMesh — text labels on parts (UI parts: Button / Sign / Panel)
+// PartLabelMesh - text labels on parts (UI parts: Button / Sign / Panel)
 // ═══════════════════════════════════════════════════════════════════
 // Renders the part's label as a canvas texture on TWO planes (front and
 // back) along the part's thinnest axis, so a rotated part still reads.
 // Self-contained: the text is rasterized with the browser's own font
-// stack into a <canvas> — no font files, no network, works offline.
+// stack into a <canvas> - no font files, no network, works offline.
 //
 // Used by Viewport3D's PartMesh (studio + Test Play + GamePlayer) and
 // GameWorld (the published-game renderer). Children of the part's mesh
@@ -44,7 +44,7 @@ function makeLabelTexture(label: string): THREE.CanvasTexture | null {
     }
   }
   if (current) lines.push(current);
-  const shown = lines.slice(0, 3); // cap at 3 lines — a sign is not a book
+  const shown = lines.slice(0, 3); // cap at 3 lines - a sign is not a book
   if (shown.length < lines.length) shown[shown.length - 1] += '…';
 
   const scale = shown.length === 1 ? 1 : shown.length === 2 ? 0.72 : 0.55;

@@ -45,6 +45,8 @@ const PART_TYPE_MAP: Record<PartType, PrimitiveData['shape_type']> = {
   Button: 'button',
   Sign: 'sign',
   Panel: 'panel',
+  // v7.7: Text has no legacy primitive; the closest server shape is a sign.
+  Text: 'sign',
 };
 
 /**
@@ -443,7 +445,7 @@ export default function WeildCreateStudio({
 
   // AUTOSAVE (pass 26): the old 30s single-slot autosave (which silently
   // overwrote the current draft, manual saves included) is gone. The
-  // rotating Auto-Saves — AutoSave-1..5, every auto-save interval — are
+  // rotating Auto-Saves - AutoSave-1..5, every auto-save interval - are
   // owned by AutoSaveManager inside StudioLayout, so they run on every
   // route that mounts the studio. Manual saves are never auto-overwritten.
 
@@ -540,7 +542,7 @@ export default function WeildCreateStudio({
 
   const handleSave = useCallback(async () => {
     if (guestSaving) return;
-    // pass 26 (user request): the Save button NEVER publishes — everyone
+    // pass 26 (user request): the Save button NEVER publishes - everyone
     // gets the named-draft popup (the guest behavior). Publishing stays a
     // separate, explicit action (File > Publish / the Publish dialog).
     const s = useStudioStore.getState();

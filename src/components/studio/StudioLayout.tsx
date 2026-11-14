@@ -68,7 +68,7 @@ function PerformanceHud() {
 // ─── pass 26: rotating Auto-Saves (AutoSave-1..5) ───
 // Every auto-save interval (Settings → Editor, default 5 minutes, 0 = off)
 // the world is snapshotted into the next rotating slot: the first empty
-// one, else the OLDEST — exactly the user's spec ("maximum is 5 auto-saves
+// one, else the OLDEST - exactly the user's spec ("maximum is 5 auto-saves
 // before they start to over-write each other"). Skips play/simulation and
 // empty worlds, and skips ticks where nothing changed, so idle sessions
 // don't burn slots.
@@ -122,9 +122,13 @@ function TestPlayView() {
     return [sp.x, sp.y, sp.z];
   });
 
+  // v7.7: an imported .wbworld can carry a built-in game mode - Test Play
+  // then runs the matching manager (Build to Survive / Tower Sword Fight).
+  const gameMode = useStudioStore((s) => s.gameMode);
+
   return (
     <div className="w-full h-full relative">
-      <StudioPlayViewport spawnPosition={spawnPosition} animationsEnabled />
+      <StudioPlayViewport spawnPosition={spawnPosition} animationsEnabled gameMode={gameMode ?? undefined} />
     </div>
   );
 }

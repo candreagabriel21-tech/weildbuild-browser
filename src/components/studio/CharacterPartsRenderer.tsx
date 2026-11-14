@@ -30,7 +30,7 @@ import { weildCodeEngine } from '@/lib/weildcode-engine';
 import { weluRuntime } from '@/lib/welu/welu-runtime';
 
 /**
- * useCharPartTextures — same per-part clone pattern as Viewport3D's
+ * useCharPartTextures - same per-part clone pattern as Viewport3D's
  * usePartTextures: useLoader returns ONE cached THREE.Texture per URL, so
  * every character part sharing a material would share the same `.repeat`.
  * Cloning per-part gives each part its own `.repeat` (the image + GPU
@@ -75,9 +75,9 @@ function useCharPartTextures(textureSet: string, repeatX: number, repeatY: numbe
 }
 
 /**
- * CharTexturedPartMaterial — the textured branch of a character body part's
+ * CharTexturedPartMaterial - the textured branch of a character body part's
  * material. Surface materials bind only normal + roughness (so `color` tints
- * the surface — green grass on a red arm = red grass); the Wireframe
+ * the surface - green grass on a red arm = red grass); the Wireframe
  * material binds the albedo too (the grid IS the point).
  */
 function CharTexturedPartMaterial({
@@ -407,7 +407,7 @@ function CharacterPartMesh({
   );
   const partColor = useMemo(() => new THREE.Color(effectiveColor), [effectiveColor]);
   // pass 18: Neon (emissiveMatchesColor) glows in the part's own colour, not
-  // the fixed #FF4444 red — so a blue Neon body part glows blue.
+  // the fixed #FF4444 red - so a blue Neon body part glows blue.
   const emissiveColor = useMemo(
     () => materialDef.emissiveMatchesColor ? partColor : (materialDef.emissive ? new THREE.Color(materialDef.emissive) : new THREE.Color(0x000000)),
     [materialDef.emissiveMatchesColor, materialDef.emissive, partColor]
@@ -417,7 +417,7 @@ function CharacterPartMesh({
 
   // pass 17: character body parts now honour the part's material texture
   // (they previously rendered flat-colour only). Tile size follows the same
-  // rule as Viewport3D — fixed override (wireframe grid = 10 studs) wins,
+  // rule as Viewport3D - fixed override (wireframe grid = 10 studs) wins,
   // otherwise grow with the part's longest axis up to a 2-stud cap. The
   // box geometry gets per-face UVs so a stretched limb doesn't smear its
   // texture. Face parts keep the face-image texture and skip this path.

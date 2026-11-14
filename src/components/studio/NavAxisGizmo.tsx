@@ -1,19 +1,19 @@
 'use client';
 
 // ═══════════════════════════════════════════════════════════════════
-// NavAxisGizmo (pass 27) — the bottom-right XYZ navigation gizmo.
+// NavAxisGizmo (pass 27) - the bottom-right XYZ navigation gizmo.
 // ═══════════════════════════════════════════════════════════════════
 // Visual twin of drei's <GizmoViewport>, but the click behavior is ours:
 // clicking a ball TURNS the camera to look along that world axis and
 // nothing else. drei's built-in tween (GizmoHelper.tweenCamera) also
 // re-seated the camera POSITION on a sphere around the controls target
-// (radius = your distance to the world origin!) — the "clicking XYZ
+// (radius = your distance to the world origin!) - the "clicking XYZ
 // shifts the camera and glitches" report. We never call it; the rig's
 // lookAlong() animates yaw/pitch only, keeping the position.
 //
 // Must be rendered INSIDE drei's <GizmoHelper> (it provides the HUD
 // render pass and keeps this group synced to the camera orientation).
-// The ball sprites sit at the gizmo-local ±axis unit vectors — after
+// The ball sprites sit at the gizmo-local ±axis unit vectors - after
 // the helper's orientation sync those are exactly where the world axes
 // appear on screen, so "the ball I clicked" = "the direction I want".
 

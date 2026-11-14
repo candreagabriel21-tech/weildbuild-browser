@@ -5,12 +5,12 @@ import { Canvas, useThree, useFrame, useLoader, ThreeEvent } from '@react-three/
 import { maxCanvasDpr } from '@/lib/mobile';
 import { useShadowsEnabled, useRenderDistance, useShadowsMode } from '@/lib/visual-settings';
 import { GizmoHelper, TransformControls, Html } from '@react-three/drei';
-// pass 26: the editor camera is the player's head — a first-person fly rig
+// pass 26: the editor camera is the player's head - a first-person fly rig
 // with a focus-orbit mode (replaces OrbitControls; see EditorCameraRig).
 import { EditorCameraRig } from './EditorCameraRig';
-// pass 27: our own gizmo body — clicking X/Y/Z turns the camera to look
+// pass 27: our own gizmo body - clicking X/Y/Z turns the camera to look
 // along the axis WITHOUT moving it (drei's GizmoViewport tween re-seated
-// the camera position on every click — the "XYZ shifts the camera" bug).
+// the camera position on every click - the "XYZ shifts the camera" bug).
 import { NavAxisGizmo } from './NavAxisGizmo';
 import * as THREE from 'three';
 import { PartLabelMesh } from '../PartLabelMesh';
@@ -129,7 +129,7 @@ function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
   // pass 17 (shared-texture-cache bug): useLoader returns the SAME cached
   // THREE.Texture instance for every part that shares a textureSet. The old
   // code mutated `.repeat.set(rx, ry)` on that shared texture, so the LAST
-  // part to render won — a 4-stud block reusing the baseplate's brick
+  // part to render won - a 4-stud block reusing the baseplate's brick
   // texture overwrote the baseplate's 100×100 repeat with 4×4, making the
   // baseplate show one stretched 4×4 tile. Clone per-part inside useMemo so
   // each part owns its own `.repeat` / `.offset`; the source image and the
@@ -176,7 +176,7 @@ function usePartTextures(textureSet: string, repeatX: number, repeatY: number) {
  * useLoader hook is always called unconditionally (Rules of Hooks).
  *
  * pass 17 (tint, not replace): surface materials (grass, brick, …) bind
- * only the normal + roughness maps — NOT the albedo — so the mesh's `color`
+ * only the normal + roughness maps - NOT the albedo - so the mesh's `color`
  * tints the surface (green grass on a red ball = red grass with grass
  * bumps, not black). The Wireframe material passes useAlbedo=true because
  * its albedo IS the grid texture; `color` tints the grid lines.
@@ -226,8 +226,8 @@ function TexturedPartMaterial({
 /**
  * Rewrite a BoxGeometry's UV attribute so each of the 6 faces tiles the
  * texture in WORLD units (faceWidth/tile × faceHeight/tile) instead of the
- * default (0..1) per face. With uniform texture.repeat this is impossible —
- * one repeat value stretches some face — so the UVs themselves carry the
+ * default (0..1) per face. With uniform texture.repeat this is impossible -
+ * one repeat value stretches some face - so the UVs themselves carry the
  * per-face tiling. Result: a 20×1×2 wall shows ~20 tiles along its long
  * face and ~1 tile on the short face, all square in world space (no
  * stretching). This is the "textures stretch uglily on stretched blocks"
@@ -301,7 +301,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   // grid tiles at 10 studs so one tile shows the full 1-stud minor + 10-stud
   // major grid) wins; otherwise grow with the part's longest axis. pass 20
   // doubled every surface tile (the owner: "textures too small, make them
-  // double") — floor 2 studs/tile, cap 4, so a small block shows 2× bigger
+  // double") - floor 2 studs/tile, cap 4, so a small block shows 2× bigger
   // tiles than pass 19 and a huge wall caps at 4× instead of 2×.
   const tileStuds = useMemo(() => {
     if (!materialDef.textureSet) return 1;
@@ -358,7 +358,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   // Memoize colors to avoid per-frame allocation (Fix 6)
   const partColor = useMemo(() => new THREE.Color(part.color), [part.color]);
   // pass 18: Neon (emissiveMatchesColor) glows in the part's own colour, not
-  // the fixed #FF4444 red — so a blue Neon part glows blue. Other emissive
+  // the fixed #FF4444 red - so a blue Neon part glows blue. Other emissive
   // materials (none currently) fall back to the material's emissive field.
   const emissiveColor = useMemo(() => {
     if (materialDef.emissiveMatchesColor) return partColor;
@@ -387,7 +387,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     return { x: r, y: r };
   }, [materialDef.textureSet, isBoxLike, part.size.x, part.size.y, part.size.z, tileStuds]);
   // pass 19: every textured material binds the albedo (the owner's fix for
-  // "barely visible" textures — render the albedo over a white base instead
+  // "barely visible" textures - render the albedo over a white base instead
   // of dropping it). The material's default colour is #ffffff so white ×
   // albedoRGB = the natural texture colour; the part colour picker tints.
   const useAlbedo = !!materialDef.textureSet;
@@ -511,7 +511,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     }
   }, [part.type, part.size.x, part.size.y, part.size.z]);
 
-  // Spawn points: the SpawnMarker IS the spawn point object — a tiny custom
+  // Spawn points: the SpawnMarker IS the spawn point object - a tiny custom
   // glowing disc + ring + particles, NOT a square block. pass 17 briefly
   // rendered a textured block underneath; the owner reverted that decision,
   // so this is back to the original (marker-only) spawn visual. Textures do
@@ -563,7 +563,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
 
   // pass 17: PBR textures (cobblestone, rusted metal, wood planks, brick,
   // grass, sand) load lazily from /textures/<set>/ via useLoader inside
-  // <Suspense> — they never run at build time, so the Vercel prerender is
+  // <Suspense> - they never run at build time, so the Vercel prerender is
   // safe. The Wireframe material now renders via a baked baseplate-grid
   // texture (wireframe_grid) instead of the pass-16 `wireframe` flag (which
   // drew triangle outlines, not a grid). Surface materials drop the albedo
@@ -586,7 +586,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       // a whole back wall of blocks the camera can't see is dropped per-frame).
       frustumCulled
     >
-      {/* v7.5: UI part text label (Button/Sign/Panel — or any part with a
+      {/* v7.5: UI part text label (Button/Sign/Panel - or any part with a
           label). Children of this mesh live in part-size space, so the
           label planes are sized straight from part.size. */}
       {part.label ? <PartLabelMesh label={part.label} size={part.size} /> : null}
@@ -2108,7 +2108,7 @@ function FaceScaleHighlights() {
   });
 
   // pass 26 (user request): a face handle only exists while the camera is
-  // looking at that face — you can no longer grab the far side of a part
+  // looking at that face - you can no longer grab the far side of a part
   // through it by accident. Runs every frame so orbiting updates the set
   // live; pickHandle applies the same test when a press comes in.
   const _visN = useRef(new THREE.Vector3()).current;
@@ -2913,7 +2913,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       // server snapshots correct it (see the useFrame below).
       if (serverMode) {
         addConsoleMessage('info', 'Server-authoritative multiplayer: physics + rules run on the game host. The local character is yours; parts are streamed colliders.');
-        // v7.4: WeLua + the item bar run on the CLIENT too — player-only
+        // v7.4: WeLua + the item bar run on the CLIENT too - player-only
         // code (keys, items, messages, welu.player:...) runs on this
         // machine with zero latency; world writes stay on the host.
         weluRuntime.setWorldAuthority(false);
@@ -3346,6 +3346,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
           // something"). No actorName - the thing it landed on is unknown
           // here (could be terrain, the baseplate, or another part).
           try { weildCodeEngine.handleTouch(id, 'parts'); } catch { /* never kill the loop */ }
+          try { weluRuntime.handleTouch(id, 'parts'); } catch { /* never kill the loop */ }
           // Also fire on the part it landed on (correct "something touched
           // me" semantics), passing the touching part's name as actorName
           // so the new partNames filter works.
@@ -3363,6 +3364,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
             const otherTop = other.position.y + other.size.y / 2;
             if (Math.abs(otherTop - idBottom) > 0.25) return;
             try { weildCodeEngine.handleTouch(other.id, 'parts', undefined, touchingName); } catch { /* never kill the loop */ }
+            try { weluRuntime.handleTouch(other.id, 'parts', undefined, touchingName); } catch { /* never kill the loop */ }
           });
         }
         (body as any)._wasGrounded = body.isGrounded;
@@ -3429,6 +3431,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       const wasGrounded = wasGroundedRef.current.get(id);
       if (body.isGrounded && !wasGrounded) {
         weildCodeEngine.handleTouch(id, 'parts');
+        try { weluRuntime.handleTouch(id, 'parts'); } catch { /* never kill the loop */ }
       }
       wasGroundedRef.current.set(id, body.isGrounded);
     }
@@ -3542,6 +3545,7 @@ export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.Mu
         // v7.1: pass the local username so the new playerNames filter
         // can match against it in Test Play.
         weildCodeEngine.handleTouch(id, 'player', weildCodeEngine.getLocalUsername());
+        try { weluRuntime.handleTouch(id, 'player', weildCodeEngine.getLocalUsername(), weildCodeEngine.getLocalUsername()); } catch { /* never kill the loop */ }
       }
       touchedRef.current = stillTouched;
     }
