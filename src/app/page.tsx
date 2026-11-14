@@ -91,12 +91,10 @@ export default function WeildBuildApp() {
   const [testPlayEditorState, setTestPlayEditorState] = useState<any>(null);
   const [isTestPlay, setIsTestPlay] = useState(false);
   const [testPlayKey, setTestPlayKey] = useState(0);
-  // WEBUILD MERGE (nav position): the old desktop sidebar is gone - the
-  // WeBuild HTML look is a blue header bar + a horizontal nav button row.
-  // The old "Sidebar Position" setting now positions that nav row
-  // (top or bottom). A device still holding the old "left"/"right" value
-  // falls back to the new default (top).
-  const [navPosition, setNavPosition] = useState<"top" | "bottom">("top");
+  // WEBUILD MERGE (nav position): "top"/"bottom" render the WeBuild blue
+  // header + horizontal nav button row; "left"/"right" restore the OLD
+  // sidebar (logo plate + stacked nav buttons + user footer), Tk-styled.
+  const [navPosition, setNavPosition] = useState<"left" | "right" | "top" | "bottom">("top");
   // v1.9.3: the one time welcome popup for brand new accounts (shown
   // right after signup, then never again on this device).
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -210,10 +208,9 @@ export default function WeildBuildApp() {
     const apply = () => {
       const s = loadVisualSettings(user?.visual_settings as any);
       applyVisualSettings(s);
-      // WEBUILD MERGE: nav-row position from the DEVICE settings, updated
-      // live. Old "left"/"right" sidebar values fall back to "top".
+      // WEBUILD MERGE: nav position from the DEVICE settings, updated live.
       const pos = s.sidebar_position;
-      setNavPosition(pos === "bottom" ? "bottom" : "top");
+      setNavPosition(pos === "left" || pos === "right" || pos === "bottom" ? pos : "top");
     };
     apply();
     window.addEventListener(VISUAL_SETTINGS_CHANGED, apply);
@@ -636,7 +633,8 @@ export default function WeildBuildApp() {
           is needed on desktop. Phones keep the fixed bottom nav, which the
           main area's own bottom padding accounts for. */}
       <div
-        className={`flex-1 flex flex-col ${playingGame || view === 'create' ? 'min-h-0' : 'min-h-screen'} ${playingGame || view === 'create' ? 'overflow-hidden' : ''}`}
+        className={`flex-1 flex flex-col ${playingGame || view === 'create' ? 'min-h-0' : 'min-h-screen'} ${playingGame || view === 'create' ? 'overflow-hidden' : ''} ${showSidebarChrome && (navPosition === 'left' || navPosition === 'right') ? `wb-chrome-pad wb-pad-${navPosition}` : ''}`}
+        style={{ '--wb-sidebar-w': '224px' } as React.CSSProperties}
       >
         {/* WEBUILD SHELL - hidden when in Create editor or playing a game.
             The WeBuild HTML lobby chrome: the blue header bar (Welcome,
@@ -677,7 +675,45 @@ export default function WeildBuildApp() {
             </div>
           </header>
         )}
-        {showSidebarChrome && navPosition !== "bottom" && renderNavRow()}
+        {/* WEBUILD MERGE: left/right nav position - the OLD sidebar is
+            back (logo plate, stacked nav buttons, user footer), restyled
+            to the WeBuild Tk look. */}
+        {showSidebarChrome && (navPosition === "left" || navPosition === "right") && (
+          <aside
+            className={`hidden md:flex fixed z-50 flex-col wb-chrome ${navPosition === "left" ? "left-0" : "right-0"}`}
+            style={{
+              top: 0,
+              bottom: 0,
+              width: 224,
+              borderRight: navPosition === "left" ? "1px solid var(--wb-border)" : undefined,
+              borderLeft: navPosition === "right" ? "1px solid var(--wb-border)" : undefined,
+            }}
+          >
+            <div className="p-3 flex items-center justify-center" style={{ borderBottom: "1px solid var(--wb-border-subtle)" }}>
+              <img src="/logos/text_logo_retro.png" alt="WeildBuild" className="h-9 w-auto max-w-full object-contain wb-pixel" />
+            </div>
+            <nav className="flex-1 py-2 px-1.5 space-y-1 overflow-y-auto wb-scroll">
+              {navItems.map(({ key, icon: Icon, label }) => {
+                const notifCount = key === "notifications" ? unreadCount : 0;
+                return (
+                  <button key={key}
+                    onClick={() => { playClickSound(); if (key === "create") enterCreate(null); else setView(key); }}
+                    className={`w-full flex items-center gap-3 px-3 py-2 wb-nav-btn ${view === key ? "wb-active" : ""} ${key === "notifications" && notifCount > 0 ? "wb-nav-attention" : ""}`}>
+                    <Icon className="w-5 h-5 shrink-0" />
+                    <span className="text-sm">{label}{key === "notifications" && notifCount > 0 ? ` (${notifCount > 9 ? "9+" : notifCount})` : ""}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="p-3 flex items-center gap-2" style={{ borderTop: "1px solid var(--wb-border-subtle)" }}>
+              <AvatarIcon avatar={user!.avatar} size={28} />
+              <p className="text-sm font-bold truncate" style={{ color: "var(--wb-text-primary)" }}>
+                {user?.username}
+              </p>
+            </div>
+          </aside>
+        )}
+        {showSidebarChrome && navPosition === "top" && renderNavRow()}
 
         <main className={`flex-1 min-h-0 ${playingGame || view === 'create' ? 'flex flex-col p-0 overflow-hidden' : 'px-5 pt-2.5 pb-24 md:pb-4 overflow-y-auto wb-scroll'} w-full`}>
           {playingGame ? (

@@ -31,6 +31,7 @@ export function PasswordInput({
   id,
   disabled,
   testId,
+  style,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -42,6 +43,8 @@ export function PasswordInput({
   id?: string;
   disabled?: boolean;
   testId?: string;
+  /** WEBUILD MERGE: inline sizing for the Tk login table cells. */
+  style?: React.CSSProperties;
 }) {
   const [show, setShow] = useState(false);
   return (

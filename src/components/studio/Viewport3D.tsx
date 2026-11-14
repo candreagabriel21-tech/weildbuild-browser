@@ -13,7 +13,9 @@ import { EditorCameraRig } from './EditorCameraRig';
 // the camera position on every click — the "XYZ shifts the camera" bug).
 import { NavAxisGizmo } from './NavAxisGizmo';
 import * as THREE from 'three';
-import { useStudioStore, isPart, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
+import { PartLabelMesh } from '../PartLabelMesh';
+import { ScreenUiLayer } from './ScreenUiLayer';
+import { useStudioStore, isPart, isUiPartType, StudioPart, StudioModel, BodyMover, Joint, PartEffect, collectLeafPartIds, computeGroupCenter, computePartsBoundsCenter, PART_MIN_SIZE, PART_MAX_SIZE, clampPartSizeValue, PART_DEFAULTS } from '@/lib/studio-store';
 import { getMaterialProps, calculateMass } from '@/lib/game-engine/materials';
 import { TEXTURE_EXT } from '@/components/app/shared';
 import { getDetailTexture, ALBEDO_DETAIL_EXEMPT } from '@/lib/texture-detail';
@@ -22,6 +24,8 @@ import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
 import { SkySystem } from '@/components/studio/SkySystem';
 import { WeildBuildCharacter, DEFAULT_AVATAR, TOTAL_HEIGHT } from '@/components/shared/WeildBuildCharacter';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { weluRuntime } from '@/lib/welu/welu-runtime';
+import { playerInventory } from '@/lib/player-inventory';
 import { playSound } from '@/lib/sounds';
 import { drainPartCorrections, drainFx, reportClick } from '@/lib/netcode-bridge';
 import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
@@ -311,7 +315,7 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   // Spheres/cylinders keep their parametric UVs and tile via repeat.
   // pass 21: Wedge joins the box-like set - createWedgeGeometry now bakes
   // planar per-face UVs itself, so its repeat must stay (1,1) too.
-  const isBoxLike = part.type === 'Block' || part.type === 'Spawn' || part.type === 'Wedge';
+  const isBoxLike = part.type === 'Block' || part.type === 'Spawn' || part.type === 'Wedge' || isUiPartType(part.type);
 
   const geometry = useMemo(() => {
     let g: THREE.BufferGeometry;
@@ -422,8 +426,12 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       e.stopPropagation();
       if (useStudioStore.getState().netcode.mode === 'server') {
         reportClick(part.id);
+        // v7.4: the local WeLua runtime also hears the click (player-local
+        // handlers run instantly; world handlers are gated to the host).
+        weluRuntime.handleClick(part.id);
       } else {
         weildCodeEngine.handleClick(part.id);
+        weluRuntime.handleClick(part.id);
       }
       return;
     }
@@ -578,6 +586,10 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       // a whole back wall of blocks the camera can't see is dropped per-frame).
       frustumCulled
     >
+      {/* v7.5: UI part text label (Button/Sign/Panel — or any part with a
+          label). Children of this mesh live in part-size space, so the
+          label planes are sized straight from part.size. */}
+      {part.label ? <PartLabelMesh label={part.label} size={part.size} /> : null}
       {materialDef.textureSet ? (
         // PBR-textured material. Suspense lets the part pop in flat-coloured
         // (the fallback below) while its normal/roughness (and albedo for the
@@ -2826,6 +2838,8 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     if (!isPlaying) {
       // Safety net: stop the engine if it wasn't stopped already (idempotent)
       weildCodeEngine.stop();
+      weluRuntime.stop();
+      playerInventory.stop();
 
       // Note: State restoration is handled by the store's stopPlayMode(), which
       // sets isPlaying=false BEFORE restoring the snapshot, so no useFrame can
@@ -2899,9 +2913,18 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       // server snapshots correct it (see the useFrame below).
       if (serverMode) {
         addConsoleMessage('info', 'Server-authoritative multiplayer: physics + rules run on the game host. The local character is yours; parts are streamed colliders.');
+        // v7.4: WeLua + the item bar run on the CLIENT too — player-only
+        // code (keys, items, messages, welu.player:...) runs on this
+        // machine with zero latency; world writes stay on the host.
+        weluRuntime.setWorldAuthority(false);
+        weluRuntime.start();
+        playerInventory.start();
       } else {
         weildCodeEngine.start();
-        addConsoleMessage('info', 'WeildCode engine started. Rules are now active.');
+        weluRuntime.setWorldAuthority(true);
+        weluRuntime.start();
+        playerInventory.start();
+        addConsoleMessage('info', 'WeildCode + WeLua engines started. Rules and scripts are active.');
       }
       useStudioStore.getState().setPhysicsLoadPending(false);
     };
@@ -5310,7 +5333,7 @@ function Scene() {
   // v13.4: only render up to partRevealLimit while a big project is still
   // mounting. Rest of the parts appear in smooth batches (see PartRevealDriver).
   const visibleParts = useMemo(
-    () => (partRevealLimit === Infinity ? parts : parts.slice(0, partRevealLimit)),
+    () => (partRevealLimit === Infinity ? parts : parts.slice(0, partRevealLimit)).filter((p) => !p.isScreenUi),
     [parts, partRevealLimit],
   );
 
@@ -5523,6 +5546,9 @@ export function Viewport3D() {
 
   return (
     <div className="w-full h-full canvas-container relative">
+      {/* v7.6: StarterUI - 2D screen elements (Button/Text/Panel) on an
+          overlay. Edit mode: select, drag to move, corner to resize. */}
+      <ScreenUiLayer />
       <Canvas
         shadows={shadowsEnabled}
         camera={{ position: [20, 15, 20], fov: 60, near: 0.01, far: 100000 }}

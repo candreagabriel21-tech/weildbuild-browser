@@ -15,6 +15,10 @@ import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
 import { setMasterVolume, playClickSound } from "@/lib/sounds";
 import { LogoutConfirmButton } from "./LogoutConfirmButton";
 import { PasswordInput } from "@/components/shared/PasswordInput";
+
+// WEBUILD MERGE: the new/old UI style switch exists but is HIDDEN for now
+// (owner spec). Flip this to true to expose it in the Visuals card.
+const UI_STYLE_SWITCH_VISIBLE = false;
 import {
   webNotificationsSupported,
   webNotificationPermission,
@@ -50,6 +54,8 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   const [showHpBars, setShowHpBars] = useState(vs.show_player_hp_bars !== false);
   const [reduceMotion, setReduceMotion] = useState(vs.reduce_motion);
   const [sidebarPosition, setSidebarPosition] = useState<string>(vs.sidebar_position);
+  // WEBUILD MERGE: new/old UI style (the switch is hidden - see below).
+  const [uiStyle, setUiStyle] = useState<string>(vs.ui_style ?? "new");
   const [volume, setVolume] = useState(vs.volume);
   const [mobileControls, setMobileControls] = useState<"joystick" | "dpad">(
     vs.mobile_controls === "dpad" ? "dpad" : "joystick"
@@ -347,13 +353,12 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
             </button>
           </div>
           <div className="p-3 wb-card-2">
-            <div className="mb-2"><p className="text-sm text-white">Navigation Bar Position</p><p className="text-xs text-slate-400">Choose where the nav button row appears (top or bottom)</p></div>
+            <div className="mb-2"><p className="text-sm text-white">Navigation Position</p><p className="text-xs text-slate-400">Where the navigation appears: a nav row (top / bottom) or the sidebar with the logo (left / right)</p></div>
             <div className="flex gap-2">
-              {/* v2.1: the "top" position was removed, the fixed top bar
-                  + page cards overlapped it and blocked it (user report).
-                  Anyone whose saved setting was "top" falls back to the
-                  default (left) below. */}
-              {(["right", "left", "bottom"] as const).map((pos) => (
+              {/* WEBUILD MERGE: all four positions work again - top/bottom
+                  render the horizontal nav row, left/right the old sidebar
+                  (logo plate + stacked buttons + user footer). */}
+              {(["left", "right", "top", "bottom"] as const).map((pos) => (
                 <button key={pos} onClick={() => { setSidebarPosition(pos); applyVisual("sidebar_position", pos); }}
                   className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all capitalize ${sidebarPosition === pos ? "bg-[#4a86e8] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
                   {pos}
@@ -361,6 +366,22 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               ))}
             </div>
           </div>
+          {/* WEBUILD MERGE: new/old UI style switch - HIDDEN for now (owner
+              spec). Flip UI_STYLE_SWITCH_VISIBLE to true to expose it; the
+              "old" flavor is the pre-merge candy look (data-ui-style). */}
+          {UI_STYLE_SWITCH_VISIBLE && (
+          <div className="p-3 wb-card-2">
+            <div className="mb-2"><p className="text-sm text-white">UI Style</p><p className="text-xs text-slate-400">Switch between the current WeBuild look and the previous style</p></div>
+            <div className="flex gap-2">
+              {(["new", "old"] as const).map((st) => (
+                <button key={st} onClick={() => { setUiStyle(st); applyVisual("ui_style", st); }}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all capitalize ${uiStyle === st ? "bg-[#4a86e8] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
+                  {st === "new" ? "New (WeBuild)" : "Old"}
+                </button>
+              ))}
+            </div>
+          </div>
+          )}
           <div className="p-3 wb-card-2">
             <div className="flex items-center justify-between mb-2"><p className="text-sm text-white">Volume</p><span className="text-xs text-slate-400">{volume}%</span></div>
             <input type="range" min={0} max={100} value={volume} onChange={(e) => { const v = Number(e.target.value); setVolume(v); applyVisual("volume", v); setMasterVolume(v); }} className="w-full accent-indigo-500" />

@@ -18,11 +18,12 @@
     "test:wbworld": "tsx scripts/test-wbworld.ts",
     "test:game-rules": "tsx scripts/test-game-rules.ts",
     "test:group-transforms": "tsx scripts/test-group-transforms.ts",
-    "test:all": "npm run test:wbworld && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms && npm run test:rules-v7 && npm run test:arena-json && npm run test:pass15-physics && npm run test:welua",
-    "test:welua": "tsx scripts/test-welua.ts",
+    "test:all": "npm run test:wbworld && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms && npm run test:rules-v7 && npm run test:arena-json && npm run test:physics-movers && npm run test:welua && npm run test:welua-text",
     "test:rules-v7": "tsx scripts/test-rules-v7.ts",
-    "test:pass15-physics": "tsx scripts/test-physics-movers.ts",
-    "test:arena-json": "tsx scripts/test-arena-json.ts"
+    "test:arena-json": "tsx scripts/test-arena-json.ts",
+    "test:physics-movers": "tsx scripts/test-physics-movers.ts",
+    "test:welua": "tsx scripts/test-welu.ts",
+    "test:welua-text": "tsx scripts/test-welua-text.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

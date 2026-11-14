@@ -9,33 +9,21 @@
 //   [ ] I agree to the Terms, Rules and Privacy Policy.
 //
 // The words "Terms", "Rules" and "Privacy Policy" are links so
-// the docs can be read BEFORE creating an account. On the web
-// they open in a new tab (the half-filled signup form keeps its
-// text); in the desktop app new windows aren't available for
-// internal pages, so we navigate in the same window instead -
-// the info pages have a "Back to Home" link to return.
+// the docs can be read BEFORE creating an account. WEBUILD MERGE
+// (owner spec): they no longer navigate - they dispatch the
+// wb:open-info-page window event and the landing page opens its
+// Tk "This page will be added soon!" popup.
 //
 // The Create Account button stays disabled until the box is
 // ticked (each signup form enforces that itself).
 
 import { Checkbox } from "@/components/ui/checkbox";
 
-/** Open one of the info pages without losing the form if possible. */
+/** Ask for an info page as a popup (handled by the landing page). */
 export function openDocPage(path: string): void {
   try {
-    // Browsers: new tab, the half-filled signup form keeps its text.
-    // NOTE: no "noopener" feature here - with it, window.open ALWAYS
-    // returns null (even on success), which would wrongly trigger the
-    // same-window fallback below and navigate this tab too. We detach
-    // the opener manually instead.
-    const win = window.open(path, "_blank");
-    if (win) {
-      try { win.opener = null; } catch { /* some browsers lock it */ }
-      return;
-    }
-  } catch { /* fall through to same-window navigation */ }
-  // Desktop app (Tauri webview) or popup blocker: same window.
-  window.location.href = path;
+    window.dispatchEvent(new CustomEvent("wb:open-info-page", { detail: path }));
+  } catch { /* no-op */ }
 }
 
 export function AgreementCheckbox({ checked, onChange, id = "wb-agree" }: {

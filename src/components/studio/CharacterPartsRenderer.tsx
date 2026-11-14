@@ -27,6 +27,7 @@ import {
   pointerPressTargetsGizmo,
 } from '@/lib/game-engine/mesh-registry';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { weluRuntime } from '@/lib/welu/welu-runtime';
 
 /**
  * useCharPartTextures — same per-part clone pattern as Viewport3D's
@@ -521,6 +522,7 @@ function CharacterPartMesh({
             } else if (playMode) {
               e.stopPropagation();
               weildCodeEngine.handleClick(part.id);
+              weluRuntime.handleClick(part.id);
             }
           }}
           onDoubleClick={(e: ThreeEvent<MouseEvent>) => {

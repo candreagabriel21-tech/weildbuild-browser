@@ -458,7 +458,9 @@ body {
   box-shadow: none;
   font-family: var(--font-body);
   font-size: 13px;
-  padding: 2px 6px;
+  /* NOTE: no padding here on purpose - it used to override Tailwind's
+     pl-9 on inputs with leading icons (the search bar), sliding the
+     placeholder text UNDER the icon. */
 }
 [data-theme="light"] .wb-input {
   border-color: #7a7a7a #ffffff #ffffff #7a7a7a;
@@ -780,6 +782,38 @@ body {
   text-shadow: none;
 }
 
+/* Dark app theme: the studio follows it (the forced light pin above made
+   everything white in dark mode - the "unreadable studio" bug). */
+:root:not([data-theme="light"]) .wb-editor-noselect {
+  --wb-bg-app: #3c3f41;
+  --wb-bg-app-via: #3c3f41;
+  --wb-bg-app-to: #3c3f41;
+  --wb-bg-sidebar: #3c3f41;
+  --wb-bg-header: #3c3f41;
+  --wb-bg-card: #45494b;
+  --wb-bg-card-solid: #45494b;
+  --wb-bg-input: #2b2d2e;
+  --wb-bg-input-border: #23272a;
+  --wb-bg-elevated: #4a4d50;
+  --wb-bg-toggle-off: #6a6d70;
+  --wb-bg-hover: rgba(255, 255, 255, 0.08);
+  --wb-border: #23272a;
+  --wb-border-subtle: #54585b;
+  --wb-text-primary: #cccccc;
+  --wb-text-secondary: #bbbbbb;
+  --wb-text-muted: #9a9d9f;
+  --wb-text-placeholder: #808386;
+  --wb-text-accent: #6f9fe8;
+  --wb-ring: rgba(74, 134, 232, 0.45);
+  --wb-avatar-bg: #313436;
+  --wb-card-bg: #45494b;
+  --wb-card-2: #3c3f41;
+  --wb-input-bg: #2b2d2e;
+  --wb-ink: #23272a;
+  --wb-ink-shadow: rgba(0, 0, 0, 0.5);
+  --wb-ink-inset: rgba(0, 0, 0, 0.3);
+}
+
 /* Selection accents inside the studio: Tk blue selection, amber markers */
 .wb-editor-noselect [class*="bg-emerald-500/20"] {
   background-color: rgba(74, 134, 232, 0.2) !important;
@@ -882,8 +916,8 @@ input[type="range"].game-zoom-slider::-moz-range-thumb {
 @media (min-width: 768px) {
   .wb-chrome-pad.wb-pad-top { padding-top: var(--wb-nav-h, 56px); }
   .wb-chrome-pad.wb-pad-bottom { padding-bottom: var(--wb-nav-h, 56px); }
-  .wb-chrome-pad.wb-pad-left { padding-left: 0; }
-  .wb-chrome-pad.wb-pad-right { padding-right: 0; }
+  .wb-chrome-pad.wb-pad-left { padding-left: var(--wb-sidebar-w, 224px); }
+  .wb-chrome-pad.wb-pad-right { padding-right: var(--wb-sidebar-w, 224px); }
 }
 @media (max-width: 767px) {
   .wb-chrome-pad.wb-pad-bottom { padding-bottom: var(--wb-nav-h, 56px); }
@@ -969,4 +1003,58 @@ html:not([data-native-app]) .wb-native-splash {
 }
 .studio-panel::-webkit-scrollbar-thumb:hover {
   background: #a9a9a9;
+}
+
+
+/* ==================== "OLD" UI STYLE (dormant) ====================
+   The new/old style switch is HIDDEN for now (owner spec) - the setting
+   plumbing exists (visual-settings ui_style + data-ui-style on <html>),
+   flip UI_STYLE_SWITCH_VISIBLE in SettingsView to expose it. The "old"
+   flavor is the pre-merge candy look: lavender dot-grid paper, ink
+   borders, rounded corners, gradient blue headers. */
+[data-ui-style="old"] {
+  --wb-bg-app: #f7f5ff;
+  --wb-bg-app-via: #f3effe;
+  --wb-bg-app-to: #efe9fd;
+  --wb-bg-card: #ffffff;
+  --wb-bg-card-solid: #ffffff;
+  --wb-bg-input: #ffffff;
+  --wb-bg-input-border: #241e63;
+  --wb-bg-elevated: #efe9fd;
+  --wb-bg-toggle-off: #d9d2f5;
+  --wb-bg-hover: rgba(36, 30, 99, 0.08);
+  --wb-border: #d5cef2;
+  --wb-border-subtle: #e4defa;
+  --wb-text-primary: #241e63;
+  --wb-text-secondary: #4b48e8;
+  --wb-text-muted: #8b94ff;
+  --wb-text-placeholder: #a5aaff;
+  --wb-text-accent: #4b48e8;
+  --wb-avatar-bg: #e4defa;
+  --wb-ink: #241e63;
+  --wb-ink-shadow: rgba(36, 30, 99, 0.35);
+  --wb-card-bg: #ffffff;
+  --wb-card-2: #f3effe;
+  --wb-input-bg: #ffffff;
+  --wb-blue: #5865f2;
+  --wb-blue-border: #413cd6;
+  --radius: 0.625rem;
+}
+[data-ui-style="old"] .wb-app-bg {
+  background-image: radial-gradient(rgba(36, 30, 99, 0.08) 1px, transparent 1.5px);
+  background-size: 22px 22px;
+}
+[data-ui-style="old"] .wb-card {
+  border: 2.5px solid var(--wb-ink);
+  border-radius: 1rem;
+  box-shadow: 0 4px 0 var(--wb-ink);
+}
+[data-ui-style="old"] .wb-btn { border-radius: 0.75rem; font-weight: bold; }
+[data-ui-style="old"] .wb-input { border-radius: 0.75rem; border: 2px solid var(--wb-ink); }
+[data-ui-style="old"] .wb-nav-btn { border-radius: 0.625rem; font-weight: bold; }
+[data-ui-style="old"] .wb-panel-head,
+[data-ui-style="old"] .wb-hblue,
+[data-ui-style="old"] .wb-studio-head {
+  background: linear-gradient(135deg, #5865f2, #4b48e8);
+  border-radius: 0.75rem 0.75rem 0 0;
 }

@@ -1,8 +1,11 @@
 'use client';
 
 import { useStudioStore, StudioTab, ToolMode, PartEffect, isPart, UniverseData, Joint, StudioPart } from '@/lib/studio-store';
+import { isUiPartType } from '@/lib/studio-store';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import { weluRuntime } from '@/lib/welu/welu-runtime';
+import { playerInventory } from '@/lib/player-inventory';
 import {
   encryptWbworld, decryptWbworld, buildWbworldPayload, importWbworldPayload,
   wbworldFileName, wbworldSizeInfo, decodeGameWorld,
@@ -84,10 +87,9 @@ import {
   HardDrive,
   Code,
   ChevronRight,
-  Gamepad2,
-} from 'lucide-react';
+  Gamepad2, SquareMousePointer, Type, Frame } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
-import { WeLuaCodeDialog } from './WeLuaCodeDialog';
+import { CodeEditorDialog } from './CodeEditor';
 import { ColorPicker } from './ColorPicker';
 import { playClickSound } from '@/lib/sounds';
 import { useState, useCallback, useMemo, useEffect, useRef, useLayoutEffect } from 'react';
@@ -296,7 +298,7 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
         <PopupCard className="py-2 min-w-[180px] !p-0" onClose={onClose} triggerRef={triggerRef}>
           <div className="px-4 pb-2 border-b border-white/5">
             <span className="text-[10px] text-indigo-400 font-semibold">Insert Part</span>
-            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view</span>
+            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view. Buttons, Text and Panels go straight to StarterUI (2D).</span>
           </div>
           {([
             { type: 'Block' as const, icon: <Box className="w-4 h-4" style={{color: '#4ff7f5'}} />, label: 'Block' },
@@ -304,10 +306,18 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
             { type: 'Wedge' as const, icon: <Triangle className="w-4 h-4" style={{color: '#f7f54f'}} />, label: 'Wedge' },
             { type: 'Cylinder' as const, icon: <Cylinder className="w-4 h-4" style={{color: '#37e62e'}} />, label: 'Cylinder' },
             { type: 'Spawn' as const, icon: <MapPin className="w-4 h-4" style={{color: '#4a90d9'}} />, label: 'Spawn' },
+            { type: 'Button' as const, icon: <SquareMousePointer className="w-4 h-4" style={{color: '#f0ad4e'}} />, label: 'Button' },
+            { type: 'Sign' as const, icon: <Type className="w-4 h-4" style={{color: '#e7e5e4'}} />, label: 'Text' },
+            { type: 'Panel' as const, icon: <Frame className="w-4 h-4" style={{color: '#8b7bff'}} />, label: 'Panel' },
           ]).map((item) => (
             <button
               key={item.type}
-              onClick={() => { beginPlacement(item.type); onClose(); }}
+              onClick={() => {
+                // v7.6: UI elements are 2D screen elements - they go straight
+                // to StarterUI (no 3D spot to pick).
+                if (isUiPartType(item.type)) { useStudioStore.getState().addPart(item.type); onClose(); return; }
+                beginPlacement(item.type); onClose();
+              }}
               className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors"
             >
               {item.icon}
@@ -2783,7 +2793,7 @@ export function RibbonToolbar() {
       if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const s = useStudioStore.getState();
         if (s.playState.isPlaying) {
-          weildCodeEngine.stop();
+          weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
           s.stopPlayMode();
           addConsoleMessage('info', 'Stopped test play (Esc). State restored.');
           return;
@@ -2974,7 +2984,7 @@ export function RibbonToolbar() {
   const handlePlay = () => {
     if (playState.isPlaying) {
       // Stop play mode - stop engine first, then atomic store stop
-      weildCodeEngine.stop();
+      weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
       stopPlayMode();
       addConsoleMessage('info', 'Stopped test run. State restored.');
     } else {
@@ -2991,7 +3001,7 @@ export function RibbonToolbar() {
   const handleTestPlay = () => {
     if (playState.isPlaying) {
       // Stop play mode - stop engine first, then atomic store stop
-      weildCodeEngine.stop();
+      weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
       stopPlayMode();
       addConsoleMessage('info', 'Stopped test play. State restored.');
       return;
@@ -3030,7 +3040,7 @@ export function RibbonToolbar() {
     } else {
       // Stop play mode if active before starting simulation (mutual exclusion)
       if (playState.isPlaying) {
-        weildCodeEngine.stop();
+        weildCodeEngine.stop(); weluRuntime.stop(); playerInventory.stop();
         stopPlayMode();
       }
 
@@ -3361,11 +3371,10 @@ export function RibbonToolbar() {
             </RibbonGroup>
             <Separator />
             <RibbonGroup label="Edit">
-              {/* WEBUILD MERGE: WeLua - the text code editor. With a part
-                  selected it edits that part's rules; without one it opens
-                  on GAME rules (player join/leave, chat). The drag-and-drop
-                  block editor was removed per the merge spec. */}
-              <ToolButton icon={<Code className="w-4 h-4" />} label="Code" active={activePopup === 'weLua'} onClick={() => openPopup('weLua')} title="WeLua code editor - write object or game rules as text" />
+              {/* v1.6: the real Blockly code editor. With a part selected it
+                  edits that part's rules; without one it opens on GAME rules
+                  (player join/leave, chat). */}
+              <ToolButton icon={<Code className="w-4 h-4" />} label="Code" active={activePopup === 'blockEditor'} onClick={() => openPopup('blockEditor')} title="Code editor. Build rules by dragging blocks (object or game rules)" />
               <div className="relative" ref={materialTriggerRef}>
                 <ToolButton icon={<PaintBucket className="w-4 h-4" />} label="Material" active={activePopup === 'material'} onClick={() => openPopup('material')} />
                 {activePopup === 'material' && (
@@ -3872,7 +3881,7 @@ export function RibbonToolbar() {
       {/* Load Published dialog */}
       {activePopup === 'loadPublished' && <LoadPublishedDialog onClose={closePopup} />}
       {activePopup === 'localDrafts' && <LocalDraftsDialog onClose={closePopup} />}
-      {activePopup === 'weLua' && createPortal(<WeLuaCodeDialog onClose={closePopup} />, document.body)}
+      {activePopup === 'blockEditor' && createPortal(<CodeEditorDialog onClose={closePopup} />, document.body)}
 
     </div>
   );

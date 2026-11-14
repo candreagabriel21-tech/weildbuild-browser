@@ -492,7 +492,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                 the "refreshing" indicator for the scroll-to-refresh above. */}
             <button
               onClick={() => { playClickSound(); void refreshGames(); }}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--wb-text-secondary)] hover:text-[var(--wb-text-primary)] bg-[var(--wb-card-2)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent hover:border-[var(--wb-ink)] transition-all shadow-[0_2px_0_var(--wb-ink)]"
+              className="wb-btn wb-btn-blue w-8 h-8 justify-center"
               title="Refresh the game list (or scroll to the bottom of the page)"
               aria-label="Refresh games"
               data-testid="wb-refresh-games"
