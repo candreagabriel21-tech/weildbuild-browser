@@ -12,7 +12,9 @@
 //   • Arrow Keys - also move, EXCEPT while an object is selected: then
 //     ArrowUp/ArrowDown reorder the selection in the explorer instead
 //     (the user's tree-reorder shortcut).
-//   • Space / Shift - fly straight up / straight down
+//   • Page Up / Page Down / O / P - fly straight up / straight down
+//     (pass 27.2: was Space / Shift - the user asked for the change so
+//     Space and Shift are free again for jump / multi-select habits)
 //   • Left drag - look around (drag up = look down, drag down = look up -
 //     the user's requested convention, pass 26.1)
 //   • Right drag - pan diagonally (screen-space left/right/up/down)
@@ -211,7 +213,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     };
     const isCameraKey = (code: string) =>
       code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD'
-      || code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight'
+      || code === 'PageUp' || code === 'PageDown' || code === 'KeyO' || code === 'KeyP'
       || code.startsWith('Arrow');
     const onDown = (e: KeyboardEvent) => {
       if (isTyping() || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -222,7 +224,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       st.keys.add(e.code);
       if (st.focusAnim) st.focusAnim = null; // input cancels the focus glide
       if (st.turnAnim) st.turnAnim = null; // ...and the gizmo turn
-      e.preventDefault(); // arrows/space must not scroll the page
+      e.preventDefault(); // arrows/PageUp/PageDown must not scroll the page
     };
     const onUp = (e: KeyboardEvent) => { st.keys.delete(e.code); };
     const onBlur = () => { st.keys.clear(); };
@@ -506,9 +508,9 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
         + (st.keys.has('ArrowUp') ? 1 : 0) - (st.keys.has('ArrowDown') ? 1 : 0);
       const r = (st.keys.has('KeyD') ? 1 : 0) - (st.keys.has('KeyA') ? 1 : 0)
         + (st.keys.has('ArrowRight') ? 1 : 0) - (st.keys.has('ArrowLeft') ? 1 : 0);
-      // pass 26.1: Space flies up, Shift flies down.
-      const u = (st.keys.has('Space') ? 1 : 0)
-        - ((st.keys.has('ShiftLeft') ? 1 : 0) + (st.keys.has('ShiftRight') ? 1 : 0));
+      // pass 27.2: Page Up / O fly up, Page Down / P fly down (was Space/Shift).
+      const u = ((st.keys.has('PageUp') ? 1 : 0) + (st.keys.has('KeyO') ? 1 : 0))
+        - ((st.keys.has('PageDown') ? 1 : 0) + (st.keys.has('KeyP') ? 1 : 0));
       if (f !== 0 || r !== 0 || u !== 0) {
         _wish.addScaledVector(fwd, f).addScaledVector(_right, r).addScaledVector(_worldUp, u);
         if (_wish.lengthSq() > 1) _wish.normalize();

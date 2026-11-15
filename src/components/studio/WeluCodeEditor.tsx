@@ -83,9 +83,10 @@ export function WeluCodeEditor({
   const appliedRef = useRef(false);
   useEffect(() => { draftRef.current = draft; }, [draft]);
 
-  const applyDraft = useCallback(() => {
-    if (appliedRef.current) return;
-    appliedRef.current = true;
+  // pass 27.2: the store write is now a plain flush (no one-shot guard) -
+  // a debounced effect calls it while typing so AutoSave (which snapshots
+  // the STORE, not this dialog's draft) can never persist stale code.
+  const flushDraft = useCallback((logApplied: boolean) => {
     const store = useStudioStore.getState();
     const scripts = draftRef.current;
     if (isObjectMode && selectedPart) {
@@ -115,8 +116,14 @@ export function WeluCodeEditor({
         }
       }
     }
-    if (scripts.length > 0) addConsoleMessage('success', `[WeLua] Applied ${scripts.length} script(s).`);
+    if (logApplied && scripts.length > 0) addConsoleMessage('success', `[WeLua] Applied ${scripts.length} script(s).`);
   }, [isObjectMode, selectedPart, addConsoleMessage]);
+
+  const applyDraft = useCallback(() => {
+    if (appliedRef.current) return;
+    appliedRef.current = true;
+    flushDraft(true);
+  }, [flushDraft]);
 
   // flush before Test Play (mirrors the block editor's fix)
   useEffect(() => {
@@ -136,6 +143,15 @@ export function WeluCodeEditor({
   useEffect(() => {
     return () => { try { applyDraft(); } catch { /* ignore */ } };
   }, [applyDraft]);
+
+  // pass 27.2: debounced live flush - AutoSave fires every few minutes and
+  // snapshots the STORE, so typed-but-unapplied code used to be lost (and
+  // closing the tab with the dialog open lost it entirely). Flush ~1s
+  // after the last edit instead.
+  useEffect(() => {
+    const t = setTimeout(() => { try { flushDraft(false); } catch { /* ignore */ } }, 1000);
+    return () => clearTimeout(t);
+  }, [draft, flushDraft]);
 
   const active = draft.find((s) => s.id === activeId) ?? null;
 

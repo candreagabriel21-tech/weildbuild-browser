@@ -24,6 +24,23 @@
 // container, so the same element rendered bigger or stretched in the
 // game window. Rotation is in degrees (screenRotation).
 //
+// GESTURES (pass 27.2): move/resize/rotate write the element's DOM
+// style DIRECTLY (rAF-coalesced) while dragging and commit ONE store
+// write on release. The old version pushed a full zustand update per
+// pointermove, which cloned the whole objects Map and reconciled the
+// 3D scene per event - that was the visible drag lag.
+//
+// SNAPPING (pass 27.2): the same Toggle Snapping / Snap Unit settings
+// the 3D tools use now apply to StarterUI. 1 grid stud = 10 design
+// px; rotation snaps in 15 degree steps while snapping is active
+// (hold Shift for 15-degree steps even with snapping off, matching
+// the 3D gizmo's fixed rotation snap). Hold G to invert mid-drag.
+//
+// TEXT VARIABLES (pass 27.2): a label containing $name or $(name)
+// renders the live value - built-ins ($username, $hp/$health,
+// $maxHealth/$maxhp, $speed), the element's own objectVariables and
+// globalVariables. Unknown names stay literal so typos are visible.
+//
 // Layers (uiLayer, higher renders on top) and corner style
 // (uiCorner: "sharp" | "rounded") come from the properties panel.
 
@@ -37,6 +54,53 @@ import { reportClick } from '@/lib/netcode-bridge';
 export const UI_DESIGN_W = 1280;
 export const UI_DESIGN_H = 720;
 
+/** pass 27.2: 1 grid stud maps to this many design pixels for StarterUI
+ * snapping - the same Toggle Snapping / Snap Unit the 3D tools use. */
+const UI_PX_PER_STUD = 10;
+const UI_ROTATE_STEP_DEG = 15;
+
+/** pass 27.2: live $variable interpolation for StarterUI text.
+ * Supports both $name and $(name). Resolution order: built-ins
+ * (username, hp/health, maxHealth/maxhp, speed) -> the element's own
+ * objectVariables -> globalVariables. Unknown names stay literal. */
+export function interpolateUiText(
+  text: string,
+  ctx: {
+    username: string;
+    health: number;
+    maxHealth: number;
+    speed: number;
+    objectVars?: Record<string, unknown>;
+    globals: Record<string, unknown>;
+  },
+): string {
+  if (!text || text.indexOf('$') === -1) return text;
+  return text.replace(/\$([A-Za-z_][A-Za-z0-9_]*)|\$\(([^)\s]{1,64})\)/g, (all, bare, paren) => {
+    const name = String(bare ?? paren ?? '');
+    switch (name) {
+      case 'username': return ctx.username;
+      case 'hp': case 'health': return String(Math.round(ctx.health));
+      case 'maxHealth': case 'maxhp': return String(Math.round(ctx.maxHealth));
+      case 'speed': return String(ctx.speed > 0 ? Math.round(ctx.speed * 10) / 10 : 10.8);
+      default: break;
+    }
+    const own = ctx.objectVars?.[name];
+    if (own !== undefined) return String(own);
+    const g = ctx.globals[name];
+    if (g !== undefined) return String(g);
+    return all; // unknown: keep the literal
+  });
+}
+
+/** pass 27.2: the effective StarterUI snap step in design px (0 = off).
+ * Honors the same snapToGrid / snapInvert / gridSize state as the 3D
+ * tools, including the hold-G invert. */
+function uiSnapPx(): number {
+  const s = useStudioStore.getState();
+  const active = s.snapToGrid !== s.snapInvert;
+  return active && s.gridSize > 0 ? s.gridSize * UI_PX_PER_STUD : 0;
+}
+
 /** One 2D element. Play mode adds nothing; edit mode adds chrome. */
 function ScreenElement({ part, playing, container }: {
   part: StudioPart;
@@ -47,11 +111,28 @@ function ScreenElement({ part, playing, container }: {
   const activeTool = useStudioStore((s) => s.activeTool);
   const [dragging, setDragging] = useState(false);
   const gestureRef = useRef(false);
+  const elRef = useRef<HTMLDivElement | null>(null);
 
   const rect = part.screenRect ?? { x: 0.5, y: 0.5, w: 0.18, h: 0.08 };
   const rotation = part.screenRotation ?? 0;
   const layer = part.uiLayer ?? 0;
   const label = part.label ?? '';
+
+  // pass 27.2: subscribe to the slices $variables read so the text is
+  // live (rules/WeLua writing variables re-renders just this element).
+  const globalVariables = useStudioStore((s) => s.globalVariables);
+  const health = useStudioStore((s) => s.playState.characterHealth);
+  const maxHealth = useStudioStore((s) => s.playState.characterMaxHealth);
+  const speed = useStudioStore((s) => s.playState.characterSpeed);
+  const displayLabel = useMemo(() => interpolateUiText(label, {
+    username: weildCodeEngine.getLocalUsername(),
+    health,
+    maxHealth,
+    speed,
+    objectVars: part.objectVariables as Record<string, unknown> | undefined,
+    globals: globalVariables as Record<string, unknown>,
+  }), [label, health, maxHealth, speed, part.objectVariables, globalVariables]);
+
   const pxW = Math.max(24, rect.w * UI_DESIGN_W);
   const pxH = Math.max(16, rect.h * UI_DESIGN_H);
   const isText = part.type === 'Text';
@@ -99,13 +180,27 @@ function ScreenElement({ part, playing, container }: {
     e.stopPropagation();
     const store = useStudioStore.getState();
     if (!store.selectedIds.includes(part.id)) store.selectObject(part.id, e.shiftKey || e.ctrlKey || e.metaKey);
-    const el = container.current;
+    const el = elRef.current;
     if (!el) return;
-    const box = el.getBoundingClientRect();
+    const box = container.current?.getBoundingClientRect();
+    if (!box) return;
     const startPx = { x: e.clientX, y: e.clientY };
     const startRect = { ...rect };
     let moved = false;
+    let raf = 0;
+    let finalPos: { x: number; y: number } | null = null;
+    let pendingPos: { x: number; y: number } | null = null;
     setDragging(true);
+    // pass 27.2: paint straight to the DOM at most once per frame - the
+    // store only learns the final rect on release.
+    const applyDom = () => {
+      raf = 0;
+      const p = pendingPos;
+      pendingPos = null;
+      if (!p) return;
+      el.style.left = `${(p.x - startRect.w / 2) * 100}%`;
+      el.style.top = `${(p.y - startRect.h / 2) * 100}%`;
+    };
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startPx.x) / box.width;
       const dy = (ev.clientY - startPx.y) / box.height;
@@ -114,18 +209,30 @@ function ScreenElement({ part, playing, container }: {
         startGesture();
       }
       if (!moved) return;
-      useStudioStore.getState().updateObject(part.id, {
-        screenRect: {
-          ...startRect,
-          x: Math.min(1, Math.max(0, startRect.x + dx)),
-          y: Math.min(1, Math.max(0, startRect.y + dy)),
-        },
-      } as any);
+      let nx = Math.min(1, Math.max(0, startRect.x + dx));
+      let ny = Math.min(1, Math.max(0, startRect.y + dy));
+      const gPx = uiSnapPx();
+      if (gPx > 0) {
+        const gx = gPx / UI_DESIGN_W;
+        const gy = gPx / UI_DESIGN_H;
+        nx = Math.min(1, Math.max(0, Math.round(nx / gx) * gx));
+        ny = Math.min(1, Math.max(0, Math.round(ny / gy) * gy));
+      }
+      finalPos = { x: nx, y: ny };
+      pendingPos = finalPos;
+      if (!raf) raf = requestAnimationFrame(applyDom);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (finalPos) applyDom(); // final paint from the last computed value
       setDragging(false);
+      if (finalPos) {
+        useStudioStore.getState().updateObject(part.id, {
+          screenRect: { ...startRect, x: finalPos.x, y: finalPos.y },
+        } as any);
+      }
       endGesture();
     };
     window.addEventListener('pointermove', onMove);
@@ -135,12 +242,24 @@ function ScreenElement({ part, playing, container }: {
   // ── resize: corner handle (the Resize tool for UI elements) ──
   const onPointerDownHandle = useCallback((e: React.PointerEvent) => {
     e.stopPropagation();
-    const el = container.current;
+    const el = elRef.current;
     if (!el) return;
-    const box = el.getBoundingClientRect();
+    const box = container.current?.getBoundingClientRect();
+    if (!box) return;
     const startPx = { x: e.clientX, y: e.clientY };
     const startRect = { ...rect };
     let resized = false;
+    let raf = 0;
+    let finalSize: { w: number; h: number } | null = null;
+    let pendingSize: { w: number; h: number } | null = null;
+    const applyDom = () => {
+      raf = 0;
+      const s = pendingSize;
+      pendingSize = null;
+      if (!s) return;
+      el.style.width = `${s.w}px`;
+      el.style.height = `${s.h}px`;
+    };
     const onMove = (ev: PointerEvent) => {
       const dx = ((ev.clientX - startPx.x) / box.width) * UI_DESIGN_W;
       const dy = ((ev.clientY - startPx.y) / box.height) * UI_DESIGN_H;
@@ -148,17 +267,31 @@ function ScreenElement({ part, playing, container }: {
         resized = true;
         startGesture();
       }
-      useStudioStore.getState().updateObject(part.id, {
-        screenRect: {
-          ...startRect,
-          w: Math.max(0.02, startRect.w + dx / UI_DESIGN_W),
-          h: Math.max(0.015, startRect.h + dy / UI_DESIGN_H),
-        },
-      } as any);
+      let wPx = Math.max(24, startRect.w * UI_DESIGN_W + dx);
+      let hPx = Math.max(16, startRect.h * UI_DESIGN_H + dy);
+      const gPx = uiSnapPx();
+      if (gPx > 0) {
+        wPx = Math.max(24, Math.round(wPx / gPx) * gPx);
+        hPx = Math.max(16, Math.round(hPx / gPx) * gPx);
+      }
+      finalSize = { w: wPx, h: hPx };
+      pendingSize = finalSize;
+      if (!raf) raf = requestAnimationFrame(applyDom);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (finalSize) applyDom();
+      if (finalSize) {
+        useStudioStore.getState().updateObject(part.id, {
+          screenRect: {
+            ...startRect,
+            w: Math.max(0.02, finalSize.w / UI_DESIGN_W),
+            h: Math.max(0.015, finalSize.h / UI_DESIGN_H),
+          },
+        } as any);
+      }
       endGesture();
     };
     window.addEventListener('pointermove', onMove);
@@ -168,28 +301,47 @@ function ScreenElement({ part, playing, container }: {
   // ── rotate: top handle, visible when the Rotate tool is active ──
   const onPointerDownRotate = useCallback((e: React.PointerEvent) => {
     e.stopPropagation();
-    const el = container.current;
+    const el = elRef.current;
     if (!el) return;
-    const box = el.getBoundingClientRect();
+    const box = container.current?.getBoundingClientRect();
+    if (!box) return;
     // rotation pivot = the element's center, in screen px
     const cx = box.left + rect.x * box.width;
     const cy = box.top + rect.y * box.height;
     const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
     const startRot = rotation;
     let rotated = false;
+    let raf = 0;
+    let finalRot: number | null = null;
+    let pendingRot: number | null = null;
     startGesture();
+    const applyDom = () => {
+      raf = 0;
+      const r = pendingRot;
+      pendingRot = null;
+      if (r === null) return;
+      el.style.transform = r ? `rotate(${r}deg)` : 'none';
+    };
     const onMove = (ev: PointerEvent) => {
       const angle = Math.atan2(ev.clientY - cy, ev.clientX - cx) * (180 / Math.PI);
       let next = startRot + (angle - startAngle);
-      if (ev.shiftKey) next = Math.round(next / 15) * 15; // shift = 15 degree steps
+      // pass 27.2: snapping active = the 3D gizmo's fixed 15-degree
+      // rotation snap; Shift offers the same steps with snapping off.
+      if (uiSnapPx() > 0 || ev.shiftKey) next = Math.round(next / UI_ROTATE_STEP_DEG) * UI_ROTATE_STEP_DEG;
       next = ((Math.round(next) % 360) + 360) % 360;
-      useStudioStore.getState().updateObject(part.id, { screenRotation: next } as any);
+      finalRot = next;
+      pendingRot = finalRot;
+      if (!raf) raf = requestAnimationFrame(applyDom);
       rotated = true;
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      if (!rotated) endGesture();
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (finalRot !== null) applyDom();
+      if (finalRot !== null) {
+        useStudioStore.getState().updateObject(part.id, { screenRotation: finalRot } as any);
+      }
       endGesture();
     };
     window.addEventListener('pointermove', onMove);
@@ -198,7 +350,6 @@ function ScreenElement({ part, playing, container }: {
 
   // look per type: Button = chunky, Sign = banner, Panel = plate, Text = bare text
   const base = 'absolute inset-0 flex items-center justify-center overflow-hidden user-select-none';
-  const radius = sharp ? 'rounded-none' : '';
   const look = isText
     ? ''
     : part.type === 'Button'
@@ -209,10 +360,11 @@ function ScreenElement({ part, playing, container }: {
 
   // font: fixed pixel size driven by the element's design-px box (no vw,
   // so the text-to-element proportion is identical in studio and game)
-  const fontPx = Math.round(Math.min(Math.max(10, pxH * 0.42), (pxW / Math.max(4, label.length)) * 1.6, 64));
+  const fontPx = Math.round(Math.min(Math.max(10, pxH * 0.42), (pxW / Math.max(4, displayLabel.length)) * 1.6, 64));
 
   return (
     <div
+      ref={elRef}
       style={style}
       className="group"
       onPointerDown={onPointerDownBody}
@@ -242,7 +394,7 @@ function ScreenElement({ part, playing, container }: {
             fontSize: fontPx,
           }}
         >
-          {label}
+          {displayLabel}
         </span>
       </div>
       {/* resize handle (edit mode only) */}
@@ -257,7 +409,7 @@ function ScreenElement({ part, playing, container }: {
       {!playing && activeTool === 'Rotate' && (
         <div
           onPointerDown={onPointerDownRotate}
-          title="Drag to rotate (hold Shift for 15 degree steps)"
+          title="Drag to rotate (15 degree steps while snapping is on, or hold Shift)"
           className="absolute left-1/2 -top-5 -translate-x-1/2 w-4 h-4 rounded-full bg-[#f0ad4e] border-2 border-[#23272a] cursor-grab opacity-0 group-hover:opacity-100 transition-opacity"
         />
       )}

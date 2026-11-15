@@ -281,6 +281,10 @@ class PlayerInventoryManager {
     }
     // Welu hears it too (game scripts)
     try { weluRuntime.handleItemUsed(item.name); } catch { /* ignore */ }
+    // pass 27.2: in server-authoritative multiplayer the client's world
+    // writes are authority-gated, so GamePlayer relays this to the host,
+    // which runs onItemUsed scripts for everyone (magic sword etc.).
+    try { window.dispatchEvent(new CustomEvent('wb:item-used', { detail: { name: item.name } })); } catch { /* ignore */ }
     this.bump();
     return true;
   }

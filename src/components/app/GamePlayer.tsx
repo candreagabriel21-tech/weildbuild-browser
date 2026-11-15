@@ -51,6 +51,20 @@ import {
 
 
 // ==================== GAME PLAYER ====================
+
+// pass 27.2: apply the host's live sky settings (WeLua time-of-day /
+// weather) to the local store. Guards keep malformed payloads harmless.
+function applyHostWorldSettings(ws: unknown): void {
+  if (!ws || typeof ws !== 'object') return;
+  const w = ws as { timeOfDay?: unknown; weatherType?: unknown };
+  const upd: Record<string, unknown> = {};
+  if (typeof w.timeOfDay === 'number' && Number.isFinite(w.timeOfDay)) upd.timeOfDay = w.timeOfDay;
+  if (typeof w.weatherType === 'string' && ['clear', 'cloudy', 'rain', 'snow'].includes(w.weatherType)) upd.weatherType = w.weatherType;
+  if (Object.keys(upd).length > 0) {
+    try { useStudioStore.getState().setWorldSettings(upd as any); } catch { /* ignore */ }
+  }
+}
+
 export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPlay }: { game: GameData; user: UserData; socket: Socket | null; onExit: () => void; onUpdateGame: (id: string, updates: any) => void; isTestPlay?: boolean }) {
   // Chat state - each message gets a unique id for dedup.
   // Round 7: `system` marks admin-command feedback lines (amber, no sender).
@@ -1148,6 +1162,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           ? snap.fx.map((f: any) => ({ name: String(f.name), volume: Number(f.volume ?? 0.5) }))
           : undefined,
       });
+      // pass 27.2: host world settings (WeLua time-of-day / weather) keep
+      // every client's sky in sync - client scripts run with no authority.
+      applyHostWorldSettings(snap.worldSettings);
       // Rule-driven full part updates (color/size/transparency/...):
       // the server's engine is the authority, so its part records land in
       // the local store directly (updateObject merges + sanitizes).
@@ -1210,6 +1227,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       if (Array.isArray(data.objects)) acc.objects.push(...data.objects);
       if (Array.isArray(data.joints)) acc.joints = data.joints;
       if (data.globalVariables && typeof data.globalVariables === 'object') acc.vars = data.globalVariables;
+      // pass 27.2: the chunked sync also carries the host's sky settings.
+      applyHostWorldSettings(data.worldSettings);
       if (data.done) {
         applyWorldSync(acc);
         setWorldSyncPhase("done");
@@ -1274,10 +1293,22 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     });
 
+    // pass 27.2: the held item only exists on this screen - player-inventory
+    // dispatches wb:item-used; relay it so the host's WeLua onItemUsed
+    // scripts (magic sword etc.) run with real world authority.
+    const handleItemUsedEvent = (ev: Event) => {
+      const name = (ev as CustomEvent<{ name?: string }>).detail?.name;
+      if (instanceRef.current && typeof name === 'string' && name) {
+        gameSocket.emit("game:itemused", { instanceId: instanceRef.current.instanceId, itemName: name });
+      }
+    };
+    window.addEventListener('wb:item-used', handleItemUsedEvent);
+
     return () => {
       gameSocket.emit("game:leave", { instanceId, gameId: game.id });
       setStateSender(null);
       setClickSender(null);
+      window.removeEventListener('wb:item-used', handleItemUsedEvent);
       detachBtsSocket();
       gameSocket.off("connect", doJoin);
       gameSocket.off("game:players", handlePlayers);

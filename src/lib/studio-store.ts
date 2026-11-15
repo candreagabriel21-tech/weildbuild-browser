@@ -336,6 +336,14 @@ export interface InventoryItemData {
   /** Root id within `objects`. */
   rootId: string;
   createdAt: number;
+  /** pass 27.2: hand-grip customization, applied while the item is HELD
+   * and shown in the Explorer's live hand preview. position = offset from
+   * the fist anchor in character units; rotation = extra degrees around
+   * the fist; scale = extra multiplier on top of the auto-fit (oversized
+   * items are auto-scaled down to fit the hand). Defaults = old look. */
+  gripPosition?: Vector3;
+  gripRotation?: Vector3;
+  gripScale?: number;
 }
 
 export const HOTBAR_SLOT_COUNT = 4;
@@ -619,6 +627,11 @@ export interface StudioStore {
    *  bleed back into the saved project ("test play until noon, exit, and
    *  the project is still midnight"). */
   _timeOfDayAtPlayStart: number | null;
+  /** pass 27.2: same leak-guard as timeOfDay, for WeLua-written weather +
+   * gravity - stopPlayMode restores both, so a rain script or gravity
+   * change during play can never bleed into the saved project. */
+  _weatherAtPlayStart: string | null;
+  _gravityAtPlayStart: number | null;
 
   // ─── Atomic Play/Simulate Mode Functions ───
   // These handle the complete start/stop lifecycle, including snapshot save/restore.
@@ -886,6 +899,9 @@ export interface StudioStore {
   removeInventoryItem: (itemId: string) => void;
   /** Rename an inventory item. */
   renameInventoryItem: (itemId: string, name: string) => void;
+  /** pass 27.2: edit an inventory item's hand grip (name / position /
+   * rotation / scale). No undo - grip tweaks are iterative. */
+  updateInventoryItem: (itemId: string, updates: Partial<Pick<InventoryItemData, 'name' | 'gripPosition' | 'gripRotation' | 'gripScale'>>) => void;
   /** Spawn an inventory item back into the world (and remove it from the
    *  inventory). Returns the new root id, or null. */
   spawnInventoryItem: (itemId: string, position?: Vector3) => string | null;
@@ -1376,6 +1392,8 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   redoStack: [],
   _playSnapshot: null,
   _timeOfDayAtPlayStart: null,
+  _weatherAtPlayStart: null,
+  _gravityAtPlayStart: null,
   avatar: {
     skin: '#f8ff6d',
     face: 'FACE-1',
@@ -3620,6 +3638,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }));
   },
 
+  updateInventoryItem: (itemId, updates) => {
+    // pass 27.2: grip tweaks are iterative (slider-style edits) - no undo.
+    set((state) => ({
+      inventory: state.inventory.map((i) => i.id === itemId ? { ...i, ...updates } : i),
+    }));
+  },
+
   spawnInventoryItem: (itemId, position) => {
     _pushUndo(get, set);
     const state = get();
@@ -3698,10 +3723,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     const snapshot = snapshotState(state.objects, state.joints);
     // pass 26: remember the editor's time-of-day so a day/night cycle that
     // runs during play can never leak back into the project.
+    // pass 27.2: weather + gravity get the same guard.
     const timeAtStart = state.worldSettings.timeOfDay;
     set({
       _playSnapshot: snapshot,
       _timeOfDayAtPlayStart: timeAtStart,
+      _weatherAtPlayStart: state.worldSettings.weatherType,
+      _gravityAtPlayStart: state.physicsSettings.gravity,
       playState: {
         isPlaying: true,
         isTestPlay: false,
@@ -3751,15 +3779,29 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     // pass 26: put the editor's clock back too - "test play it until it
     // gets from midnight to noon, exit, and your project is still
     // midnight" (the auto-cycle may only run inside games).
+    // pass 27.2: WeLua-written weather + gravity are restored the same
+    // way (welu.weather writes worldSettings.weatherType; welu.gravity
+    // writes physicsSettings.gravity AND worldSettings.gravity).
     const timeAtStart = state._timeOfDayAtPlayStart;
+    const weatherAtStart = state._weatherAtPlayStart;
+    const gravityAtStart = state._gravityAtPlayStart;
+    const ws = get().worldSettings;
     set({
       objects: restored.objects,
       joints: restored.joints,
       _playSnapshot: null,
       _timeOfDayAtPlayStart: null,
-      worldSettings: timeAtStart !== null
-        ? { ...get().worldSettings, timeOfDay: timeAtStart }
-        : get().worldSettings,
+      _weatherAtPlayStart: null,
+      _gravityAtPlayStart: null,
+      worldSettings: {
+        ...ws,
+        timeOfDay: timeAtStart !== null ? timeAtStart : ws.timeOfDay,
+        weatherType: weatherAtStart !== null ? (weatherAtStart as WorldSettings['weatherType']) : ws.weatherType,
+        gravity: gravityAtStart !== null ? gravityAtStart : ws.gravity,
+      },
+      physicsSettings: gravityAtStart !== null
+        ? { ...get().physicsSettings, gravity: gravityAtStart }
+        : get().physicsSettings,
       explosionVisuals: [],
       screenMessages: [],
       objectsVersion: get().objectsVersion + 1,
@@ -3771,10 +3813,13 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     // Save snapshot of current state before any physics/modifications occur
     const snapshot = snapshotState(state.objects, state.joints);
     // pass 26: remember the editor's time-of-day (see startPlayMode).
+    // pass 27.2: weather + gravity get the same guard.
     const timeAtStart = state.worldSettings.timeOfDay;
     set({
       _playSnapshot: snapshot,
       _timeOfDayAtPlayStart: timeAtStart,
+      _weatherAtPlayStart: state.worldSettings.weatherType,
+      _gravityAtPlayStart: state.physicsSettings.gravity,
       playState: {
         isPlaying: true,
         isTestPlay: true,

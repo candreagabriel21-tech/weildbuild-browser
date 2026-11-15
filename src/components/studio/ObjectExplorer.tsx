@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useState, useCallback, useEffect, useRef, memo, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { InventoryItemEditor } from './ItemHandPreview';
 
 // Stable shared empty array - a selector returning a fresh [] on every
 // snapshot causes an infinite re-render loop (React "getSnapshot should be
@@ -580,29 +581,33 @@ export function ObjectExplorer() {
               <div className="px-4 py-3 text-center"><Backpack className="w-5 h-5 text-white/10 mx-auto mb-1" /><p className="text-[10px] text-white/20">Right-click a part or group and pick</p><p className="text-[10px] text-white/15">"Send to Inventory" to fill this</p></div>
             )}
             {inventoryItems.map((item) => (
-              <div
-                key={item.id}
-                onClick={(e) => { e.stopPropagation(); setSelectedInventoryItemId(selectedInventoryItemId === item.id ? null : item.id); }}
-                className={`group flex items-center gap-1.5 px-2 py-1 mx-2 mb-1 rounded border-l-2 cursor-pointer transition-colors ${
-                  selectedInventoryItemId === item.id
-                    ? 'bg-white/10 border-[#4a86e8]'
-                    : 'border-transparent hover:bg-white/5'
-                }`}
-                title={`${item.sourceType} item: click to select, spawn puts it back into the world`}
-              >
-                <Backpack className="w-3 h-3 text-white/45 shrink-0" />
-                <span className={`text-xs truncate flex-1 ${selectedInventoryItemId === item.id ? 'text-white/90' : 'text-white/70'}`}>{item.name}</span>
-                <span className="text-[9px] text-white/25">{item.sourceType}</span>
-                <button
-                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().spawnInventoryItem(item.id); }}
-                  className="opacity-0 group-hover:opacity-100 text-[9px] px-1.5 py-0.5 rounded bg-white/5 text-emerald-300 hover:bg-white/10 border border-white/10"
-                  title="Spawn back into the world"
-                >spawn</button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); useStudioStore.getState().removeInventoryItem(item.id); }}
-                  className="opacity-0 group-hover:opacity-100 text-white/30 hover:text-red-400"
-                  title="Delete item"
-                ><Trash2 className="w-3 h-3" /></button>
+              <div key={item.id}>
+                <div
+                  onClick={(e) => { e.stopPropagation(); setSelectedInventoryItemId(selectedInventoryItemId === item.id ? null : item.id); }}
+                  className={`group flex items-center gap-1.5 px-2 py-1 mx-2 mb-1 rounded border-l-2 cursor-pointer transition-colors ${
+                    selectedInventoryItemId === item.id
+                      ? 'bg-white/10 border-[#4a86e8]'
+                      : 'border-transparent hover:bg-white/5'
+                  }`}
+                  title={`${item.sourceType} item: click to select, spawn puts it back into the world`}
+                >
+                  <Backpack className="w-3 h-3 text-white/45 shrink-0" />
+                  <span className={`text-xs truncate flex-1 ${selectedInventoryItemId === item.id ? 'text-white/90' : 'text-white/70'}`}>{item.name}</span>
+                  <span className="text-[9px] text-white/25">{item.sourceType}</span>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); useStudioStore.getState().spawnInventoryItem(item.id); }}
+                    className="opacity-0 group-hover:opacity-100 text-[9px] px-1.5 py-0.5 rounded bg-white/5 text-emerald-300 hover:bg-white/10 border border-white/10"
+                    title="Spawn back into the world"
+                  >spawn</button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); useStudioStore.getState().removeInventoryItem(item.id); }}
+                    className="opacity-0 group-hover:opacity-100 text-white/30 hover:text-red-400"
+                    title="Delete item"
+                  ><Trash2 className="w-3 h-3" /></button>
+                </div>
+                {/* pass 27.2: select an item to rename it and edit its hand
+                    grip (position / rotation / scale) with a live preview. */}
+                {selectedInventoryItemId === item.id && <InventoryItemEditor itemId={item.id} />}
               </div>
             ))}
           </CollapsibleFolder>

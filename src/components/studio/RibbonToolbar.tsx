@@ -298,7 +298,7 @@ function PartDropdown({ open, onToggle, onClose }: { open: boolean; onToggle: ()
         <PopupCard className="py-2 min-w-[180px] !p-0" onClose={onClose} triggerRef={triggerRef}>
           <div className="px-4 pb-2 border-b border-white/5">
             <span className="text-[10px] text-indigo-400 font-semibold">Insert Part</span>
-            <span className="block text-[9px] text-white/30 mt-0.5">Pick a type, then click a spot in the 3D view. Buttons, Text, Signs and Panels go straight to StarterUI (2D). Text is bare text with no card behind it.</span>
+            <span className="block text-[9px] text-white/30 mt-0.5">Pick an object from below.</span>
           </div>
           {([
             { type: 'Block' as const, icon: <Box className="w-4 h-4" style={{color: '#4ff7f5'}} />, label: 'Block' },
