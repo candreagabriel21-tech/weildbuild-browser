@@ -34,7 +34,8 @@ export type NotifyKind =
   | "friend_request"
   | "friend_accepted"
   | "info"
-  | "announcement";
+  | "announcement"
+  | "game_invite";
 
 export interface AppNotification {
   kind: NotifyKind;
@@ -50,6 +51,9 @@ export interface AppNotification {
   chatWith?: string;
   /** When set, clicking opens this letter instead of navigating. */
   letter?: LetterPayload;
+  /** (user request) game invite: when set, clicking the pop-up JOINS this
+   *  game (leaving the current one first if the player is mid-game). */
+  joinGame?: { id: string; name?: string };
 }
 
 /** An announcement ("WeildBuild Update" or any other category) shown as a full letter. */
@@ -96,6 +100,9 @@ export interface NavigateTarget {
   view: string;
   chatWith?: string;
   letter?: LetterPayload;
+  /** (user request) join this game (game invite click). The app shell
+   *  leaves any running game first, then starts the invited one. */
+  joinGame?: { id: string; name?: string };
 }
 
 /** Window event asking the app to switch views (fired when a card is clicked). */

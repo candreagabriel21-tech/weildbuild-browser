@@ -13,8 +13,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Gamepad2, Users, Star, Play, Eye,
-  Search, Sparkles, Hammer, Hand, Info, Calendar, User as UserIcon, RefreshCw,
-  Gift, Lock,
+  Search, Sparkles, Hammer, Info, Calendar, User as UserIcon, RefreshCw,
+  Lock,
 } from "lucide-react";
 import {
   TOWER_SWORD_FIGHT_ARENA,
@@ -306,7 +306,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
             <AvatarIcon avatar={user.avatar} size={112} />
           </div>
           <div className="flex-1 min-w-[220px]">
-            <div className="wb-sticker text-xs mb-2"><Hand className="w-3.5 h-3.5" /> HELLO AGAIN!</div>
+            {/* (user request) the "HELLO AGAIN!" sticker above the name is removed. */}
             <h2 className="wb-title text-2xl sm:text-3xl">Welcome back, <span className="text-[#4a86e8]">{moderateText(user.username)}</span>!</h2>
             <p className="text-[var(--wb-text-secondary)] mt-2 text-base sm:text-lg font-semibold">Ready to create something amazing?</p>
           </div>
@@ -362,8 +362,10 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
           Soon" badge until the real game data is filled in. */}
       <section>
         <div className="flex items-center justify-between mb-4">
-          <h3 className="wb-title text-xl sm:text-2xl flex items-center gap-2">
-            <Gift className="w-5 h-5 text-[#4a86e8]" />
+          {/* (user request) the icons next to the pre-added games (the gift
+              icon on the heading and the people icon on each card's "max
+              players" stat) are removed. */}
+          <h3 className="wb-title text-xl sm:text-2xl">
             Pre-added Games
           </h3>
           <span className="wb-tag wb-tag-cyan hidden sm:inline-flex">
@@ -435,8 +437,10 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                       by WeildBuild
                     </p>
                     <div className="flex items-center gap-3 mt-2 text-xs text-[var(--wb-text-muted)] font-semibold">
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5" /> {game.maxPlayers} max
+                      {/* (user request) the people icon next to the pre-added
+                          games' "max" stat is removed (text stays). */}
+                      <span>
+                        {game.maxPlayers} max
                       </span>
                       {/* Pass 6: the LIVE play count (base + this session's
                           entries) - only real games have a base; the

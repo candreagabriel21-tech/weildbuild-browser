@@ -1003,7 +1003,7 @@ function GamePlayerCharacter({
     walkPhase.current = 0;
     squashRef.current = 1;
     playSound('scream', SCREAM_VOLUME);
-    playSound('explosion', 0.5);
+    // (user request) the death sound is ONLY the scream now - no explosion.
 
     // Explode the ACTUAL body parts: one debris cube per character part at
     // its world position, plus a handful of small gibs for effect.
@@ -1484,7 +1484,10 @@ function GamePlayerCharacter({
       }
       wasGroundedRef.current = grounded;
       isGrounded.current = grounded;
-      isJumping.current = !grounded && body.velocity.y > 0;
+      // (user request) FALLING animation: while airborne in EITHER
+      // direction (rising or falling) the character holds the same pose as
+      // the jump animation. Dying keeps the death sequence.
+      isJumping.current = !grounded && !dying;
     } else {
       // Physics world still loading (big map): stand at spawn, hold state.
       playerPos.current = [...spawnPosition];
@@ -2394,10 +2397,9 @@ function RemotePlayerCharacter({
     dyingRef.current = true;
     deathTimerRef.current = REMOTE_DEATH_DURATION;
     // v6.2.3: the same audio the dying player hears for themselves
-    // (startDeath) - so a death sounds identical for everyone in the room
-    // instead of exploding in silence for the observers.
+    // (startDeath) - so a death sounds identical for everyone in the room.
+    // (user request) the death sound is ONLY the scream now - no explosion.
     playSound('scream', SCREAM_VOLUME);
-    playSound('explosion', 0.5);
     if (!debrisGeoRef.current) debrisGeoRef.current = new THREE.BoxGeometry(1, 1, 1);
     const geo = debrisGeoRef.current;
     const feet = groupRef.current?.position ?? new THREE.Vector3(...player.position);

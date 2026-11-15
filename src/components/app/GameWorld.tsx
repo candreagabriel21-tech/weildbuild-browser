@@ -1971,7 +1971,8 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
             setPlayerHP(prev => {
               const newHP = Math.max(0, prev - (Number(p.amount) || 10));
               if (newHP <= 0) {
-                playSound('death', 0.5);
+                // (user request) the death sound is ONLY the scream now.
+                playSound('scream', 0.5);
                 // Execute on_player_die for player primitive
                 const playerPrimIdx = (game.primitives || []).findIndex(pp => pp.shape_type === "player");
                 if (playerPrimIdx !== -1) executeScript((game.primitives || [])[playerPrimIdx], "on_player_die", playerPrimIdx);
@@ -2626,7 +2627,8 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
     const newPos: [number, number, number] = result.newPos;
     playerVel.current[1] = result.velY;
     isGrounded.current = result.grounded;
-    isJumping.current = !result.grounded && playerVel.current[1] > 0;
+    // (user request) falling uses the same pose as the jump animation.
+    isJumping.current = !result.grounded;
 
     // Trigger detection for gameplay objects (single pass)
     let inWater = false;

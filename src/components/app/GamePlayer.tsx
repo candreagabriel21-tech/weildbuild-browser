@@ -76,6 +76,12 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const isGuest = !!user.is_guest;
   const [chatInput, setChatInput] = useState("");
   const [showMenu, setShowMenu] = useState(false);
+  // (user request) "Invite friend" - in the menu, multiplayer games only.
+  // Sends a push notification (game-invite) to the invited player through
+  // the Realtime server (same delivery style as game announcements).
+  const [showInvite, setShowInvite] = useState(false);
+  const [inviteName, setInviteName] = useState("");
+  const [inviteBusy, setInviteBusy] = useState(false);
   const [showChat, setShowChat] = useState(true);
   const [showPlayers, setShowPlayers] = useState(false);
   const [showInGameSettings, setShowInGameSettings] = useState(false);
@@ -126,6 +132,31 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const controlsEnabled = showControls;
   const { toast } = useToast();
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  // ─── (user request) Invite friend (multiplayer games only) ───
+  // Emits game:invite through the Realtime server; the recipient gets the
+  // standard notification pop-up ("X invited you to play!") and joins when
+  // they click it. Works for friends (quick list) or any exact username.
+  const sendGameInvite = useCallback(async (toRaw: string) => {
+    const to = (toRaw || "").trim();
+    if (!to || inviteBusy) return;
+    if (to === user.username) { toast({ title: "That's you!", description: "You can't invite yourself." }); return; }
+    if (isGuest) { toast({ title: "Create a free account", description: "Guests can't invite friends to games." }); return; }
+    if (!socket) { toast({ title: "Not connected", description: "The realtime connection is down - try again in a moment.", variant: "destructive" }); return; }
+    setInviteBusy(true);
+    try {
+      socket.emit("game:invite", {
+        to,
+        gameId: game.id,
+        gameName: game.name || "a game",
+      });
+      toast({ title: "Invite sent!", description: `${to} will get a notification to join "${game.name || "your game"}".` });
+      setShowInvite(false);
+      setInviteName("");
+    } finally {
+      setInviteBusy(false);
+    }
+  }, [inviteBusy, isGuest, socket, game.id, game.name, toast, user.username]);
 
   // ─── Round 7: admin chat commands ───
   // /ban <username> <reason>  , ban a player (server pushes the instant
@@ -1630,6 +1661,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
                     <Settings className="w-4 h-4 mr-2" /> Settings
                   </Button>
+                  {/* (user request) Invite friend - menu button, multiplayer
+                      games only. Sends the invited player a push notification. */}
+                  {game.multiplayer === true && !isGuest && (
+                    <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInvite(true); }}>
+                      <UserPlus className="w-4 h-4 mr-2" /> Invite Friend
+                    </Button>
+                  )}
                   {/* pass 13 (bug 11): Reset Character lives in the main menu
                       (under Settings) and ACTUALLY kills the player - it
                       drops health to 0 so the death flow + on_player_died
@@ -1640,6 +1678,65 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   <Separator className="bg-[#666666]" />
                   <Button className="w-full text-white font-bold" style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 55%, #dc3545 100%)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 #1a1a1a' }} onClick={() => { playClickSound(); onExit(); }}>
                     <ArrowLeft className="w-4 h-4 mr-2" /> Leave Game
+                  </Button>
+                </CardContent>
+              </Card>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* (user request) Invite Friend pop-up: pick a friend (one tap) or
+          type any username, then Send. The invited player gets a push
+          notification with the game name and joins when they click it. */}
+      <AnimatePresence>
+        {showInvite && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50"
+            onClick={() => setShowInvite(false)}>
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
+              onClick={(e) => e.stopPropagation()}>
+              <Card className="w-[320px] text-[#f4f1ff]" style={{ background: '#45494b', border: '2.5px solid #1a1a1a', borderRadius: 14, boxShadow: '0 5px 0 #1a1a1a' }}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-lg text-[#f0ad4e] flex items-center gap-2" style={{ fontFamily: 'var(--font-display)' }}>
+                    <UserPlus className="w-5 h-5" /> Invite a Friend
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-xs text-[#f4f1ff]/70 font-semibold">
+                    Send "{game.name || 'this game'}" to someone - they&apos;ll get a notification to come play.
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={inviteName}
+                      onChange={(e) => setInviteName(e.target.value)}
+                      placeholder="Username to invite"
+                      maxLength={20}
+                      className="flex-1 h-9 bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff]"
+                      onKeyDown={(e) => { if (e.key === "Enter") void sendGameInvite(inviteName); }}
+                      data-testid="wb-invite-username"
+                    />
+                    <Button className="h-9 px-3 font-bold bg-[#28a745] hover:bg-[#2ea44f]" disabled={inviteBusy || !inviteName.trim()}
+                      onClick={() => void sendGameInvite(inviteName)}>
+                      <Send className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  {user.friends && user.friends.length > 0 && (
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-[#f4f1ff]/50 mb-1.5">Your friends</p>
+                      <div className="max-h-36 overflow-y-auto space-y-1 wb-scroll">
+                        {user.friends.map((f) => (
+                          <button key={f}
+                            onClick={() => setInviteName(f)}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors ${inviteName === f ? 'bg-[#28a745] text-white' : 'bg-[#1a1a1a] hover:bg-[#4a4d50] text-[#f4f1ff]'}`}>
+                            <UserPlus className="w-3.5 h-3.5 shrink-0" /> {f}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white justify-start font-bold" onClick={() => setShowInvite(false)}>
+                    <X className="w-4 h-4 mr-2" /> Close
                   </Button>
                 </CardContent>
               </Card>

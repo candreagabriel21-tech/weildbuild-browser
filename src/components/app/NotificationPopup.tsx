@@ -27,7 +27,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bell, BellRing, MessageCircle, UserPlus, Heart, Info, X, Mail } from "lucide-react";
+import { Bell, BellRing, MessageCircle, UserPlus, Heart, Info, X, Mail, Gamepad2 } from "lucide-react";
 import {
   WB_NOTIFY_EVENT,
   type AppNotification,
@@ -47,6 +47,7 @@ const KIND_ICON = {
   friend_accepted: Heart,
   info: Info,
   announcement: Mail,
+  game_invite: Gamepad2,
 } as const;
 
 const KIND_COLOR = {
@@ -55,6 +56,7 @@ const KIND_COLOR = {
   friend_accepted: "bg-pink-500/15 text-pink-300",
   info: "bg-slate-500/15 text-slate-300",
   announcement: "bg-amber-500/15 text-amber-300",
+  game_invite: "bg-green-500/15 text-green-300",
 } as const;
 
 interface Card extends AppNotification {
@@ -103,9 +105,11 @@ export function NotificationPopup() {
         `wb-${n.kind}-${n.from || ""}`,
         n.letter
           ? { view: "notifications", letter: n.letter }
-          : n.view
-            ? { view: n.view, chatWith: n.chatWith }
-            : undefined,
+          : n.joinGame
+            ? { view: "lobby", joinGame: n.joinGame }
+            : n.view
+              ? { view: n.view, chatWith: n.chatWith }
+              : undefined,
       );
       if (webNotificationsSupported()) setPermission(Notification.permission);
 
@@ -122,10 +126,14 @@ export function NotificationPopup() {
   }, []);
 
   const onCardClick = useCallback((card: Card) => {
-    // Announcement cards open the full letter; everything else navigates
-    // to where it points (the app shell handles leaving a running game).
+    // Announcement cards open the full letter; game invites JOIN the game;
+    // everything else navigates to where it points (the app shell handles
+    // leaving a running game).
     if (card.letter) {
       requestNavigation({ view: "notifications", letter: card.letter });
+    } else if (card.joinGame) {
+      // (user request) clicking an invite joins the invited game.
+      requestNavigation({ view: "lobby", joinGame: card.joinGame });
     } else if (card.view) {
       requestNavigation({ view: card.view, chatWith: card.chatWith });
     }
@@ -164,6 +172,7 @@ export function NotificationPopup() {
                   <p className="text-[13px] font-semibold text-white leading-tight truncate">{card.title}</p>
                   {card.body && <p className="text-xs text-slate-400 mt-0.5 line-clamp-2 leading-snug">{card.body}</p>}
                   {card.letter && <p className="text-[10px] text-amber-300/80 mt-1">Click to read the letter</p>}
+                  {card.joinGame && <p className="text-[10px] text-green-300/80 mt-1">Click to join the game</p>}
                 </div>
                 <button
                   className="text-slate-500 hover:text-slate-300 shrink-0 -mt-0.5 -mr-0.5 p-0.5"

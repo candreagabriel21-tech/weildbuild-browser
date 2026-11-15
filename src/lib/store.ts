@@ -187,7 +187,7 @@ export interface NotificationData {
 }
 
 // ==================== VIEW TYPE ====================
-export type View = "lobby" | "avatar" | "notifications" | "friends" | "shop" | "inventory" | "settings" | "profile" | "create" | "admin" | "vote";
+export type View = "lobby" | "avatar" | "notifications" | "friends" | "social" | "shop" | "inventory" | "settings" | "profile" | "create" | "admin" | "vote";
 
 // ==================== SECURE API FETCH ====================
 // All requests go to the official WeildBuild Main Server (see

@@ -93,7 +93,7 @@ export function ItemHandPreview({ item }: { item: InventoryItemData }) {
     <Canvas
       dpr={[1, 1.5]}
       camera={{ position: [2.4, 2.7, 3.4], fov: 42 }}
-      onCreated={({ camera }) => camera.lookAt(-0.5, 1.7, 0)}
+      onCreated={({ camera }) => camera.lookAt(0, 1.7, 0)}
       style={{ height: 170, borderRadius: 8, background: 'rgba(0,0,0,0.28)' }}
     >
       <ambientLight intensity={0.85} />
@@ -159,7 +159,7 @@ export function InventoryItemEditor({ itemId }: { itemId: string }) {
       </div>
       <ItemHandPreview item={item} />
       <p className="text-[9px] text-white/30 mt-1 mb-1.5">
-        Live preview - the character holds and swings the item. Offsets are in character units from the fist.
+        Live Preview (centered)
       </p>
       <div className="grid grid-cols-3 gap-1.5">
         <GripNumber label="X" value={gripPosition.x} onCommit={(n) => upd(item.id, { gripPosition: { ...gripPosition, x: n } })} />

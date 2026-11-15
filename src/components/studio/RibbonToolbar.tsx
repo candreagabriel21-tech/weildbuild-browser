@@ -1767,12 +1767,19 @@ function ResetConfirmDialog({ onClose }: { onClose: () => void }) {
 
 // ─── Publish Dialog ───
 function PublishDialog({ onClose }: { onClose: () => void }) {
-  const { addConsoleMessage, editingPublishedGame } = useStudioStore();
+  const { addConsoleMessage, editingPublishedGame, worldSettings } = useStudioStore();
   // v13.9: in an edit session (Inventory ▸ Edit) the dialog starts from the
   // published game's real values and clearly says it will UPDATE the game.
   const isEditSession = !!editingPublishedGame;
   const [name, setName] = useState(editingPublishedGame?.name || 'My Game');
   const [description, setDescription] = useState(editingPublishedGame?.description || '');
+  // (user request) the publish dialog gets its own "Max Players" field.
+  // It starts from the world's current value and is sent with the publish
+  // (the World Settings panel no longer carries a max players box).
+  const [maxPlayers, setMaxPlayers] = useState<string>(() => {
+    const v = Number(worldSettings?.maxPlayers);
+    return Number.isFinite(v) && v >= 1 ? String(Math.min(100, Math.round(v))) : '10';
+  });
   const [publishing, setPublishing] = useState(false);
 
   const handlePublish = async () => {
@@ -1795,7 +1802,12 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
       // v1.4: every published game is PUBLIC - the old Public/Private toggle
       // is gone. Private builds stay on the device (File > My Drafts).
       const event = new CustomEvent('weildcreate-publish', {
-        detail: { name, description, isPublic: true },
+        detail: {
+          name,
+          description,
+          isPublic: true,
+          maxPlayers: Math.max(1, Math.min(100, Math.round(Number(maxPlayers) || 1))),
+        },
       });
       window.dispatchEvent(event);
       addConsoleMessage('info', isEditSession ? `Updating "${name}"...` : `Publishing "${name}"...`);
@@ -1836,6 +1848,21 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
         <div className="space-y-1">
           <span className="text-[9px] text-white/40">Description</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full h-16 text-xs bg-white/5 border border-white/10 text-white p-2 rounded resize-none" />
+        </div>
+        {/* (user request) "Max player" field in the publish dialog. 1 = a
+            singleplayer game, 2+ = multiplayer (the lobby Multi badge and
+            the multiplayer filter read this). */}
+        <div className="space-y-1">
+          <span className="text-[9px] text-white/40">Max Players (1 = singleplayer)</span>
+          <input
+            type="number"
+            min={1}
+            max={100}
+            value={maxPlayers}
+            onChange={(e) => setMaxPlayers(e.target.value)}
+            className="w-full h-7 text-xs bg-white/5 border border-white/10 text-white px-2 rounded"
+            data-testid="wb-publish-max-players"
+          />
         </div>
         <p className="text-[9px] text-white/40 bg-white/5 border border-white/10 rounded px-2 py-1.5">
           Published games are public, everyone can play them. To keep a build private, save it to your device instead (File &gt; My Drafts).

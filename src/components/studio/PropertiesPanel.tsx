@@ -851,45 +851,12 @@ function WorldSettingsPanel() {
         />
       </div>
 
-      {/* Baseplate Size */}
-      <div className="space-y-1">
-        <Label className="text-[10px] text-white/40 uppercase">Baseplate Size</Label>
-        <Input
-          type="number"
-          value={worldSettings.baseplateSize}
-          onChange={(e) => setWorldSettings({ baseplateSize: parseFloat(e.target.value) || 512 })}
-          className="h-6 text-[10px] bg-white/5 border-white/10 text-white"
-        />
-      </div>
-
-      {/* Gravity */}
-      <div className="space-y-1">
-        <Label className="text-[10px] text-white/40 uppercase">Gravity</Label>
-        <Input
-          type="number"
-          value={worldSettings.gravity}
-          onChange={(e) => { const v = handleNumberInput(e.target.value); if (v !== undefined) setWorldSettings({ gravity: v }); }}
-          className="h-6 text-[10px] bg-white/5 border-white/10 text-white"
-        />
-      </div>
-
-      {/* Max Players */}
-      <div className="space-y-1">
-        <Label className="text-[10px] text-white/40 uppercase">Max Players</Label>
-        <Input
-          type="number"
-          value={worldSettings.maxPlayers}
-          onChange={(e) => setWorldSettings({ maxPlayers: parseInt(e.target.value) || 10 })}
-          className="h-6 text-[10px] bg-white/5 border-white/10 text-white"
-        />
-      </div>
-
-      {/* Spawn Point Position */}
-      <Vector3Input
-        label="Spawn Point"
-        value={worldSettings.spawnPointPosition}
-        onChange={(v) => setWorldSettings({ spawnPointPosition: v })}
-      />
+      {/* (user request) Baseplate Size / Gravity / Max Players / Spawn Point
+          are REMOVED from the World settings panel. They are engine-level
+          values now: gravity stays at the default (-35), the baseplate is
+          sized in the viewport, the spawn point is a Spawn part, and Max
+          Players moved into the Publish dialog. The underlying
+          worldSettings fields are untouched (worlds keep loading 1:1). */}
     </div>
   );
 }
