@@ -362,9 +362,8 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
           Soon" badge until the real game data is filled in. */}
       <section>
         <div className="flex items-center justify-between mb-4">
-          {/* (user request) the icons next to the pre-added games (the gift
-              icon on the heading and the people icon on each card's "max
-              players" stat) are removed. */}
+          {/* (user request) the icons next to the pre-added games (gift icon on the
+              heading, people icon on each card's "max" stat) are removed. */}
           <h3 className="wb-title text-xl sm:text-2xl">
             Pre-added Games
           </h3>
@@ -437,8 +436,6 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                       by WeildBuild
                     </p>
                     <div className="flex items-center gap-3 mt-2 text-xs text-[var(--wb-text-muted)] font-semibold">
-                      {/* (user request) the people icon next to the pre-added
-                          games' "max" stat is removed (text stays). */}
                       <span>
                         {game.maxPlayers} max
                       </span>

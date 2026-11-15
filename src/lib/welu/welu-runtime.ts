@@ -159,6 +159,16 @@ class WeluRuntime {
   start(): void {
     if (this.running) return;
     this.running = true;
+    // (user-requested hotfix) reset the camera bridge so a script that
+    // activated it and then ERRORED before release() can never freeze the
+    // camera for the rest of the session (the bug that made the camera
+    // "stuck everywhere" after a bad cutscene). Every game starts with the
+    // camera free to follow the character.
+    WB_CAMERA_BRIDGE.active = false;
+    WB_CAMERA_BRIDGE.position = null;
+    WB_CAMERA_BRIDGE.yaw = null;
+    WB_CAMERA_BRIDGE.pitch = null;
+    WB_CAMERA_BRIDGE.nonce++;
     this.startedAt = nowMs();
     this.lastFrameAt = this.startedAt;
     this.threads = [];
@@ -238,6 +248,16 @@ class WeluRuntime {
 
   stop(): void {
     this.running = false;
+    // (user-requested hotfix) reset the camera bridge so a script that
+    // activated it and then ERRORED before release() can never freeze the
+    // camera for the rest of the session (the bug that made the camera
+    // "stuck everywhere" after a bad cutscene). Every game starts with the
+    // camera free to follow the character.
+    WB_CAMERA_BRIDGE.active = false;
+    WB_CAMERA_BRIDGE.position = null;
+    WB_CAMERA_BRIDGE.yaw = null;
+    WB_CAMERA_BRIDGE.pitch = null;
+    WB_CAMERA_BRIDGE.nonce++;
     this.unbindWindowEvents();
     this.cancelSchedule();
     this.threads = [];

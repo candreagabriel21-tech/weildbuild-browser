@@ -51,8 +51,7 @@ export interface AppNotification {
   chatWith?: string;
   /** When set, clicking opens this letter instead of navigating. */
   letter?: LetterPayload;
-  /** (user request) game invite: when set, clicking the pop-up JOINS this
-   *  game (leaving the current one first if the player is mid-game). */
+  /** (user request) game invite: clicking the pop-up JOINS this game. */
   joinGame?: { id: string; name?: string };
 }
 
@@ -100,8 +99,7 @@ export interface NavigateTarget {
   view: string;
   chatWith?: string;
   letter?: LetterPayload;
-  /** (user request) join this game (game invite click). The app shell
-   *  leaves any running game first, then starts the invited one. */
+  /** (user request) join this game (game invite click). */
   joinGame?: { id: string; name?: string };
 }
 

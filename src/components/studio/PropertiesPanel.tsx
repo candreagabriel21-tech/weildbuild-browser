@@ -851,12 +851,11 @@ function WorldSettingsPanel() {
         />
       </div>
 
-      {/* (user request) Baseplate Size / Gravity / Max Players / Spawn Point
-          are REMOVED from the World settings panel. They are engine-level
-          values now: gravity stays at the default (-35), the baseplate is
-          sized in the viewport, the spawn point is a Spawn part, and Max
-          Players moved into the Publish dialog. The underlying
-          worldSettings fields are untouched (worlds keep loading 1:1). */}
+      {/* (user request) Baseplate Size / Gravity / Max Players / Spawn Point are
+          REMOVED from the World settings panel. Gravity stays at the default
+          (-35), the baseplate is sized in the viewport, the spawn point is a
+          Spawn part, and Max Players moved into the Publish dialog. The
+          underlying worldSettings fields are untouched (worlds load 1:1). */}
     </div>
   );
 }

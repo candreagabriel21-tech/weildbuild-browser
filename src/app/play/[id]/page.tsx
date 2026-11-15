@@ -1,8 +1,7 @@
 'use client';
 
 // (user request) /play/<game-id> - opens WeildBuild on the game's info
-// page (see GameInfoPage). Guests are joined automatically with the
-// "You joined as Guest-<number>!" pop-up.
+// page (see GameInfoPage). Visitors with no session auto-join as guest.
 import { GameInfoPage } from "@/components/app/GameInfoPage";
 
 export default function PlayGamePage() {

@@ -77,8 +77,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const [chatInput, setChatInput] = useState("");
   const [showMenu, setShowMenu] = useState(false);
   // (user request) "Invite friend" - in the menu, multiplayer games only.
-  // Sends a push notification (game-invite) to the invited player through
-  // the Realtime server (same delivery style as game announcements).
   const [showInvite, setShowInvite] = useState(false);
   const [inviteName, setInviteName] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -134,9 +132,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // ─── (user request) Invite friend (multiplayer games only) ───
-  // Emits game:invite through the Realtime server; the recipient gets the
-  // standard notification pop-up ("X invited you to play!") and joins when
-  // they click it. Works for friends (quick list) or any exact username.
+  // PERSISTS a notification for the recipient (so they see it even offline,
+  // in their inbox) via POST /friends action=game_invite, THEN emits the
+  // realtime game:invite push for instant delivery if they are online.
   const sendGameInvite = useCallback(async (toRaw: string) => {
     const to = (toRaw || "").trim();
     if (!to || inviteBusy) return;
@@ -145,11 +143,24 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (!socket) { toast({ title: "Not connected", description: "The realtime connection is down - try again in a moment.", variant: "destructive" }); return; }
     setInviteBusy(true);
     try {
-      socket.emit("game:invite", {
-        to,
-        gameId: game.id,
-        gameName: game.name || "a game",
-      });
+      // 1. persist the invite as a notification for the recipient (inbox)
+      try {
+        await apiFetch("/friends", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "game_invite",
+            to,
+            gameId: game.id,
+            gameName: game.name || "a game",
+            link: `${window.location.origin}/play/${game.id}`,
+          }),
+        });
+      } catch (e: any) {
+        // non-fatal: the realtime push below still works for online friends
+        console.warn("[game:invite] persist failed:", e?.message);
+      }
+      // 2. instant push if the friend is online
+      socket.emit("game:invite", { to, gameId: game.id, gameName: game.name || "a game" });
       toast({ title: "Invite sent!", description: `${to} will get a notification to join "${game.name || "your game"}".` });
       setShowInvite(false);
       setInviteName("");
@@ -1661,8 +1672,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInGameSettings(true); }}>
                     <Settings className="w-4 h-4 mr-2" /> Settings
                   </Button>
-                  {/* (user request) Invite friend - menu button, multiplayer
-                      games only. Sends the invited player a push notification. */}
+                  {/* (user request) Invite friend - menu button, multiplayer only. */}
                   {game.multiplayer === true && !isGuest && (
                     <Button variant="outline" className="w-full bg-[#1a1a1a] border-[#1a1a1a] text-[#f4f1ff] hover:bg-[#4a4d50] hover:text-white justify-start font-bold" onClick={() => { setShowMenu(false); setShowInvite(true); }}>
                       <UserPlus className="w-4 h-4 mr-2" /> Invite Friend
@@ -1686,9 +1696,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         )}
       </AnimatePresence>
 
-      {/* (user request) Invite Friend pop-up: pick a friend (one tap) or
-          type any username, then Send. The invited player gets a push
-          notification with the game name and joins when they click it. */}
+      {/* (user request) Invite Friend pop-up (matches the in-game menu style). */}
       <AnimatePresence>
         {showInvite && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -1704,7 +1712,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <p className="text-xs text-[#f4f1ff]/70 font-semibold">
-                    Send "{game.name || 'this game'}" to someone - they&apos;ll get a notification to come play.
+                    Send "{game.name || 'this game'}" to someone - they'll get a notification to come play.
                   </p>
                   <div className="flex gap-2">
                     <Input

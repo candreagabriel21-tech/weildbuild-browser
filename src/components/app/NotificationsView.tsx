@@ -31,6 +31,7 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
             const isAdminRole = n.type === "admin_role";
             // v1.9.3: the welcome keepsake new accounts receive.
             const isWelcome = n.type === "welcome";
+            const isGameInvite = n.type === "game_invite";
             // v1.9.3: the category the admin picked (WeildBuild Update,
             // Announcement, Notice, Admin Message, Important Message,
             // custom text). Older letters fall back to the classic label.
@@ -60,6 +61,7 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
                 {n.type === "admin_role" && <Shield className="w-5 h-5 text-red-400 mt-0.5 shrink-0" />}
                 {isAnnouncement && <Mail className="w-5 h-5 text-amber-400 mt-0.5 shrink-0" />}
                 {isWelcome && <Sparkles className="w-5 h-5 text-indigo-400 mt-0.5 shrink-0" />}
+                {isGameInvite && <Gamepad2 className="w-5 h-5 text-green-400 mt-0.5 shrink-0" />}
                 <div className="flex-1 min-w-0">
                   {n.type === "warning" && <p className="text-[10px] font-bold uppercase tracking-wide text-amber-400 mb-0.5">Official warning</p>}
                   {n.type === "banned" && <p className="text-[10px] font-bold uppercase tracking-wide text-red-400 mb-0.5">Account banned</p>}
@@ -67,7 +69,8 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
                   {isAnnouncement && <p className="text-[10px] font-bold uppercase tracking-wide text-amber-400 mb-0.5">{annCategory}</p>}
                   {isAdminRole && <p className="text-[10px] font-bold uppercase tracking-wide text-red-400 mb-0.5">Admin role</p>}
                   {isWelcome && <p className="text-[10px] font-bold uppercase tracking-wide text-indigo-400 mb-0.5">Welcome</p>}
-                  {(isAnnouncement || isWelcome) && (n.title || "").trim() !== "" && (
+                  {isGameInvite && <p className="text-[10px] font-bold uppercase tracking-wide text-green-400 mb-0.5">Game invite</p>}
+                  {(isAnnouncement || isWelcome || isGameInvite) && (n.title || "").trim() !== "" && (
                     <p className="text-sm font-semibold text-white">{n.title}</p>
                   )}
                   <p className={`text-sm text-slate-200 ${isAnnouncement ? "line-clamp-2" : ""}`}>{moderateText(n.message)}</p>

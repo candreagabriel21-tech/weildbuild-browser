@@ -5,9 +5,8 @@
 // ═══════════════════════════════════════════════════════════
 // One page holding the Profile and the Friends views as two
 // different categories (tabs). Both render the exact same
-// components the standalone Profile / Friends pages use, so
-// nothing about them changes - the Social page is just a
-// second way to reach them.
+// components the standalone Profile / Friends pages use.
+// (Profile and Friends no longer have their own nav buttons.)
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -24,7 +23,6 @@ export function SocialView({ user, socket, onNavigate, onUpdate }: {
   user: UserData;
   socket: Socket | null;
   onNavigate: (v: View) => void;
-  /** writes user updates (profile description, friend add/remove, ...). */
   onUpdate: (updates: Partial<UserData>) => Promise<void>;
 }) {
   const [tab, setTab] = useState<SocialTab>("profile");

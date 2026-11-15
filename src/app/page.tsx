@@ -151,9 +151,8 @@ export default function WeildBuildApp() {
   }, [fetchGame]);
 
   // ─── (user request) /play/<id> + /game/<id> hand-off ───
-  // The game info page stores the shared game's id in sessionStorage and
-  // redirects here; as soon as the session is signed in (a visitor with no
-  // account was auto-joined as a guest over there), we start the game.
+  // The info page stores the shared game's id in sessionStorage and
+  // redirects here; as soon as the session is signed in, we start the game.
   useEffect(() => {
     if (!isLoggedIn || playingGame || view === "create") return;
     let id: string | null = null;
@@ -297,9 +296,8 @@ export default function WeildBuildApp() {
       if (!detail) return;
       if (typeof detail !== "string") {
         if (detail.letter) { openLetter(detail.letter); return; }
-        // (user request) a game invite click JOINS the invited game -
-        // leaving any running game first (Test Play returns to the studio,
-        // a published game exits to the lobby), then launching it.
+        // (user request) a game invite click JOINS the invited game - leaving
+        // any running game first, then launching it.
         if (detail.joinGame?.id) {
           setPlayingGame(null);
           setIsTestPlay(false);
@@ -374,10 +372,8 @@ export default function WeildBuildApp() {
       refreshNotificationsNow();
       refreshUser();
     });
-    // (user request) "Invite friend" in a multiplayer game pushes this event
-    // through the Realtime server - the recipient gets the same tiny
-    // notification pop-up style as game announcements, and clicking it
-    // joins the invited game.
+    // (user request) "Invite friend" push: the recipient gets the standard
+    // notification pop-up and joins the game when they click it.
     socket.on("game:invite", (payload: { from?: string; gameId?: string; gameName?: string } | undefined) => {
       const from = typeof payload?.from === "string" ? payload.from : "";
       const gameId = typeof payload?.gameId === "string" ? payload.gameId : "";
@@ -541,13 +537,13 @@ export default function WeildBuildApp() {
   // spec: Shop is removed entirely, Inventory and Vote stay in the codebase
   // but have no nav entry. Admin only renders for admins. The
   // Notifications button shows the salmon unread count like the HTML does.
+  // (user request) Profile + Friends are now categories INSIDE the Social
+  // page, so they no longer have their own nav buttons.
   const navItems: { key: View; icon: any; label: string }[] = [
     { key: "lobby", icon: Home, label: "Lobby" },
-    { key: "profile", icon: User, label: "Profile" },
     { key: "avatar", icon: Palette, label: "Avatar" },
     { key: "create", icon: Hammer, label: "Create" },
     { key: "social", icon: Users, label: "Social" },
-    { key: "friends", icon: Users, label: "Friends" },
     { key: "notifications", icon: Bell, label: "Notifications" },
     { key: "settings", icon: Settings, label: "Settings" },
     // v13.9: admin moderation panel, only for admins
@@ -556,8 +552,8 @@ export default function WeildBuildApp() {
       : []),
   ];
 
-  // (user request) the header shows the current page's name (Lobby,
-  // Profile, Avatar, Social, ...) instead of "Welcome, <username>".
+  // (user request) the header shows the current page's name (Lobby / Social /
+  // Avatar / ...) instead of "Welcome, <username>".
   const pageTitle = navItems.find((n) => n.key === view)?.label ?? "Lobby";
 
   const showSidebarChrome = !playingGame && view !== "create";
@@ -690,8 +686,8 @@ export default function WeildBuildApp() {
         style={{ '--wb-sidebar-w': '224px' } as React.CSSProperties}
       >
         {/* WEBUILD SHELL - hidden when in Create editor or playing a game.
-            The WeBuild HTML lobby chrome: the blue header bar (page name /
-            WeBuy balance / bell badge / Logout) followed by the row
+            The WeBuild HTML lobby chrome: the blue header bar (Welcome,
+            user / WeBuy balance / bell badge / Logout) followed by the row
             of Tk nav buttons. */}
         {showSidebarChrome && (
           <header
@@ -699,8 +695,7 @@ export default function WeildBuildApp() {
             style={{ minHeight: 60, padding: "0 20px", justifyContent: "space-between", gap: 10 }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, overflow: "hidden" }}>
-              {/* (user request) the header shows the CURRENT PAGE NAME
-                  (Lobby / Profile / Avatar / ...) instead of "Welcome, user". */}
+              {/* (user request) the header shows the current PAGE NAME instead of "Welcome, user". */}
               <span style={{ fontSize: 19, fontWeight: "bold", padding: "0 10px", whiteSpace: "nowrap" }}>
                 {pageTitle}
               </span>
@@ -708,17 +703,16 @@ export default function WeildBuildApp() {
                 WeBuy: {user?.webuy ?? 0}
               </span>
               {unreadCount > 0 && (
-                <span className="wb-notif-badge" style={{ fontSize: 14 }}>
+                <span className="wb-notif-badge" style={{ fontSize: 14, display: "inline-flex", alignItems: "center", gap: 4 }}>
                   {/* (user request) a real bell icon, not an emoji. */}
-                  <Bell className="w-3.5 h-3.5 inline-block -mt-0.5" /> {unreadCount > 9 ? "9+" : unreadCount}
+                  <Bell className="w-3.5 h-3.5" /> {unreadCount > 9 ? "9+" : unreadCount}
                 </span>
               )}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
               <DiscordIconButton />
-              {/* (user request) a notifications icon right next to the Discord
-                  one (by the Logout button). It does the same thing as the
-                  Notifications nav button: opens the Notifications page. */}
+              {/* (user request) a notifications icon next to the Discord one (by Logout).
+                  Opens the Notifications page (same as the Notifications nav button). */}
               <button
                 onClick={() => { playClickSound(); setView("notifications"); }}
                 className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-[#f0ad4e] transition-colors relative"
@@ -728,7 +722,7 @@ export default function WeildBuildApp() {
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 bg-[#e77c6d] text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5 border border-[#1a1a1a]">
+                  <span className="absolute -top-0.5 -right-0.5 bg-[#ff6b6b] text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5 border border-[#1a1a1a]">
                     {unreadCount > 9 ? "9+" : unreadCount}
                   </span>
                 )}
@@ -854,8 +848,7 @@ export default function WeildBuildApp() {
                 {view === "avatar" && <AvatarView user={user!} items={items} onUpdate={async (u) => { await updateUser(u); toast({ title: "Avatar updated!" }); }} />}
                 {view === "notifications" && <NotificationsView user={user!} notifications={notifications} unreadCount={unreadCount} onMarkRead={() => markRead(user!.username)} />}
                 {view === "friends" && <FriendsView user={user!} socket={socket} onUpdate={async (u) => { await updateUser(u); }} />}
-                {/* (user request) the SOCIAL page: Profile + Friends as two
-                    categories on one page. */}
+                {/* (user request) the SOCIAL page: Profile + Friends as two categories. */}
                 {view === "social" && <SocialView user={user!} socket={socket} onNavigate={setView} onUpdate={async (u) => { await updateUser(u); }} />}
                 {/* WEBUILD MERGE: the Shop view is DELETED (user spec) and
                     the Inventory + Vote views stay in the codebase but are

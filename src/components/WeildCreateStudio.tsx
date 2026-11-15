@@ -639,8 +639,7 @@ export default function WeildCreateStudio({
       } else {
         (gameData as any).public = true;
       }
-      // (user request) the Publish dialog now owns the max player count.
-      // 1 = singleplayer, 2+ = multiplayer (same rule the lobby uses).
+      // (user request) the Publish dialog owns the max player count.
       const mp = Math.max(1, Math.min(100, Math.round(Number(maxPlayers) || 1)));
       (gameData as any).max_players = mp;
       (gameData as any).multiplayer = mp > 1;
@@ -677,15 +676,9 @@ export default function WeildCreateStudio({
           }
         }
         // (user request) publish succeeded -> the "Nice one!" share pop-up.
-        // Fired as a window event so the overlay renders on top of the
-        // studio no matter which route the player is on.
         if (result && result.id) {
           window.dispatchEvent(new CustomEvent('weildcreate-publish-success', {
-            detail: {
-              gameId: result.id,
-              gameName: result.name || name || 'Untitled Game',
-              username: user.username,
-            },
+            detail: { gameId: result.id, gameName: result.name || name || 'Untitled Game', username: user.username },
           }));
         }
       } finally {
@@ -728,8 +721,7 @@ export default function WeildCreateStudio({
   return (
     <div className="w-full h-full relative">
       <StudioLayout />
-      {/* (user request) the "Nice one!" publish success pop-up with the
-          shareable game link. Listens for 'weildcreate-publish-success'. */}
+      {/* (user request) the "Nice one!" publish success pop-up. */}
       <PublishSuccessPopup />
       {/* Floating action bar for platform integration */}
       <div className="absolute top-1 right-3 z-50 flex items-center gap-1.5">

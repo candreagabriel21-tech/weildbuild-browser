@@ -2397,7 +2397,7 @@ function RemotePlayerCharacter({
     dyingRef.current = true;
     deathTimerRef.current = REMOTE_DEATH_DURATION;
     // v6.2.3: the same audio the dying player hears for themselves
-    // (startDeath) - so a death sounds identical for everyone in the room.
+    // (startDeath) - so a death sounds identical for everyone in the room
     // (user request) the death sound is ONLY the scream now - no explosion.
     playSound('scream', SCREAM_VOLUME);
     if (!debrisGeoRef.current) debrisGeoRef.current = new THREE.BoxGeometry(1, 1, 1);

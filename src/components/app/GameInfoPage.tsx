@@ -4,26 +4,29 @@
 // WeildBuild - GAME INFO PAGE  /play/<game-id>  &  /game/<game-id>
 // ═══════════════════════════════════════════════════════════
 // (user request) a share link like <website>/play/<game-id> (or
-// /game/<game-id>) opens WeildBuild and shows this info page.
-// On access the visitor's account is checked:
-//   • no account  -> they automatically JOIN AS GUEST and a small
-//     pop-up says "You joined as Guest-<number>!" (centered title)
-//     with "Create a free account to chat, add friends and more!"
-//     and Create Account / Sign In buttons. Clicking anywhere
-//     closes it.
-//   • the Create Account / Sign In buttons open a TINY pop-up of
-//     the sign-in + log-in page (NO guest button) rendered right
-//     here, so the visitor is never kicked out - an X in the corner
-//     closes it and they keep playing as a guest.
-// The big Play button hands the game id to the main app
-// (sessionStorage "wb_play_game") and redirects to "/" which
-// starts the game immediately.
+// /game/<game-id>) opens WeildBuild on this info page. On access
+// the visitor's account is checked:
+//   • NO session at all   -> auto-join as Guest-<number> + the small
+//     "You joined as Guest-<number>!" pop-up (centered title, click
+//     anywhere to close, "Create a free account to chat, add friends
+//     and more!").
+//   • a session exists    -> NEVER clobber it. If it restores, the
+//     user keeps their account. If the token is bad, they see a
+//     Sign In CTA (not a silent guest takeover).
+// The Create Account / Sign In buttons open a TINY in-page auth
+// pop-up (login + register tabs, NO guest button, X keeps the
+// current session) - the visitor is never kicked out. Play hands
+// the game id to the main app (sessionStorage) and redirects to "/"
+// which starts the game.
+//
+// Styled with the platform's light Tk classes (wb-card / wb-btn /
+// wb-title) so it matches the lobby, not a custom palette.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import type { GameData } from "@/lib/store";
-import { useAuth, useGames } from "@/lib/store";
+import { useAuth, useGames, loadSessionToken } from "@/lib/store";
 import { moderateText } from "@/components/app/shared";
 import { AgreementCheckbox } from "@/components/app/AgreementCheckbox";
 import { Button } from "@/components/ui/button";
@@ -44,8 +47,7 @@ export function GameInfoPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
-  // The guest pop-up ("You joined as Guest-1234!") - shown right after
-  // the automatic guest join. Clicking anywhere closes it.
+  // The guest pop-up ("You joined as Guest-1234!"). Clicking anywhere closes it.
   const [guestPopupName, setGuestPopupName] = useState<string | null>(null);
   // The tiny sign-in / create-account pop-up (NO guest button, X to close).
   const [authModal, setAuthModal] = useState<null | "login" | "register">(null);
@@ -60,8 +62,8 @@ export function GameInfoPage() {
 
   const guestAttempted = useRef(false);
 
-  // ── 1. Load the game (re-runs after the automatic guest join below,
-  //       because the games API needs a session) ──
+  // ── 1. Load the game (re-runs after a guest join, since the games API
+  //       prefers a session) ──
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -83,17 +85,20 @@ export function GameInfoPage() {
     return () => { cancelled = true; };
   }, [gameId, fetchGame, isLoggedIn]);
 
-  // ── 2. Account check on access: no account -> join as guest ──
+  // ── 2. Account check on access (SAFE: never clobbers an existing session) ──
   useEffect(() => {
-    if (isLoggedIn || guestAttempted.current) return;
+    if (guestAttempted.current) return;
+    if (isLoggedIn) { guestAttempted.current = true; return; }
+    // Only auto-join as guest when there is NO saved session at all. If a
+    // session token exists, the app is restoring it (or it's bad) - we let
+    // it be and show a Sign In CTA instead of overwriting the user's account.
+    if (loadSessionToken()) return;
     guestAttempted.current = true;
-    (async () => {
-      try { await loginAsGuest(); } catch { /* offline: stay logged out */ }
-    })();
+    void loginAsGuest();
   }, [isLoggedIn, loginAsGuest]);
 
-  // ── 3. The "You joined as Guest-<number>!" pop-up fires the moment the
-  //       fresh guest session exists (once per page access). ──
+  // ── 3. The "You joined as Guest-<number>!" pop-up fires once the fresh
+  //       guest session exists. ──
   useEffect(() => {
     if (isLoggedIn && user?.is_guest) {
       setGuestPopupName(user.username || "Guest");
@@ -124,8 +129,6 @@ export function GameInfoPage() {
       : await register(authUsername, authPassword);
     setAuthBusy(false);
     if (result.success) {
-      // Signed in / registered - the guest popup is obsolete, the modal
-      // closes and the player keeps using the page (never kicked out).
       setGuestPopupName(null);
       setAuthModal(null);
       setAuthUsername(""); setAuthPassword(""); setAuthConfirm("");
@@ -135,96 +138,99 @@ export function GameInfoPage() {
   }, [authBusy, authUsername, authPassword, authConfirm, authAgreed, authModal, login, register]);
 
   return (
-    <div className="min-h-screen flex flex-col items-center bg-[#0a0a1a] text-slate-200 p-4 sm:p-8">
+    <div className="min-h-screen wb-app-bg flex flex-col items-center p-4 sm:p-8" style={{ color: "var(--wb-text-primary)" }}>
       <div className="w-full max-w-lg space-y-5">
         {/* small brand row */}
         <div className="flex items-center justify-between">
-          <a href="/" className="inline-flex items-center gap-2 text-slate-400 hover:text-white text-sm font-semibold transition-colors">
+          <a href="/" className="inline-flex items-center gap-2 text-sm font-bold hover:opacity-80 transition-opacity" style={{ color: "var(--wb-text-secondary)" }}>
             <Gamepad2 className="w-4 h-4" /> WeildBuild
           </a>
-          {isLoggedIn ? (
-            <span className="text-xs text-slate-500 font-semibold">
-              {user?.is_guest ? "Playing as guest" : `Signed in as ${user?.username || ""}`}
-            </span>
-          ) : (
-            <span className="text-xs text-slate-500 font-semibold">Not signed in</span>
-          )}
+          <span className="text-xs font-bold" style={{ color: "var(--wb-text-muted)" }}>
+            {isLoggedIn ? (user?.is_guest ? "Playing as guest" : `Signed in as ${user?.username || ""}`) : "Not signed in"}
+          </span>
         </div>
 
         {loading ? (
           <div className="min-h-[300px] flex items-center justify-center">
-            <div className="w-12 h-12 border-4 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+            <div className="w-12 h-12 border-4 border-[#4a86e8] border-t-transparent rounded-full animate-spin" />
           </div>
         ) : notFound || !game ? (
-          <Card className="bg-[#14102f] border-slate-800 text-center">
+          <Card className="wb-card text-center">
             <CardContent className="p-8 space-y-4">
-              <Gamepad2 className="w-12 h-12 text-slate-600 mx-auto" />
-              <h1 className="text-xl font-bold text-white">Game not found</h1>
-              <p className="text-sm text-slate-400">This game doesn&apos;t exist, is private, or was removed.</p>
-              <Button className="bg-indigo-600 hover:bg-indigo-500" onClick={() => router.push("/")}>
-                Go to WeildBuild
-              </Button>
+              <Gamepad2 className="w-12 h-12 mx-auto" style={{ color: "var(--wb-text-muted)" }} />
+              <h1 className="wb-title text-xl">Game not found</h1>
+              <p className="text-sm" style={{ color: "var(--wb-text-secondary)" }}>This game doesn&apos;t exist, is private, or was removed.</p>
+              <Button className="wb-btn wb-btn-blue" onClick={() => router.push("/")}>Go to WeildBuild</Button>
             </CardContent>
           </Card>
         ) : (
           <>
-            {/* The info page (same info the lobby "i" popup shows) */}
-            <Card className="bg-[#14102f] border-slate-800 overflow-hidden">
-              <div className="h-44 bg-gradient-to-br from-indigo-900/60 to-slate-900 relative flex items-center justify-center">
+            {/* The info page */}
+            <Card className="wb-card overflow-hidden">
+              <div className="h-44 relative flex items-center justify-center" style={{ background: "linear-gradient(135deg, #4a86e8 0%, #3c3f41 100%)" }}>
                 {game.thumbnail ? (
                   <img src={game.thumbnail} alt={game.name} className="absolute inset-0 w-full h-full object-cover" />
                 ) : (
-                  <Gamepad2 className="w-12 h-12 text-slate-600" />
+                  <Gamepad2 className="w-12 h-12 text-white/60" />
                 )}
                 {game.multiplayer && (
-                  <span className="absolute top-2 right-2 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                  <span className="wb-tag wb-tag-cyan absolute top-2 right-2 inline-flex items-center gap-1">
                     <Users className="w-3 h-3" /> Multiplayer
                   </span>
                 )}
               </div>
               <CardContent className="p-5 space-y-4">
-                <h1 className="text-2xl font-extrabold text-white" style={{ fontFamily: "var(--font-display)" }}>
-                  {moderateText(game.name || "Untitled Game")}
-                </h1>
+                <h1 className="wb-title text-2xl">{moderateText(game.name || "Untitled Game")}</h1>
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="bg-black/30 rounded-lg p-2.5 flex items-center gap-2 min-w-0">
-                    <UserIcon className="w-4 h-4 text-indigo-400 shrink-0" />
+                  <div className="wb-card-2 p-2.5 flex items-center gap-2 min-w-0" style={{ borderRadius: 0 }}>
+                    <UserIcon className="w-4 h-4 shrink-0" style={{ color: "var(--wb-blue)" }} />
                     <div className="min-w-0">
                       <p className="text-xs font-bold truncate">{moderateText(game.creator || "Unknown")}</p>
-                      <p className="text-[9px] text-slate-500 font-bold uppercase">Creator</p>
+                      <p className="text-[9px] font-bold uppercase" style={{ color: "var(--wb-text-muted)" }}>Creator</p>
                     </div>
                   </div>
-                  <div className="bg-black/30 rounded-lg p-2.5 flex items-center gap-2 min-w-0">
-                    <Calendar className="w-4 h-4 text-pink-400 shrink-0" />
+                  <div className="wb-card-2 p-2.5 flex items-center gap-2 min-w-0" style={{ borderRadius: 0 }}>
+                    <Calendar className="w-4 h-4 shrink-0" style={{ color: "var(--wb-salmon)" }} />
                     <div className="min-w-0">
                       <p className="text-xs font-bold truncate">{game.created ? new Date(game.created).toLocaleDateString() : "Unknown"}</p>
-                      <p className="text-[9px] text-slate-500 font-bold uppercase">Uploaded</p>
+                      <p className="text-[9px] font-bold uppercase" style={{ color: "var(--wb-text-muted)" }}>Uploaded</p>
                     </div>
                   </div>
-                  <div className="bg-black/30 rounded-lg p-2.5 flex items-center gap-2 min-w-0">
-                    <Eye className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="wb-card-2 p-2.5 flex items-center gap-2 min-w-0" style={{ borderRadius: 0 }}>
+                    <Eye className="w-4 h-4 shrink-0" style={{ color: "#f0ad4e" }} />
                     <div className="min-w-0">
                       <p className="text-xs font-bold truncate">{game.plays || 0}</p>
-                      <p className="text-[9px] text-slate-500 font-bold uppercase">Plays</p>
+                      <p className="text-[9px] font-bold uppercase" style={{ color: "var(--wb-text-muted)" }}>Plays</p>
                     </div>
                   </div>
                 </div>
                 <div>
-                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wide mb-1">Description</p>
-                  <p className="text-sm text-slate-300 font-medium leading-relaxed">{game.description || "No description"}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--wb-text-muted)" }}>Description</p>
+                  <p className="text-sm font-medium leading-relaxed" style={{ color: "var(--wb-text-secondary)" }}>{game.description || "No description"}</p>
                 </div>
                 {typeof game.max_players === "number" && (
-                  <p className="text-xs text-slate-500 font-semibold inline-flex items-center gap-1.5">
+                  <p className="text-xs font-semibold inline-flex items-center gap-1.5" style={{ color: "var(--wb-text-muted)" }}>
                     <Users className="w-3.5 h-3.5" /> Up to {game.max_players} player{game.max_players === 1 ? "" : "s"}
                   </p>
                 )}
                 <Button
                   onClick={handlePlay}
-                  className="w-full h-11 text-base font-bold bg-green-600 hover:bg-green-500 gap-2"
+                  className="wb-btn wb-btn-green w-full h-11 text-base font-bold gap-2"
                   data-testid="wb-info-page-play"
                 >
                   <Play className="w-5 h-5 fill-current" /> Play
                 </Button>
+                {/* Logged out with a dead session token: offer sign-in (no clobber). */}
+                {!isLoggedIn && (
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <button onClick={() => setAuthModal("login")} className="wb-btn wb-btn-ghost text-xs h-8 gap-1.5">
+                      <LogIn className="w-3.5 h-3.5" /> Sign In
+                    </button>
+                    <button onClick={() => setAuthModal("register")} className="wb-btn wb-btn-green text-xs h-8 gap-1.5">
+                      <UserPlus className="w-3.5 h-3.5" /> Create Account
+                    </button>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </>
@@ -248,49 +254,41 @@ export function GameInfoPage() {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.92, opacity: 0 }}
               transition={{ type: "spring", stiffness: 380, damping: 28 }}
-              className="w-[340px] max-w-[92vw] rounded-2xl p-6 text-center relative"
-              style={{ background: "linear-gradient(180deg, #1c1747 0%, #14102f 100%)", border: "3px solid #1a1a1a", boxShadow: "0 8px 0 rgba(6,4,23,.85)" }}
+              className="w-[340px] max-w-[92vw] p-6 text-center relative wb-card"
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 onClick={() => setGuestPopupName(null)}
-                className="absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white flex items-center justify-center transition-colors"
+                className="absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center hover:opacity-70 transition-opacity"
+                style={{ color: "var(--wb-text-muted)" }}
                 aria-label="Close"
                 title="Close"
               >
                 <X className="w-4 h-4" />
               </button>
               {/* centered title */}
-              <h2 className="text-xl font-extrabold text-white text-center" style={{ fontFamily: "var(--font-display)" }}>
+              <h2 className="wb-title text-xl text-center">
                 You joined as {guestPopupName}!
               </h2>
-              <p className="text-xs text-slate-300 font-semibold mt-2 text-center">
+              <p className="text-xs font-semibold mt-2 text-center" style={{ color: "var(--wb-text-secondary)" }}>
                 Create a free account to chat, add friends and more!
               </p>
               <div className="flex gap-2 mt-5">
-                <Button
-                  onClick={() => setAuthModal("register")}
-                  className="flex-1 bg-green-600 hover:bg-green-500 gap-1.5 font-bold"
-                  data-testid="wb-guest-popup-create"
-                >
+                <Button onClick={() => setAuthModal("register")} className="wb-btn wb-btn-green flex-1 gap-1.5 font-bold" data-testid="wb-guest-popup-create">
                   <UserPlus className="w-4 h-4" /> Create Account
                 </Button>
-                <Button
-                  onClick={() => setAuthModal("login")}
-                  className="flex-1 bg-indigo-600 hover:bg-indigo-500 gap-1.5 font-bold"
-                  data-testid="wb-guest-popup-signin"
-                >
+                <Button onClick={() => setAuthModal("login")} className="wb-btn wb-btn-blue flex-1 gap-1.5 font-bold" data-testid="wb-guest-popup-signin">
                   <LogIn className="w-4 h-4" /> Sign In
                 </Button>
               </div>
-              <p className="text-[10px] text-slate-500 mt-3 text-center">Click anywhere outside to keep playing as a guest.</p>
+              <p className="text-[10px] mt-3 text-center" style={{ color: "var(--wb-text-muted)" }}>Click anywhere outside to keep playing as a guest.</p>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* ── The TINY sign-in / create-account pop-up (inside the page, no
-          navigation, NO guest button). The X keeps the guest session. ── */}
+          navigation, NO guest button). The X keeps the current session. ── */}
       <AnimatePresence>
         {authModal && (
           <motion.div
@@ -304,17 +302,17 @@ export function GameInfoPage() {
               initial={{ scale: 0.92, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.94, opacity: 0 }}
-              className="w-[320px] max-w-[92vw] rounded-2xl relative"
-              style={{ background: "linear-gradient(180deg, #1c1747 0%, #14102f 100%)", border: "3px solid #1a1a1a", boxShadow: "0 8px 0 rgba(6,4,23,.85)" }}
+              className="w-[320px] max-w-[92vw] relative wb-card p-0"
               onClick={(e) => e.stopPropagation()}
               data-testid="wb-inpage-auth-modal"
             >
-              {/* X in the corner: close and continue as guest */}
+              {/* X in the corner: close and keep the current session */}
               <button
                 onClick={() => { setAuthModal(null); setAuthError(""); }}
-                className="absolute top-2.5 right-2.5 w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white flex items-center justify-center transition-colors"
-                aria-label="Close and continue as guest"
-                title="Close (keep playing as guest)"
+                className="absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center hover:opacity-70 transition-opacity z-10"
+                style={{ color: "var(--wb-text-muted)" }}
+                aria-label="Close and keep playing"
+                title="Close (keep playing)"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -323,13 +321,13 @@ export function GameInfoPage() {
                 <div className="flex gap-1.5 mb-4">
                   <button
                     onClick={() => { setAuthModal("login"); setAuthError(""); }}
-                    className={`flex-1 h-8 rounded-lg text-xs font-bold transition-colors ${authModal === "login" ? "bg-indigo-600 text-white" : "bg-white/5 text-slate-400 hover:bg-white/10"}`}
+                    className={`wb-btn flex-1 h-8 text-xs font-bold ${authModal === "login" ? "wb-btn-blue" : "wb-btn-ghost"}`}
                   >
                     Sign In
                   </button>
                   <button
                     onClick={() => { setAuthModal("register"); setAuthError(""); }}
-                    className={`flex-1 h-8 rounded-lg text-xs font-bold transition-colors ${authModal === "register" ? "bg-green-600 text-white" : "bg-white/5 text-slate-400 hover:bg-white/10"}`}
+                    className={`wb-btn flex-1 h-8 text-xs font-bold ${authModal === "register" ? "wb-btn-green" : "wb-btn-ghost"}`}
                   >
                     Create Account
                   </button>
@@ -341,7 +339,7 @@ export function GameInfoPage() {
                     onChange={(e) => setAuthUsername(e.target.value)}
                     placeholder="Username"
                     maxLength={20}
-                    className="bg-black/40 border-slate-700 text-white text-sm h-9"
+                    className="wb-input text-sm h-9"
                     autoComplete="username"
                     data-testid="wb-inpage-auth-username"
                   />
@@ -350,7 +348,7 @@ export function GameInfoPage() {
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
                     placeholder="Password"
-                    className="bg-black/40 border-slate-700 text-white text-sm h-9"
+                    className="wb-input text-sm h-9"
                     autoComplete={authModal === "login" ? "current-password" : "new-password"}
                     data-testid="wb-inpage-auth-password"
                   />
@@ -361,29 +359,29 @@ export function GameInfoPage() {
                         value={authConfirm}
                         onChange={(e) => setAuthConfirm(e.target.value)}
                         placeholder="Confirm password"
-                        className="bg-black/40 border-slate-700 text-white text-sm h-9"
+                        className="wb-input text-sm h-9"
                         autoComplete="new-password"
                         data-testid="wb-inpage-auth-confirm"
                       />
-                      <div className="rounded-lg bg-black/20 border border-slate-800 p-2.5">
+                      <div className="wb-card-2 p-2.5" style={{ borderRadius: 0 }}>
                         <AgreementCheckbox checked={authAgreed} onChange={setAuthAgreed} id="wb-inpage-agree" />
                       </div>
                     </>
                   )}
                   {authError && (
-                    <p className="text-[11px] text-red-400 font-semibold flex items-center gap-1.5">
+                    <p className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: "var(--wb-salmon)" }}>
                       <Info className="w-3.5 h-3.5 shrink-0" /> {authError}
                     </p>
                   )}
                   <Button
                     onClick={handleAuthSubmit}
                     disabled={authBusy}
-                    className={`w-full h-9 font-bold ${authModal === "login" ? "bg-indigo-600 hover:bg-indigo-500" : "bg-green-600 hover:bg-green-500"}`}
+                    className={`wb-btn w-full h-9 font-bold ${authModal === "login" ? "wb-btn-blue" : "wb-btn-green"}`}
                     data-testid="wb-inpage-auth-submit"
                   >
                     {authBusy ? "Please wait..." : authModal === "login" ? "Sign In" : "Create Account"}
                   </Button>
-                  <p className="text-[10px] text-slate-500 text-center">
+                  <p className="text-[10px] text-center" style={{ color: "var(--wb-text-muted)" }}>
                     Close with the X to continue as {user?.is_guest ? user.username : "a guest"}.
                   </p>
                 </div>

@@ -175,7 +175,7 @@ export interface ChatMessage {
 
 export interface NotificationData {
   id: string;
-  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned" | "announcement" | "admin_role" | "welcome";
+  type: "friend_request" | "friend_accepted" | "item_purchased" | "game_created" | "system" | "warning" | "banned" | "unbanned" | "announcement" | "admin_role" | "welcome" | "game_invite";
   /** Optional headline (announcement letters use it as the subject). */
   title?: string;
   /** v1.9.3: the announcement category (WeildBuild Update, Notice, custom text, ...). */

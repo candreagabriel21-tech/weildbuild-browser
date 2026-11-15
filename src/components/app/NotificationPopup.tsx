@@ -126,9 +126,8 @@ export function NotificationPopup() {
   }, []);
 
   const onCardClick = useCallback((card: Card) => {
-    // Announcement cards open the full letter; game invites JOIN the game;
-    // everything else navigates to where it points (the app shell handles
-    // leaving a running game).
+    // Announcement cards open the full letter; everything else navigates
+    // to where it points (the app shell handles leaving a running game).
     if (card.letter) {
       requestNavigation({ view: "notifications", letter: card.letter });
     } else if (card.joinGame) {
