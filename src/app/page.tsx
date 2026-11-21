@@ -51,7 +51,7 @@ import { LogoutConfirmButton } from "@/components/app/LogoutConfirmButton";
 
 // ==================== MAIN APP ====================
 export default function WeildBuildApp() {
-  const { user, isLoggedIn, login, register, logout, refreshUser, updateUser } = useAuth();
+  const { user, isLoggedIn, login, register, logout, refreshUser, updateUser, bootstrap } = useAuth();
   // v1.1 (user report: "sometimes even logging out" has a long wait).
   // The logout flow calls the server, which takes ~0.5-2s. Show an
   // overlay so the user knows the sign-out is in progress (instead of
@@ -137,16 +137,21 @@ export default function WeildBuildApp() {
   // straight back on the lobby - the "clicking Play kicks me out" bug.
   // They play the object as-is; normal games keep the exact existing
   // fetchGame flow (unchanged behavior for user-built games).
-  const handlePlayGame = useCallback(async (game: GameData) => {
+  // (user request) opts carries an invite's instanceId (join the friend's
+  // exact session) + invitedBy (toast "your friend left" when they leave).
+  const handlePlayGame = useCallback(async (game: GameData, opts?: { instanceId?: string; invitedBy?: string }) => {
     const isPreAdded = !!game.game_mode || (game.id || "").startsWith("preadded-");
     setGameStarting(game);
+    const merge = (g: GameData): GameData => (opts && (opts.instanceId || opts.invitedBy))
+      ? { ...g, instanceId: opts.instanceId ?? g.instanceId, invitedBy: opts.invitedBy ?? g.invitedBy }
+      : g;
     if (isPreAdded) {
-      setPlayingGame(game);
+      setPlayingGame(merge(game));
       setGameStarting(null);
       return;
     }
     const full = await fetchGame(game.id);
-    if (full) setPlayingGame(full);
+    if (full) setPlayingGame(merge(full));
     setGameStarting(null);
   }, [fetchGame]);
 
@@ -182,16 +187,55 @@ export default function WeildBuildApp() {
   const [downloadUrl, setDownloadUrl] = useState("https://weildbuild.vercel.app");
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
+  // v1.11.1 LATENCY FIX: ONE /api/bootstrap round-trip replaces the
+  // previous FIVE sequential round-trips on boot:
+  //   - GET /version
+  //   - GET /api/auth  (refreshUser)
+  //   - GET /api/games
+  //   - GET /api/items
+  //   - GET /api/notifications?username=...
+  // Each of those was a separate HTTPS handshake to Render + a separate
+  // bridge queue cycle on the laptop (~2.5 s each on a warm bridge).
+  // The bootstrap endpoint returns all of them in one response, and
+  // the laptop runs the four DB reads in the same poll cycle. On a warm
+  // bridge this cuts boot from ~12 s to ~3 s; on a cold Render from
+  // ~50 s to ~30 s (the cold-start cost is unavoidable on the free
+  // tier).
+  //
+  // The bootstrap action (lib/store.ts) gracefully falls back to the
+  // legacy endpoints for any section whose `ok` flag is false, so a
+  // partial bootstrap is non-destructive. If /api/bootstrap itself is
+  // unavailable (older server), the action falls back to refreshUser()
+  // and we still fire GET /version below as the legacy path did.
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Fire the bootstrap call. It hydrates user + games + items +
+      // notifications in the relevant stores, and returns the raw
+      // response (with versionGate inside) so we don't need a second
+      // /version round-trip.
+      let boot: any = null;
       try {
-        const res = await fetch(`${API_URL}/version`, { signal: AbortSignal.timeout(8000) });
-        if (!res.ok) throw new Error(`status ${res.status}`);
-        const data = await res.json();
-        if (cancelled) return;
-        setLatestVersion(data.latest || "");
-        if (data.downloadUrl) setDownloadUrl(data.downloadUrl);
+        boot = await bootstrap();
+      } catch (err) {
+        // Bootstrap threw (network). Fall back to the legacy /version
+        // fetch so the version gate at least tries to render, then bail.
+        if (!cancelled) {
+          setVersionGate("unreachable");
+          notifyConnectionFailure(classifyConnectionError(err));
+          setLoading(false);
+        }
+        return;
+      }
+      if (cancelled) return;
+
+      // Apply the version gate from the bootstrap response. If the
+      // bootstrap call fell back to refreshUser() (returned null), or
+      // the versionGate slice is missing, fall back to GET /version.
+      const vg = boot?.versionGate;
+      if (vg && (vg.latest || vg.minimum || vg.downloadUrl)) {
+        setLatestVersion(vg.latest || "");
+        if (vg.downloadUrl) setDownloadUrl(vg.downloadUrl);
         const cmp = (a: string, b: string) => {
           const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
           for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -201,21 +245,46 @@ export default function WeildBuildApp() {
           }
           return 0;
         };
-        if (cmp(APP_VERSION, data.minimum || "0.0.0") < 0) setVersionGate("required");
-        else if (cmp(APP_VERSION, data.latest || "0.0.0") < 0) setVersionGate("available");
+        if (cmp(APP_VERSION, vg.minimum || "0.0.0") < 0) setVersionGate("required");
+        else if (cmp(APP_VERSION, vg.latest || "0.0.0") < 0) setVersionGate("available");
         else setVersionGate("ok");
-      } catch (err) {
-        if (!cancelled) {
-          setVersionGate("unreachable");
-          // Tell the connection pop-up (mounted in layout.tsx) why the check failed
-          notifyConnectionFailure(classifyConnectionError(err));
+      } else {
+        // Legacy fallback: server older than v1.11.1, or bootstrap
+        // returned no version slice. Fire GET /version like the old boot.
+        try {
+          const res = await fetch(`${API_URL}/version`, { signal: AbortSignal.timeout(8000) });
+          if (!res.ok) throw new Error(`status ${res.status}`);
+          const data = await res.json();
+          if (cancelled) return;
+          setLatestVersion(data.latest || "");
+          if (data.downloadUrl) setDownloadUrl(data.downloadUrl);
+          const cmp = (a: string, b: string) => {
+            const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+            for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+              const x = pa[i] || 0, y = pb[i] || 0;
+              if (x < y) return -1;
+              if (x > y) return 1;
+            }
+            return 0;
+          };
+          if (cmp(APP_VERSION, data.minimum || "0.0.0") < 0) setVersionGate("required");
+          else if (cmp(APP_VERSION, data.latest || "0.0.0") < 0) setVersionGate("available");
+          else setVersionGate("ok");
+        } catch (err) {
+          if (!cancelled) {
+            setVersionGate("unreachable");
+            notifyConnectionFailure(classifyConnectionError(err));
+          }
         }
       }
+      // Boot is done — hide the splash/loading screen. (The legacy
+      // refreshUser().finally(setLoading(false)) used to do this from
+      // the auth effect; with bootstrap we own the lifecycle here.)
+      if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => { refreshUser().finally(() => setLoading(false)); }, []);
 
   // Apply dark/light theme and animation settings to HTML element
   // v13.3: visual settings are DEVICE settings now (localStorage), not
@@ -254,12 +323,21 @@ export default function WeildBuildApp() {
     } catch {}
   }, [isLoggedIn, user?.username]);
 
-  // Fetch games & items only after login
+  // Fetch games & items only after login.
+  // v1.11.1: bootstrap() already hydrated games/items/notifications on
+  // the first boot effect. These effects now run as a FALLBACK only —
+  // when bootstrap was unreachable (old server) or its games/items
+  // slice failed. We detect that by checking whether the corresponding
+  // store still has its initial empty state (length === 0 AND not
+  // loading). On a successful bootstrap the stores are already
+  // populated and these effects become no-ops.
   useEffect(() => {
-    if (isLoggedIn) {
-      fetchGames();
-      fetchItems();
-    }
+    if (!isLoggedIn) return;
+    const g = useGames.getState();
+    const i = useItems.getState();
+    if (g.games.length === 0 && !g.gamesLoading) fetchGames();
+    if (i.items.length === 0 && !i.itemsLoading) fetchItems();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoggedIn]);
 
   // Lock body scroll when playing a game, allow scroll otherwise
@@ -273,7 +351,16 @@ export default function WeildBuildApp() {
   }, [playingGame]);
 
   useEffect(() => {
-    if (isLoggedIn && user) fetchNotifications(user.username);
+    if (!isLoggedIn || !user) return;
+    // v1.11.1: same bootstrap fallback as the games/items effect above.
+    // If bootstrap already populated notifications, skip the redundant
+    // fetch. If bootstrap failed or didn't reach this section, the
+    // store is empty and we fetch now.
+    const n = useNotifications.getState();
+    if (n.notifications.length === 0 && !n.loading) {
+      fetchNotifications(user.username);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoggedIn, user?.username]);
 
   // ─── Session heartbeat: instant warnings / bans / sign-outs ───
@@ -301,7 +388,7 @@ export default function WeildBuildApp() {
         if (detail.joinGame?.id) {
           setPlayingGame(null);
           setIsTestPlay(false);
-          void handlePlayGame({ id: detail.joinGame.id, name: detail.joinGame.name } as GameData);
+          void handlePlayGame({ id: detail.joinGame.id, name: detail.joinGame.name } as GameData, { instanceId: detail.joinGame.instanceId, invitedBy: detail.joinGame.invitedBy });
           return;
         }
         if (detail.view) setView(detail.view as View);
@@ -374,18 +461,21 @@ export default function WeildBuildApp() {
     });
     // (user request) "Invite friend" push: the recipient gets the standard
     // notification pop-up and joins the game when they click it.
-    socket.on("game:invite", (payload: { from?: string; gameId?: string; gameName?: string } | undefined) => {
+    socket.on("game:invite", (payload: { from?: string; gameId?: string; gameName?: string; instanceId?: string } | undefined) => {
       const from = typeof payload?.from === "string" ? payload.from : "";
       const gameId = typeof payload?.gameId === "string" ? payload.gameId : "";
+      const instanceId = typeof payload?.instanceId === "string" && payload.instanceId ? payload.instanceId : "";
       if (!from || !gameId) return;
       refreshNotificationsNow();
       const gameName = typeof payload?.gameName === "string" && payload.gameName ? payload.gameName : "a game";
+      // (user request) carry the inviter's instanceId so the Join button drops
+      // the recipient into the SAME session, + invitedBy for the left-toast.
       dispatchAppNotification({
         kind: "game_invite",
         title: `${from} invited you to play!`,
         body: gameName,
         from,
-        joinGame: { id: gameId, name: gameName },
+        joinGame: { id: gameId, name: gameName, instanceId: instanceId || undefined, invitedBy: from },
       });
     });
     // WEBUILD MERGE: no dm:new listener - DMs are removed.

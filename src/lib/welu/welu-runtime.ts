@@ -65,6 +65,16 @@ export const WB_CAMERA_BRIDGE = {
   active: false,
 };
 
+// (user request) Player control lock. welu.player.freeze() sets frozen=true;
+// the play viewport reads it every frame and zeroes movement + jumps so a
+// script can hold the character still during a cutscene. unfreeze() clears it.
+// Reset on start()/stop() so a crashed script can never leave the player
+// frozen for the next game.
+export const WB_PLAYER_CONTROL_BRIDGE = {
+  frozen: false,
+  nonce: 0,
+};
+
 const MAX_THREADS = 400;
 const MAX_TIMERS = 256;
 const MAX_TICK_CALLBACKS = 256;
@@ -169,6 +179,8 @@ class WeluRuntime {
     WB_CAMERA_BRIDGE.yaw = null;
     WB_CAMERA_BRIDGE.pitch = null;
     WB_CAMERA_BRIDGE.nonce++;
+    WB_PLAYER_CONTROL_BRIDGE.frozen = false;
+    WB_PLAYER_CONTROL_BRIDGE.nonce++;
     this.startedAt = nowMs();
     this.lastFrameAt = this.startedAt;
     this.threads = [];
@@ -258,6 +270,8 @@ class WeluRuntime {
     WB_CAMERA_BRIDGE.yaw = null;
     WB_CAMERA_BRIDGE.pitch = null;
     WB_CAMERA_BRIDGE.nonce++;
+    WB_PLAYER_CONTROL_BRIDGE.frozen = false;
+    WB_PLAYER_CONTROL_BRIDGE.nonce++;
     this.unbindWindowEvents();
     this.cancelSchedule();
     this.threads = [];
@@ -265,6 +279,10 @@ class WeluRuntime {
     this.tickCallbacks = [];
     this.handleCache.clear();
     setPrintSink(() => {});
+    // (user request) reset authority + identity so a multiplayer (server-
+    // authoritative) session can never leak into the next single-player one.
+    this.worldAuthority = true;
+    this.localUsername = 'Player';
     this.interp = null;
   }
 
@@ -1173,6 +1191,10 @@ class WeluRuntime {
         st.setPlayState({ pendingRespawn: st.playState.pendingRespawn + 1, characterHealth: st.playState.characterMaxHealth });
       });
     });
+    // (user request) freeze / unfreeze the local player. Used by cutscenes so
+    // the character can't walk off while the camera is doing its thing.
+    playerFn('freeze', () => { WB_PLAYER_CONTROL_BRIDGE.frozen = true; WB_PLAYER_CONTROL_BRIDGE.nonce++; });
+    playerFn('unfreeze', () => { WB_PLAYER_CONTROL_BRIDGE.frozen = false; WB_PLAYER_CONTROL_BRIDGE.nonce++; });
     playerFn('giveItem', (ip2, args) => runtime.inventoryApiCall('give', ip2.toString(args[0] ?? '')));
     playerFn('removeItem', (ip2, args) => runtime.inventoryApiCall('remove', ip2.toString(args[0] ?? '')));
     welu.set('player', player);

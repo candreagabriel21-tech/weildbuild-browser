@@ -52,7 +52,7 @@ export interface AppNotification {
   /** When set, clicking opens this letter instead of navigating. */
   letter?: LetterPayload;
   /** (user request) game invite: clicking the pop-up JOINS this game. */
-  joinGame?: { id: string; name?: string };
+  joinGame?: { id: string; name?: string; instanceId?: string; invitedBy?: string };
 }
 
 /** An announcement ("WeildBuild Update" or any other category) shown as a full letter. */
@@ -100,7 +100,7 @@ export interface NavigateTarget {
   chatWith?: string;
   letter?: LetterPayload;
   /** (user request) join this game (game invite click). */
-  joinGame?: { id: string; name?: string };
+  joinGame?: { id: string; name?: string; instanceId?: string; invitedBy?: string };
 }
 
 /** Window event asking the app to switch views (fired when a card is clicked). */

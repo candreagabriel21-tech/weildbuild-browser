@@ -113,7 +113,7 @@ import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled, useRen
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
-import { weluRuntime, WB_CAMERA_BRIDGE } from '@/lib/welu/welu-runtime';
+import { weluRuntime, WB_CAMERA_BRIDGE, WB_PLAYER_CONTROL_BRIDGE } from '@/lib/welu/welu-runtime';
 import { playerInventory, WB_INVENTORY_BRIDGE, WB_INVENTORY_ARM_OVERRIDE } from '@/lib/player-inventory';
 import { PlayerInventoryHotbar } from './PlayerInventoryHud';
 import { HeldInventoryItem, InventoryAimSync } from './HeldInventoryItem';
@@ -1158,6 +1158,8 @@ function GamePlayerCharacter({
     if (keys.has('s')) { inputX -= forward.x; inputZ -= forward.z; }
     if (keys.has('a')) { inputX -= right.x; inputZ -= right.z; }
     if (keys.has('d')) { inputX += right.x; inputZ += right.z; }
+    // (user request) frozen by a script (cutscene) -> no movement input.
+    if (WB_PLAYER_CONTROL_BRIDGE.frozen) { inputX = 0; inputZ = 0; }
 
     // Mobile joystick
     const mJoyX = mobileInputRef.moveX;
@@ -1316,6 +1318,14 @@ function GamePlayerCharacter({
     // While dying: no input control, the hitbox freezes, the visible body
     // tips over, and at the end the player respawns at the spawn point.
     const dying = deathTimer.current > 0;
+    // (user request) script freeze: hard-stop the hitbox so the character
+    // can't drift during a cutscene. Kept separate from `dying` because the
+    // dying block respawns when its timer hits 0 - freezing must NOT respawn.
+    if (WB_PLAYER_CONTROL_BRIDGE.frozen && body) {
+      body.velocity.set(0, 0, 0);
+      playerVelX.current = 0;
+      playerVelZ.current = 0;
+    }
     if (dying) {
       deathTimer.current -= dt;
       if (body) {
@@ -1392,7 +1402,7 @@ function GamePlayerCharacter({
       // so a running jump is a hop, not a forward launch (user request).
       // v6.2.6: the SAME impulse also sets the report latch (exactly one
       // jump rising edge per hop for the remote viewers).
-      const canJump = !dying && (grounded || coyoteTimer.current > 0);
+      const canJump = !dying && !WB_PLAYER_CONTROL_BRIDGE.frozen && (grounded || coyoteTimer.current > 0);
       if (jumpBufferTimer.current > 0 && canJump && jumpCooldownTimer.current <= 0) {
         body.velocity.set(
           body.velocity.x * JUMP_HORIZONTAL_KEEP,

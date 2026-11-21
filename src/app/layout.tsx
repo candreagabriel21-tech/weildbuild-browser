@@ -8,6 +8,17 @@ import { NotificationPopup } from "@/components/app/NotificationPopup";
 import { AnnouncementLetter } from "@/components/app/AnnouncementLetter";
 import { GlobalContextMenuGuard } from "@/components/app/GlobalContextMenuGuard";
 import { NativeLaunchSplash } from "@/components/app/NativeLaunchSplash";
+// v1.11.1 LATENCY FIX: preconnect to the API + Realtime servers so the
+// TLS handshake is already done by the time the first apiFetch() fires
+// on boot. Saves 150-300 ms on the first request (the TLS handshake
+// was previously part of the boot critical path).
+import { API_URL, REALTIME_URL } from "@/lib/server-config";
+
+// Only emit <link rel="preconnect"> for cross-origin https URLs. Same-
+// origin (sandbox web preview, where API_URL is "") needs no preconnect,
+// and emitting one with an empty href is invalid HTML.
+const PRECONNECT_API = API_URL.startsWith("https://") ? API_URL : null;
+const PRECONNECT_REALTIME = REALTIME_URL.startsWith("https://") ? REALTIME_URL : null;
 
 // WEBUILD MERGE: the Google display/body fonts are gone - the WeBuild look
 // is plain Arial/Helvetica everywhere (see --font-display/--font-body in
@@ -36,6 +47,23 @@ export default function RootLayout({
     >
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+        {/* v1.11.1 LATENCY FIX: preconnect to the API + Realtime servers
+            so the TLS handshake + DNS resolution finish BEFORE the first
+            apiFetch() fires on boot. With these in place, the first
+            /api/bootstrap request skips the 150-300 ms TLS handshake
+            cost (it was previously on the boot critical path). */}
+        {PRECONNECT_API && (
+          <>
+            <link rel="preconnect" href={PRECONNECT_API} crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href={PRECONNECT_API} />
+          </>
+        )}
+        {PRECONNECT_REALTIME && (
+          <>
+            <link rel="preconnect" href={PRECONNECT_REALTIME} crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href={PRECONNECT_REALTIME} />
+          </>
+        )}
         {/* v2.0: apply the saved visual theme BEFORE first paint. The
             retro "Classic" (light) look is the default now, so without
             this early script every load would flash the dark :root vars

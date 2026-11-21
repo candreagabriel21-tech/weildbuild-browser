@@ -62,8 +62,10 @@ export interface SkyLighting {
 }
 
 const SUN_MAX_INTENSITY = 1.5;
-const MOON_MAX_INTENSITY = 0.45; // "like the sun but with reduced light"
-const NIGHT_AMBIENT_FLOOR = 0.42; // moonlit-blue visibility, never pitch black
+// (user request) nights were pure black. Moonlight + the night ambient floor
+// are ~3x brighter so you can actually see at night.
+const MOON_MAX_INTENSITY = 1.35; // was 0.45 -> 3x brighter moonlight
+const NIGHT_AMBIENT_FLOOR = 0.9; // was 0.42 -> ~3x brighter night ambient
 const HORIZON_BAND = 0.30; // elevation band (±0.15) the fade spans
 
 export function computeSkyLighting(timeOfDay: number, ambientLightIntensity: number): SkyLighting {
@@ -701,7 +703,7 @@ function AdaptiveLighting() {
   return (
     <>
       <ambientLight
-        intensity={lighting.ambientIntensity * 0.6}
+        intensity={lighting.ambientIntensity}
         color={lerpColor('#43527e', '#ffffff', lighting.dayFactor)}
       />
       <directionalLight

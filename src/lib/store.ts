@@ -116,6 +116,12 @@ export interface GameData {
   baseplate_color?: number[];
   baseplate_size?: number;
   max_players?: number;
+  // (user request) invite join: when set, GamePlayer asks /instances/join for
+  // THIS specific instance (the friend's session) instead of any room.
+  instanceId?: string;
+  // (user request) the username that invited this player into the session;
+  // when that user leaves, GamePlayer shows "Your friend left!".
+  invitedBy?: string;
   /**
    * Full editor state - the SINGLE source of truth for game play.
    *
@@ -386,6 +392,14 @@ interface AuthState {
   loginAsGuest: () => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  /** v1.11.1 LATENCY FIX: one round-trip that returns version + user +
+   * games + items + notifications. Hydrates every store from a single
+   * /api/bootstrap response. Falls back to refreshUser() for any
+   * section whose `ok` flag is false, so a partial bootstrap is
+   * non-destructive (the legacy endpoints keep working).
+   * Returns the raw bootstrap response (or null on total failure) so
+   * the caller can read `versionGate` without a second round-trip. */
+  bootstrap: () => Promise<any>;
   updateUser: (updates: Partial<UserData>) => Promise<void>;
 }
 
@@ -549,6 +563,117 @@ export const useAuth = create<AuthState>((set, get) => ({
         set({ user: cachedUser, isLoggedIn: true });
       }
     }
+  },
+
+  // v1.11.1 LATENCY FIX: one GET /api/bootstrap instead of five separate
+  // round-trips on boot. See src/main/routes/bootstrap.ts on the server
+  // for the full design. This action:
+  //   1. restores the cached user from localStorage (instant, same as
+  //      refreshUser, so there's no flash of logged-out state)
+  //   2. fires ONE apiFetch("/bootstrap") that returns version + user +
+  //      games + items + notifications
+  //   3. hydrates each store from that single response
+  //   4. for any section whose `ok` flag is false, falls back to the
+  //      legacy endpoint so behaviour is identical to before this change
+  // Returns the raw bootstrap response (or null if the endpoint was
+  // unreachable and we fell back to refreshUser).
+  bootstrap: async () => {
+    // STEP 1: instant cache restore (same as refreshUser — no flash).
+    const cachedUser = loadUserFromLocal();
+    const savedToken = loadSessionToken();
+    if (cachedUser) {
+      set({ user: cachedUser, isLoggedIn: true });
+    }
+
+    // STEP 2: one round-trip. If the network is down we fall back to
+    // refreshUser() which has the same offline-resilience handling.
+    let boot: any = null;
+    try {
+      const headers: Record<string, string> = {};
+      if (savedToken) headers["X-Session-Token"] = savedToken;
+      boot = await apiFetch("/bootstrap", { headers });
+    } catch {
+      // Bootstrap endpoint not reachable or 404 (server older than
+      // v1.11.1). Fall back to the legacy boot path so the app keeps
+      // working on any server version.
+      await get().refreshUser();
+      return null;
+    }
+
+    // STEP 3: hydrate auth. The server returns `user: null` for an
+    // unauthenticated session, in which case we keep the cache (if any)
+    // and let the existing session-check heartbeat reconcile later.
+    if (boot.user) {
+      saveUserToLocal(boot.user);
+      set({ user: boot.user, isLoggedIn: true });
+    } else if (boot.authenticated === false) {
+      // Server definitively says: no session. Mirror refreshUser's
+      // ghost-login fix — log out cleanly so writes don't silently 401.
+      clearLocalUser();
+      clearSessionToken();
+      set({ user: null, isLoggedIn: false });
+      if (cachedUser?.username) {
+        checkBanStatus(cachedUser.username).then((status) => {
+          if (status.banned) {
+            dispatchModeration({
+              kind: "banned",
+              reason: status.reason,
+              username: cachedUser.username,
+            });
+          }
+        }).catch(() => {});
+      }
+    } else {
+      // boot.user is null AND authenticated isn't false — ambiguous
+      // (network blip during the user fetch). Keep cached user, let
+      // the heartbeat verify later.
+      if (cachedUser) set({ user: cachedUser, isLoggedIn: true });
+    }
+
+    // STEP 4: hydrate the other three stores, with fallback for any
+    // section whose `ok` flag is false (server couldn't service that
+    // sub-call but the rest of the bundle is still good).
+    try {
+      const gamesState = useGames.getState();
+      if (boot.gamesOk && Array.isArray(boot.games)) {
+        useGames.setState({
+          games: boot.games,
+          loading: false,
+          gamesLoading: false,
+        });
+      } else {
+        // Section failed on the server — fall back to the legacy call.
+        void gamesState.fetchGames();
+      }
+    } catch { /* useGames not initialised yet — skip; legacy effect will run */ }
+
+    try {
+      const itemsState = useItems.getState();
+      if (boot.itemsOk && Array.isArray(boot.items)) {
+        useItems.setState({
+          items: boot.items,
+          loading: false,
+          itemsLoading: false,
+        });
+      } else {
+        void itemsState.fetchItems();
+      }
+    } catch { /* same — fall through to legacy effect */ }
+
+    try {
+      const notifState = useNotifications.getState();
+      if (boot.notificationsOk && Array.isArray(boot.notifications)) {
+        useNotifications.setState({
+          notifications: boot.notifications,
+          unreadCount: boot.notifications.filter((n: any) => !n.read).length,
+          loading: false,
+        });
+      } else if (boot.user?.username) {
+        void notifState.fetchNotifications(boot.user.username);
+      }
+    } catch { /* fall through to legacy effect */ }
+
+    return boot;
   },
 
   updateUser: async (updates) => {

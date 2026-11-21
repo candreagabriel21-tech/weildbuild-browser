@@ -3804,6 +3804,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         : get().physicsSettings,
       explosionVisuals: [],
       screenMessages: [],
+      // (user request) clear WeLua console output + script-set global
+      // variables when play/test ends, so a buggy script's prints, errors
+      // and leftover state vars don't bleed into the editor or the next
+      // play session.
+      consoleMessages: [],
+      globalVariables: {},
       objectsVersion: get().objectsVersion + 1,
     });
   },

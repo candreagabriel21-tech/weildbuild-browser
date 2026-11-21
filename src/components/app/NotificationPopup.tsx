@@ -171,7 +171,16 @@ export function NotificationPopup() {
                   <p className="text-[13px] font-semibold text-white leading-tight truncate">{card.title}</p>
                   {card.body && <p className="text-xs text-slate-400 mt-0.5 line-clamp-2 leading-snug">{card.body}</p>}
                   {card.letter && <p className="text-[10px] text-amber-300/80 mt-1">Click to read the letter</p>}
-                  {card.joinGame && <p className="text-[10px] text-green-300/80 mt-1">Click to join the game</p>}
+                  {card.joinGame && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); onCardClick(card); }}
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 h-7 rounded-md text-[11px] font-bold text-white"
+                      style={{ background: 'linear-gradient(180deg, #34d058 0%, #28a745 100%)', border: '1px solid #1e7e34' }}
+                      data-testid="wb-invite-join-btn"
+                    >
+                      <Gamepad2 className="w-3.5 h-3.5" /> Join
+                    </button>
+                  )}
                 </div>
                 <button
                   className="text-slate-500 hover:text-slate-300 shrink-0 -mt-0.5 -mr-0.5 p-0.5"

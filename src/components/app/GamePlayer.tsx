@@ -28,6 +28,7 @@ import { gameDataToStudioState } from "@/components/WeildCreateStudio";
 import { decodeGameWorld } from "@/lib/wbworld";
 import { weildCodeEngine } from "@/lib/weildcode-engine";
 import { weluRuntime } from '@/lib/welu/welu-runtime';
+import { playerInventory } from '@/lib/player-inventory';
 import {
   setStateSender, setClickSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
@@ -153,6 +154,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             gameId: game.id,
             gameName: game.name || "a game",
             link: `${window.location.origin}/play/${game.id}`,
+            // (user request) the inviter's instanceId so the recipient's
+            // Join button drops them into THIS session.
+            instanceId: instanceRef.current?.instanceId,
           }),
         });
       } catch (e: any) {
@@ -160,7 +164,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         console.warn("[game:invite] persist failed:", e?.message);
       }
       // 2. instant push if the friend is online
-      socket.emit("game:invite", { to, gameId: game.id, gameName: game.name || "a game" });
+      socket.emit("game:invite", { to, gameId: game.id, gameName: game.name || "a game", instanceId: instanceRef.current?.instanceId });
       toast({ title: "Invite sent!", description: `${to} will get a notification to join "${game.name || "your game"}".` });
       setShowInvite(false);
       setInviteName("");
@@ -392,7 +396,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         // 1. Ask the Main Server where this game is running
         const placement = await apiFetch("/instances/join", {
           method: "POST",
-          body: JSON.stringify({ gameId: game.id }),
+          body: JSON.stringify({ gameId: game.id, ...(game.instanceId ? { instanceId: game.instanceId } : {}) }),
         });
         if (cancelled) return;
         const { instanceId, socketUrl, token } = placement as { instanceId: string; socketUrl: string; token?: string };
@@ -402,11 +406,29 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         // (mapSocketUrl: in the sandbox web preview the absolute localhost
         // URL is rewritten to the gateway's ?XTransformPort form; anywhere
         // else it passes through untouched.)
+        //
+        // v1.11.1 LATENCY FIX:
+        //   • reconnectionAttempts: 20 → Infinity. The old limit gave up
+        //     after ~3-5 minutes on a cold-starting free-tier host (each
+        //     retry backs off up to 10 s, so 20 attempts ≈ 3-5 min). The
+        //     honest status pop-up already shows "waking server…" to the
+        //     user, so let the connection keep retrying until the user
+        //     gives up (they have a Leave button). This never makes a
+        //     healthy connection slower; it just refuses to give up on a
+        //     slow-booting game host.
+        //   • transports stays ["websocket", "polling"]. Socket.IO
+        //     negotiates the upgrade automatically: it tries websocket
+        //     first and falls back to long-polling only if ws is blocked.
+        //     We do NOT force websocket-only here because some corporate
+        //     networks block ws:// and the polling fallback is the only
+        //     way those users can play. The upgrade dance costs ~one
+        //     extra HTTP request on a healthy ws connection, which is
+        //     negligible next to the 30 s cold-start cost it sidesteps.
         s = io(mapSocketUrl(socketUrl), {
           transports: ["websocket", "polling"],
           auth: token ? { token } : undefined,
           reconnection: true,
-          reconnectionAttempts: 20,
+          reconnectionAttempts: Infinity,
           reconnectionDelay: 1000,
           reconnectionDelayMax: 10000,
           timeout: 30000, // v13.11: a waking free-tier host can take 30s+ to answer the handshake
@@ -610,6 +632,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           try { weildCodeEngine.handlePlayerLeft(user.username); } catch { /* ignore */ }
           try { weluRuntime.handlePlayerLeft(user.username); } catch { /* ignore */ }
         }
+        // (user request) fully tear down the play engines so a buggy script
+        // can never leave state running into the next game / the editor:
+        // WeLua threads+timers+window listeners, the rules engine, and the
+        // inventory runtime. Mirrors the studio Stop button (RibbonToolbar).
+        try { weildCodeEngine.stop(); } catch { /* ignore */ }
+        try { weluRuntime.stop(); } catch { /* ignore */ }
+        try { playerInventory.stop(); } catch { /* ignore */ }
         useStudioStore.getState().stopPlayMode();
         playStartedRef.current = false;
       }
@@ -1077,6 +1106,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       setRemotePlayers(Array.from(map.values()));
       if (leaving) {
         setOnlinePlayers(prev => prev.filter(p => p !== leaving.username));
+        // (user request) the friend who invited you into this session left.
+        if (game.invitedBy && leaving.username === game.invitedBy) {
+          toast({ title: "Your friend left!", description: "Invite them again!" });
+        }
       }
     };
 
