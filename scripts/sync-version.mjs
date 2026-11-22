@@ -1,22 +1,30 @@
 // ═══════════════════════════════════════════════════════════
-// WeildBuild, version sync (v13.3)
+// WeildBuild, version sync (v1.11.1 fixed)
 // ═══════════════════════════════════════════════════════════
 // ONE source of truth: package.json "version".
-// This script stamps that version everywhere else it is needed:
-//   1. public/splashscreen.html   (the "v13.x.x - desktop" label)
-//   2. src-tauri/tauri.conf.json  (the app bundle version)
-//   3. src-tauri/Cargo.toml       (the Rust crate version)
-//   4. src-tauri/Cargo.lock       (crate lock entry)
+// This script stamps that version everywhere it is needed:
+//   1. public/splashscreen.html       (the version label)
+//   2. src-tauri/tauri.conf.json      (the app bundle version)
+//   3. src-tauri/Cargo.toml           (the Rust crate version)
+//   4. src-tauri/Cargo.lock           (crate lock entry)
+//   5. public/wb-version.json         (the file the web updater polls)
+//   6. src-tauri/tauri-update.json    (the file the DESKTOP updater polls)
 //
-// src/lib/server-config.ts imports APP_VERSION straight from
-// package.json, so the app code needs no syncing at all.
+// FIX vs the shipped v1.11.1 copy:
+//   - The splashscreen version used to be hardcoded to "1.0.0"
+//     (DISPLAY_VERSION constant). It now uses the real pkg.version,
+//     so the launch splash matches the rest of the app.
+//   - tauri-update.json was never stamped. The Tauri updater plugin
+//     polls THIS file (not wb-version.json) on desktop, so the
+//     desktop updater never saw new versions. The version field is
+//     now automated; the signature and url fields stay as
+//     placeholders the maintainer fills per release.
 //
 // Runs automatically:
 //   npm run dev            (predev)
 //   npm run build          (prebuild)
 //   npm run build:desktop  (prebuild:desktop)
-// → covers every path, including `tauri dev` / `tauri build`
-//   (they trigger these npm scripts via beforeDevCommand).
+// → covers every path, including `tauri dev` / `tauri build`.
 //
 // To bump the version: change package.json "version" ONLY.
 
@@ -34,21 +42,18 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) {
 
 let changes = 0;
 
-// 1. splashscreen.html, the tiny version label shown at launch.
-//    1.0 era: shows the friendly DISPLAY name ("1.0 PreRelease"), not the
-//    raw semver (package.json keeps 1.0.0 for tauri.conf / Cargo / the
-//    server's version gate). Also removes any em dash (v13.3 cleanup).
-const DISPLAY_VERSION = "1.0.0";
+// 1. splashscreen.html — the tiny version label shown at launch.
+//    FIX: use the real `version`, not a hardcoded "1.0.0".
 const splashPath = join(root, "public", "splashscreen.html");
 let splash = readFileSync(splashPath, "utf-8");
 const splashNew = splash.replace(
   /<div class="version">[^<]*<\/div>/,
-  `<div class="version">${DISPLAY_VERSION} - desktop</div>`
+  `<div class="version">${version} - desktop</div>`
 );
 if (splashNew !== splash) {
   writeFileSync(splashPath, splashNew);
   changes++;
-  console.log(`[sync-version] splashscreen.html -> ${DISPLAY_VERSION}`);
+  console.log(`[sync-version] splashscreen.html -> ${version}`);
 }
 
 // 2. src-tauri/tauri.conf.json
@@ -94,16 +99,8 @@ try {
   /* no lockfile yet, cargo will create it */
 }
 
-// 5. public/wb-version.json (v1.12). The auto-updater polls this file on
-//    GitHub to decide whether a new version is available. The maintainer
-//    must commit + push this file (alongside a new GitHub Release) for
-//    clients to see the update. Format is the spec's single-line form:
-//
-//        version = "1.2.3"
-//
-//    so the maintainer can edit it from the GitHub web UI without writing
-//    strict JSON. The updater's parser also accepts JSON, so the file
-//    can be flipped to JSON later without breaking anything.
+// 5. public/wb-version.json (v1.12). The web auto-updater polls this
+//    file on GitHub to decide whether a new version is available.
 const wbVerPath = join(root, "public", "wb-version.json");
 const wbVerNew = `version = "${version}"\n`;
 try {
@@ -116,6 +113,29 @@ try {
   }
 } catch (e) {
   console.error(`[sync-version] could not write public/wb-version.json: ${e.message}`);
+}
+
+// 6. src-tauri/tauri-update.json (v1.11.1 fix). The DESKTOP Tauri
+//    updater plugin polls the endpoints in tauri.conf.json, which
+//    point at this file. Without stamping it here, the desktop
+//    updater never sees a new version even after a release bump.
+//    Only the top-level `version` field is automated; the per-platform
+//    `signature` and `url` fields are edited per release by the
+//    maintainer (they depend on the GitHub Release assets).
+const updPath = join(root, "src-tauri", "tauri-update.json");
+try {
+  let upd = readFileSync(updPath, "utf-8");
+  const updNew = upd.replace(
+    /("version"\s*:\s*")\d+\.\d+\.\d+(")/,
+    `$1${version}$2`
+  );
+  if (updNew !== upd) {
+    writeFileSync(updPath, updNew);
+    changes++;
+    console.log(`[sync-version] src-tauri/tauri-update.json -> ${version}`);
+  }
+} catch (e) {
+  console.error(`[sync-version] could not write src-tauri/tauri-update.json: ${e.message}`);
 }
 
 console.log(

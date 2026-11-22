@@ -145,9 +145,15 @@ async function estimateStorage(): Promise<number> {
 
 // ─── The mock installer (web / sandbox / dev) ────────────────
 
-async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Promise<void> {
+async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb, signal?: AbortSignal): Promise<void> {
   const totalFiles = manifest.files.length;
   const totalBytes = manifest.files.reduce((s, f) => s + (f.size || 0), 0);
+
+  // Abort helper - check at every step boundary so Cancel actually
+  // stops the flow instead of letting it run to "Success!" (bug 6.1/6.2).
+  const guardAbort = () => {
+    if (signal?.aborted) throw ERR_OPERATION_FAILED("install");
+  };
 
   // ── 1) Estimating update size ──
   onProgress({
@@ -157,6 +163,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Pr
     step: "estimate_size",
     bytes: { have: 0, need: totalBytes },
   });
+  guardAbort();
   await hold(MIN_STEP_MS);
   if (!Number.isFinite(totalBytes) || totalBytes < 0) throw ERR_SIZE_UNKNOWN();
 
@@ -167,6 +174,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Pr
     progress: 0.08,
     step: "estimate_storage",
   });
+  guardAbort();
   await hold(MIN_STEP_MS);
   let avail: number;
   try {
@@ -181,6 +189,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Pr
     step: "estimate_storage",
     bytes: { have: avail, need: totalBytes },
   });
+  guardAbort();
   await hold(MIN_STEP_MS);
 
   // ── 3) Storage check ──
@@ -191,6 +200,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Pr
     step: "storage_check",
     bytes: { have: avail, need: totalBytes },
   });
+  guardAbort();
   await hold(MIN_STEP_MS);
   if (avail < totalBytes) {
     throw ERR_STORAGE_NOT_ENOUGH(avail, totalBytes);
@@ -208,6 +218,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Pr
       step: "fetch",
       file: f.path,
     });
+    guardAbort();
     await hold(MIN_STEP_MS);
     // In the mock flow we don't actually download — we just verify
     // the file entry is sane. A real fetch happens inside the Tauri
@@ -233,6 +244,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Pr
       step: "install",
       file: f.path,
     });
+    guardAbort();
     await hold(MIN_STEP_MS);
     // The mock "writes" successfully; a real installer would call
     // the OS file API here. We surface FIL-002 if a path looks bad.
@@ -247,6 +259,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb): Pr
     progress: 1.0,
     step: "install",
   });
+  guardAbort();
   await hold(MIN_STEP_MS);
 }
 
@@ -268,20 +281,16 @@ export async function runInstall(
 ): Promise<void> {
   if (signal?.aborted) throw ERR_OPERATION_FAILED("install");
 
-  const onAbort = () => {
-    // The store's "Cancel" path aborts us; surface a clean error.
-    throw ERR_OPERATION_FAILED("install");
-  };
-  if (signal) signal.addEventListener("abort", onAbort, { once: true });
-
-  try {
-    if (tauriUpdater) {
-      await tauriUpdater.downloadAndInstall(manifest, onProgress);
-    } else {
-      await mockInstall(manifest, onProgress);
-    }
-  } finally {
-    if (signal) signal.removeEventListener("abort", onAbort);
+  // NOTE: we do NOT register a throw-on-abort listener here. A throw
+  // inside an event-listener callback is not caught by the surrounding
+  // try (listeners run asynchronously, outside the try frame), so it
+  // would surface as an unhandled global error and never reach the
+  // store's catch. Instead, mockInstall polls signal.aborted at every
+  // step boundary via guardAbort() (bug 6.1/6.2 fix).
+  if (tauriUpdater) {
+    await tauriUpdater.downloadAndInstall(manifest, onProgress);
+  } else {
+    await mockInstall(manifest, onProgress, signal);
   }
 }
 

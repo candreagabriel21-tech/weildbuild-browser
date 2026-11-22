@@ -1,23 +1,23 @@
 {
-  "version": "1.1.0",
-  "notes": "WeildBuild 1.1.0 — initial auto-update release. See WHATS-NEW-v1.11.1.md.",
+  "version": "1.11.1",
+  "notes": "WeildBuild 1.11.1 — see WHATS-NEW.md for changes.",
   "pub_date": "2026-11-22T00:00:00Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "REPLACE_WITH_MINISIGN_SIGNATURE",
-      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.1.0/WeildBuild_1.1.0_amd64.AppImage.tar.gz"
+      "signature": "%%SIG_LINUX%%",
+      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.11.1/WeildBuild_1.11.1_amd64.AppImage.tar.gz"
     },
     "darwin-aarch64": {
-      "signature": "REPLACE_WITH_MINISIGN_SIGNATURE",
-      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.1.0/WeildBuild_1.1.0_aarch64.app.tar.gz"
+      "signature": "%%SIG_DARWIN_ARM%%",
+      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.11.1/WeildBuild_1.11.1_aarch64.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "REPLACE_WITH_MINISIGN_SIGNATURE",
-      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.1.0/WeildBuild_1.1.0_x64.app.tar.gz"
+      "signature": "%%SIG_DARWIN_X64%%",
+      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.11.1/WeildBuild_1.11.1_x64.app.tar.gz"
     },
     "windows-x86_64": {
-      "signature": "REPLACE_WITH_MINISIGN_SIGNATURE",
-      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.1.0/WeildBuild_1.1.0_x64-setup.nsis.zip"
+      "signature": "%%SIG_WINDOWS%%",
+      "url": "https://github.com/candreagabriel21-tech/weildbuild-browser/releases/download/v1.11.1/WeildBuild_1.11.1_x64-setup.nsis.zip"
     }
   }
 }

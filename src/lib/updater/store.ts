@@ -373,11 +373,17 @@ async function doCheck(
   const wasDelayed = get().schedulerState === "delayed";
   const isDismissed = dismissed.includes(remote);
 
-  // scheduler cadence: a successful check brings us back to calm
-  // (or, if delayed, we stay delayed — that's the user's choice).
-  if (scheduler) {
-    scheduler.setState(wasDelayed ? "delayed" : "calm");
-  }
+  // Scheduler cadence on a successful check (bug 6.4 fix):
+  //  - delayed AND the remote version is one the user already
+  //    dismissed -> stay delayed (they already said no to it).
+  //  - delayed BUT the remote version is NEWER than the dismissed
+  //    one (so isDismissed is false) -> return to calm and prompt
+  //    (per UPDATER.md section 2: "DELAYED + a NEWER version than
+  //    the one they dismissed -> back to CALM, prompt fires").
+  //  - otherwise (not delayed) -> calm.
+  const nextCadence: SchedulerState =
+    wasDelayed && isDismissed ? "delayed" : "calm";
+  if (scheduler) scheduler.setState(nextCadence);
   set({
     checking: false,
     remoteVersion: remote,

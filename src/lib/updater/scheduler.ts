@@ -71,6 +71,9 @@ export function startScheduler(check: CheckFn): SchedulerHandle {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight: AbortController | null = null;
+  // Token guards the finally block so an aborted old run() cannot
+  // clobber a new run()'s busy/inFlight state (bug 6.3 fix).
+  let runToken = 0;
 
   const arm = () => {
     if (stopped) return;
@@ -83,6 +86,7 @@ export function startScheduler(check: CheckFn): SchedulerHandle {
   const run = async () => {
     if (stopped || busy) return; // NEVER more than one in flight
     busy = true;
+    const myToken = ++runToken;
     inFlight = new AbortController();
     // NOTE: `state` and `busy` are closure variables exposed on the
     // handle via getters (below). The getters return the LIVE values,
@@ -95,11 +99,17 @@ export function startScheduler(check: CheckFn): SchedulerHandle {
     } catch {
       // The check itself owns its error UI. The scheduler only
       // reacts to the failure by going panic so we hunt harder.
-      if (state === "calm") state = "panic";
+      // Only flip if this is still the active run - a stale run
+      // aborted by checkNow must not change the cadence.
+      if (myToken === runToken && state === "calm") state = "panic";
     } finally {
-      busy = false;
-      inFlight = null;
-      arm(); // schedule the next tick at the (possibly new) interval
+      // Only reset state if WE are still the active run. Otherwise a
+      // newer run owns these slots and we must not clobber them.
+      if (myToken === runToken) {
+        busy = false;
+        inFlight = null;
+        arm(); // schedule the next tick at the (possibly new) interval
+      }
     }
   };
 
@@ -125,10 +135,13 @@ export function startScheduler(check: CheckFn): SchedulerHandle {
 
   const checkNow = async () => {
     // If a check is already running, abort it so the forced one is
-    // fresh (the user explicitly asked). Otherwise just run.
+    // fresh. Bump runToken so the old run's finally is a no-op (it
+    // will see myToken !== runToken and skip its cleanup), preventing
+    // the old run from clobbering the new run's busy/inFlight (bug 6.3).
     if (inFlight) inFlight.abort();
     inFlight = null;
     busy = false;
+    runToken++;
     await run();
   };
 
