@@ -8,6 +8,15 @@ import { NotificationPopup } from "@/components/app/NotificationPopup";
 import { AnnouncementLetter } from "@/components/app/AnnouncementLetter";
 import { GlobalContextMenuGuard } from "@/components/app/GlobalContextMenuGuard";
 import { NativeLaunchSplash } from "@/components/app/NativeLaunchSplash";
+// v1.12: Auto-update system. UpdatePopup is the in-app card that
+// drives the whole update flow (prompt / installing / success /
+// error). It lives in the root layout so it works on every screen
+// including mid-game, and sits ABOVE the announcement letter and
+// notification cards but BELOW moderation/connection pop-ups. The
+// pop-up gate in src/lib/updater/popup-gate.ts blocks every other
+// in-app pop-up from opening while the update card is open, and
+// releases them when it closes (per the spec).
+import { UpdatePopup } from "@/components/app/UpdatePopup";
 // v1.11.1 LATENCY FIX: preconnect to the API + Realtime servers so the
 // TLS handshake is already done by the time the first apiFetch() fires
 // on boot. Saves 150-300 ms on the first request (the TLS handshake
@@ -105,11 +114,20 @@ export default function RootLayout({
         <SessionExpiredPopup />
         {/* Tiny notification cards (new messages / friend events): show
             anywhere - including inside a running game - and fire the
-            OS-level notification at the same time */}
+            OS-level notification at the same time. The update pop-up
+            gate (popup-gate.ts) defers these cards while an update card
+            is open, then re-fires them when it closes. */}
         <NotificationPopup />
         {/* Announcement letters ("WeildBuild Updates"): opened by clicking a
-            toast card or an inbox row; readable on every screen, mid-game too */}
+            toast card or an inbox row; readable on every screen, mid-game
+            too. Same gate as the notification cards: deferred while the
+            update card is open. */}
         <AnnouncementLetter />
+        {/* v1.12: Auto-update card (prompt / installing / success / error).
+            Lives in the root layout so it appears on every screen. The
+            updater store holds the pop-up gate while this card is open so
+            every other in-app pop-up (above) is deferred until it closes. */}
+        <UpdatePopup />
       </body>
     </html>
   );

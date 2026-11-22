@@ -94,6 +94,30 @@ try {
   /* no lockfile yet, cargo will create it */
 }
 
+// 5. public/wb-version.json (v1.12). The auto-updater polls this file on
+//    GitHub to decide whether a new version is available. The maintainer
+//    must commit + push this file (alongside a new GitHub Release) for
+//    clients to see the update. Format is the spec's single-line form:
+//
+//        version = "1.2.3"
+//
+//    so the maintainer can edit it from the GitHub web UI without writing
+//    strict JSON. The updater's parser also accepts JSON, so the file
+//    can be flipped to JSON later without breaking anything.
+const wbVerPath = join(root, "public", "wb-version.json");
+const wbVerNew = `version = "${version}"\n`;
+try {
+  let prev = "";
+  try { prev = readFileSync(wbVerPath, "utf-8"); } catch { /* first run */ }
+  if (prev !== wbVerNew) {
+    writeFileSync(wbVerPath, wbVerNew);
+    changes++;
+    console.log(`[sync-version] public/wb-version.json -> ${version}`);
+  }
+} catch (e) {
+  console.error(`[sync-version] could not write public/wb-version.json: ${e.message}`);
+}
+
 console.log(
   changes > 0
     ? `[sync-version] synced ${changes} file(s) to v${version}`

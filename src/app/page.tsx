@@ -13,6 +13,10 @@ import { dispatchModeration, dispatchForceHome, FORCE_HOME_EVENT } from "@/lib/m
 import { dispatchAppNotification, NAVIGATE_EVENT, openLetter, type NavigateTarget, type LetterPayload } from "@/lib/notifications";
 import { playClickSound } from "@/lib/sounds";
 import { useSessionHeartbeat, refreshNotificationsNow } from "@/hooks/use-session-heartbeat";
+// v1.12: Auto-update system. The updater store boots the calm/panic/
+// delayed scheduler on first paint and feeds the "is the user in a
+// game / studio?" context so the pop-up can delay when distracting.
+import { useUpdater } from "@/lib/updater/store";
 import WeildCreateStudio from "@/components/WeildCreateStudio";
 import { AdminView } from "@/components/app/AdminView";
 import { OrientationGate } from "@/components/app/OrientationGate";
@@ -285,6 +289,38 @@ export default function WeildBuildApp() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // v1.12: Boot the auto-update scheduler ONCE on first paint. This is
+  // the "check once every time the app is opened" requirement: the
+  // scheduler fires its first check immediately, then arms the calm
+  // timer (2 min). Failures flip the scheduler to panic (1 min) and
+  // back to calm on the next success; the user clicking "Not Now"
+  // flips it to delayed (5 min, no prompt). The scheduler NEVER runs
+  // more than one check at a time (its `busy` guard + AbortController).
+  const updaterBoot = useUpdater((s) => s.boot);
+  const updaterSetContext = useUpdater((s) => s.setContext);
+  const updaterSetLaunchDone = useUpdater((s) => s.setLaunchDone);
+  useEffect(() => {
+    // boot() is idempotent (the store ignores a second call). The
+    // launch flag is true until the first check resolves OR until
+    // the user dismisses an install, so a brand-new version detected
+    // at app open uses the "Install now only" (no Not Now) layout.
+    updaterBoot(APP_VERSION, { launch: true });
+    // After 8 s (longer than the typical first check) we leave launch
+    // mode even if the check is still running — so a slow first check
+    // doesn't lock the user into the "launch" prompt style forever.
+    const t = setTimeout(() => updaterSetLaunchDone(), 8000);
+    return () => clearTimeout(t);
+  }, [updaterBoot, updaterSetLaunchDone]);
+
+  // Feed the updater store the "is the user in a game / studio?"
+  // context. The pop-up uses this to decide whether to show now or
+  // hold (the spec: don't bother the player while they're playing or
+  // editing). `playingGame` covers real games AND test-play; `view ===
+  // "create"` is the studio editor.
+  useEffect(() => {
+    updaterSetContext({ inGame: !!playingGame, inStudio: view === "create" });
+  }, [playingGame, view, updaterSetContext]);
 
   // Apply dark/light theme and animation settings to HTML element
   // v13.3: visual settings are DEVICE settings now (localStorage), not

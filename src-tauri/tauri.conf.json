@@ -30,7 +30,22 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
   },
-  "plugins": {}
+  "plugins": {
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://cdn.jsdelivr.net/gh/candreagabriel21-tech/weildbuild-browser@main/src-tauri/tauri-update.json",
+        "https://raw.githubusercontent.com/candreagabriel21-tech/weildbuild-browser/main/src-tauri/tauri-update.json"
+      ],
+      "pubkey": "REPLACE_WITH_TAURI_UPDATER_PUBKEY",
+      "windows": {
+        "installMode": "passive",
+        "installerWebviewMode": "embed"
+      },
+      "dialog": false
+    }
+  }
 }

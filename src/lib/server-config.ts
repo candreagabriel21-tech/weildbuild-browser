@@ -47,12 +47,22 @@ export const REALTIME_URL = (
 export const APP_VERSION = pkg.version;
 
 /**
- * The version shown to USERS ("1.0 PreRelease"). package.json keeps a strict
- * semver number (1.0.0) because tauri.conf.json / Cargo.toml / the server's
- * version gate all need x.y.z - this display string is what the splash
- * screen, the Settings page and the studio status bar show.
+ * The version shown to USERS. v1.12: this used to be a hardcoded
+ * "1.0.0" string that drifted from package.json — an artifact of
+ * older trials. It now reads `pkg.version` directly so the splash
+ * screen, Settings page, studio status bar and the server-gate
+ * banner all show the SAME number, and `sync-version.mjs` keeps
+ * that number stamped everywhere (splash, tauri.conf, Cargo.toml,
+ * and now public/wb-version.json — the file the auto-updater
+ * polls).
+ *
+ * Components that need the LIVE post-install version (the freshly
+ * installed version before the app reloads) read it from the
+ * updater store directly: `useUpdater(s => s.liveVersion)`. The
+ * const below is the build-time baseline those components fall
+ * back to on first paint / SSR.
  */
-export const APP_VERSION_DISPLAY = "1.0.0";
+export const APP_VERSION_DISPLAY: string = pkg.version;
 
 /** Asset URL through the Main Server's B2 proxy (faces etc.). */
 export function assetUrl(b2Key: string): string {
