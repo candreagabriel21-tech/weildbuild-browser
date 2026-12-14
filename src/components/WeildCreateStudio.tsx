@@ -115,6 +115,7 @@ const MATERIAL_TO_PLATFORM: Record<string, string> = {
   'Leather': 'leather',
   'Lava': 'lava',
   'Magma': 'magma',
+  'Studs': 'studs',
   // Wireframe round-trips to itself (it is render-only: the play-mode
   // renderer reads `wireframe: true` from the material definition, so the
   // platform string is just a stable key to look it back up).
@@ -160,6 +161,7 @@ const MATERIAL_TO_STUDIO: Record<string, MaterialType> = {
   'leather': 'Leather',
   'lava': 'Lava',
   'magma': 'Magma',
+  'studs': 'Studs',
   'wireframe': 'Wireframe',
 };
 

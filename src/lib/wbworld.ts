@@ -29,6 +29,7 @@
 // later - nothing is held hostage).
 
 import pako from "pako";
+import { APP_VERSION } from "./server-config";
 import { useStudioStore } from "./studio-store";
 import {
   snapshotStudioState,
@@ -190,7 +191,7 @@ export function buildWbworldPayload(name: string, description = ""): WbworldPayl
     spawn_point: [spawn.x, spawn.y, spawn.z],
     studioState,
     exportedAt: new Date().toISOString(),
-    exportedBy: "WeildBuild 1.0.0",
+    exportedBy: `WeildBuild ${APP_VERSION}`,
   };
 }
 

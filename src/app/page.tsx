@@ -6,17 +6,13 @@ import { motion, AnimatePresence } from "framer-motion";
 import type { UserData, ItemData, GameData, AvatarData, PrimitiveData, NotificationData } from "@/lib/store";
 import type { View } from "@/lib/store";
 import { useAuth, useItems, useGames, useNotifications, apiFetch, saveSessionToken, loadSessionToken } from "@/lib/store";
-import { REALTIME_URL, API_URL, APP_VERSION, APP_VERSION_DISPLAY, mapSocketUrl } from "@/lib/server-config";
+import { REALTIME_URL, API_URL, APP_VERSION, mapSocketUrl } from "@/lib/server-config";
 import { loadVisualSettings, applyVisualSettings, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { classifyConnectionError, notifyConnectionFailure, checkMainServer } from "@/lib/connection";
 import { dispatchModeration, dispatchForceHome, FORCE_HOME_EVENT } from "@/lib/moderation";
 import { dispatchAppNotification, NAVIGATE_EVENT, openLetter, type NavigateTarget, type LetterPayload } from "@/lib/notifications";
 import { playClickSound } from "@/lib/sounds";
 import { useSessionHeartbeat, refreshNotificationsNow } from "@/hooks/use-session-heartbeat";
-// v1.12: Auto-update system. The updater store boots the calm/panic/
-// delayed scheduler on first paint and feeds the "is the user in a
-// game / studio?" context so the pop-up can delay when distracting.
-import { useUpdater } from "@/lib/updater/store";
 import WeildCreateStudio from "@/components/WeildCreateStudio";
 import { AdminView } from "@/components/app/AdminView";
 import { OrientationGate } from "@/components/app/OrientationGate";
@@ -51,6 +47,9 @@ import { SettingsView } from "@/components/app/SettingsView";
 import { VoteView } from "@/components/app/VoteView";
 import { GamePlayer } from "@/components/app/GamePlayer";
 import { WelcomePopup } from "@/components/app/WelcomePopup";
+import { reportWbAppContext } from "@/lib/updater/wb-updater";
+import { holdWhileUpdating } from "@/lib/updater/popup-gate";
+import { useWbLiveVersion } from "@/lib/updater/wb-live-version";
 import { LogoutConfirmButton } from "@/components/app/LogoutConfirmButton";
 
 // ==================== MAIN APP ====================
@@ -71,6 +70,8 @@ export default function WeildBuildApp() {
     }
   }, [logout]);
   const { items, fetchItems } = useItems();
+  // Live version (wb-version.json / applied updates) for every display.
+  const liveVersion = useWbLiveVersion();
   const { games, fetchGames, fetchGame, createGame, updateGame, deleteGame } = useGames();
   const { fetchNotifications, markRead, notifications, unreadCount } = useNotifications();
   const [view, setView] = useState<View>("lobby");
@@ -290,38 +291,6 @@ export default function WeildBuildApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // v1.12: Boot the auto-update scheduler ONCE on first paint. This is
-  // the "check once every time the app is opened" requirement: the
-  // scheduler fires its first check immediately, then arms the calm
-  // timer (2 min). Failures flip the scheduler to panic (1 min) and
-  // back to calm on the next success; the user clicking "Not Now"
-  // flips it to delayed (5 min, no prompt). The scheduler NEVER runs
-  // more than one check at a time (its `busy` guard + AbortController).
-  const updaterBoot = useUpdater((s) => s.boot);
-  const updaterSetContext = useUpdater((s) => s.setContext);
-  const updaterSetLaunchDone = useUpdater((s) => s.setLaunchDone);
-  useEffect(() => {
-    // boot() is idempotent (the store ignores a second call). The
-    // launch flag is true until the first check resolves OR until
-    // the user dismisses an install, so a brand-new version detected
-    // at app open uses the "Install now only" (no Not Now) layout.
-    updaterBoot(APP_VERSION, { launch: true });
-    // After 8 s (longer than the typical first check) we leave launch
-    // mode even if the check is still running — so a slow first check
-    // doesn't lock the user into the "launch" prompt style forever.
-    const t = setTimeout(() => updaterSetLaunchDone(), 8000);
-    return () => clearTimeout(t);
-  }, [updaterBoot, updaterSetLaunchDone]);
-
-  // Feed the updater store the "is the user in a game / studio?"
-  // context. The pop-up uses this to decide whether to show now or
-  // hold (the spec: don't bother the player while they're playing or
-  // editing). `playingGame` covers real games AND test-play; `view ===
-  // "create"` is the studio editor.
-  useEffect(() => {
-    updaterSetContext({ inGame: !!playingGame, inStudio: view === "create" });
-  }, [playingGame, view, updaterSetContext]);
-
   // Apply dark/light theme and animation settings to HTML element
   // v13.3: visual settings are DEVICE settings now (localStorage), not
   // server profile fields, zero server calls when toggling them. On the
@@ -355,9 +324,22 @@ export default function WeildBuildApp() {
       const seenKey = `wb_welcomed_${user.username}`;
       if (localStorage.getItem(seenKey) === "1") return;
       localStorage.setItem(seenKey, "1");
+      // Update pop-up on screen? Hold the welcome pop-up (popup-gate):
+      // it opens the moment the update card closes.
+      if (holdWhileUpdating(() => setWelcomeOpen(true))) return;
       setWelcomeOpen(true); // eslint-disable-line react-hooks/set-state-in-effect
     } catch {}
   }, [isLoggedIn, user?.username]);
+
+  // Update engine context: report WHERE the player is (game / studio /
+  // anywhere else) so the updater can delay the install prompt until it
+  // would not bother a running game or an open studio editor.
+  useEffect(() => {
+    reportWbAppContext({
+      inGame: playingGame !== null || gameStarting !== null,
+      inStudio: playingGame === null && view === "create",
+    });
+  }, [view, playingGame, gameStarting]);
 
   // Fetch games & items only after login.
   // v1.11.1: bootstrap() already hydrated games/items/notifications on
@@ -644,7 +626,7 @@ export default function WeildBuildApp() {
             <Rocket className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold mb-2" style={{ color: "var(--wb-text-primary)" }}>Update Required</h1>
-          <p className="text-sm mb-1" style={{ color: "var(--wb-text-muted)" }}>You're on <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>{APP_VERSION_DISPLAY}</span>, but WeildBuild now requires <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>v{latestVersion || "a newer version"}</span> or newer.</p>
+          <p className="text-sm mb-1" style={{ color: "var(--wb-text-muted)" }}>You're on <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>{liveVersion}</span>, but WeildBuild now requires <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>v{latestVersion || "a newer version"}</span> or newer.</p>
           <p className="text-xs mb-6" style={{ color: "var(--wb-text-muted)" }}>This update keeps everyone playing together on the same platform.</p>
           <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
             className="wb-btn wb-btn-blue inline-flex items-center gap-2 px-6 py-3">
@@ -788,7 +770,7 @@ export default function WeildBuildApp() {
         <div className="w-full text-xs sm:text-sm px-4 py-2 flex items-center justify-center gap-3 z-40"
           style={{ background: "#f0ad4e", color: "#1a1a1a", borderBottom: "1px solid #c7811f" }}>
           <Sparkles className="w-4 h-4 shrink-0" />
-          <span className="truncate font-bold">Update available - v{latestVersion} is out (you have {APP_VERSION_DISPLAY})!</span>
+          <span className="truncate font-bold">Update available - v{latestVersion} is out (you have {liveVersion})!</span>
           <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
             className="wb-btn wb-btn-blue inline-flex items-center gap-1 px-3 py-1 shrink-0">
             <Download className="w-3.5 h-3.5" /> Get it

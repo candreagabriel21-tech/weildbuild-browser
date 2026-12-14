@@ -20,7 +20,14 @@ import fs from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(process.cwd());
-const keyDir = path.join(root, "src", "app", "[key]");
+// Web-only dynamic routes: they render any id on demand, which needs a
+// server. The desktop app never routes to them (it uses in-app modals),
+// so the export sets them aside the same way it does src/app/[key].
+const WEB_ONLY_ROUTES = [
+  { src: path.join(root, "src", "app", "[key]"), dest: "key", label: "src/app/[key]" },
+  { src: path.join(root, "src", "app", "game", "[id]"), dest: "game-id", label: "src/app/game/[id]" },
+  { src: path.join(root, "src", "app", "play", "[id]"), dest: "play-id", label: "src/app/play/[id]" },
+];
 const stashDir = path.join(root, ".desktop-export-stash");
 
 function moveIfExists(from, to) {
@@ -32,10 +39,14 @@ function moveIfExists(from, to) {
   return false;
 }
 
-let stashed = false;
+const stashedRoutes = [];
 try {
-  stashed = moveIfExists(keyDir, path.join(stashDir, "key"));
-  if (stashed) console.log("[desktop] set aside src/app/[key] (share-link pages - web only)");
+  for (const route of WEB_ONLY_ROUTES) {
+    if (moveIfExists(route.src, path.join(stashDir, route.dest))) {
+      stashedRoutes.push(route);
+      console.log(`[desktop] set aside ${route.label} (web only)`);
+    }
+  }
 
   console.log("[desktop] running next build (static export)...");
   execSync("npx next build", {
@@ -45,10 +56,12 @@ try {
   });
 } finally {
   // Always restore, even if the build failed
-  if (stashed) {
-    moveIfExists(path.join(stashDir, "key"), keyDir);
+  for (const route of stashedRoutes.reverse()) {
+    moveIfExists(path.join(stashDir, route.dest), route.src);
+  }
+  if (stashedRoutes.length > 0) {
     fs.rmSync(stashDir, { recursive: true, force: true });
-    console.log("[desktop] restored src/app/[key]");
+    console.log("[desktop] restored web-only routes");
   }
 }
 

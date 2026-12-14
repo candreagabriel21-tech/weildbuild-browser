@@ -208,9 +208,9 @@ export interface ScriptRule {
 // env map). MATERIAL_COLOR_TINT is empty - pass 19 binds the albedo for
 // every textured material, so the texture's own colour shows through a
 // white base; the old tints would have over-darkened it.
-export const MATERIAL_ROUGHNESS: Record<string, number> = { plastic: 0.5, roughplastic: 0.7, neon: 0.0, glass: 0.05, wood: 0.8, woodplanks: 0.85, woodbark: 0.9, metal: 0.3, diamondplate: 0.4, grass: 0.9, sand: 0.95, ice: 0.1, slate: 0.9, concrete: 0.95, brick: 0.85, normalbricks: 0.85, fabric: 0.95, granite: 0.85, marble: 0.3, corrodedmetal: 0.7, foil: 0.1, cobblestone: 0.9, smallcobblestone: 0.9, pebble: 0.85, stone: 0.85, roughstone: 0.95, rockyground: 0.9, dirt: 0.95, snow: 0.6, tiles: 0.3, geometrictiles: 0.4, cardboard: 0.9, leather: 0.7, lava: 0.5, magma: 0.6, wireframe: 0.6 };
+export const MATERIAL_ROUGHNESS: Record<string, number> = { plastic: 0.5, roughplastic: 0.7, neon: 0.0, glass: 0.05, wood: 0.8, woodplanks: 0.85, woodbark: 0.9, metal: 0.3, diamondplate: 0.4, grass: 0.9, sand: 0.95, ice: 0.1, slate: 0.9, concrete: 0.95, brick: 0.85, normalbricks: 0.85, fabric: 0.95, granite: 0.85, marble: 0.3, corrodedmetal: 0.7, foil: 0.1, cobblestone: 0.9, smallcobblestone: 0.9, pebble: 0.85, stone: 0.85, roughstone: 0.95, rockyground: 0.9, dirt: 0.95, snow: 0.6, tiles: 0.3, geometrictiles: 0.4, cardboard: 0.9, leather: 0.7, lava: 0.5, magma: 0.6, wireframe: 0.6, studs: 0.6 };
 export const MATERIAL_EMISSIVE: Record<string, boolean> = { neon: true };
-export const MATERIAL_METALNESS: Record<string, number> = { plastic: 0, roughplastic: 0, neon: 0, glass: 0.1, wood: 0, woodplanks: 0, woodbark: 0, metal: 0.3, diamondplate: 0.4, grass: 0, sand: 0, ice: 0.1, slate: 0.1, concrete: 0, brick: 0, normalbricks: 0, fabric: 0, granite: 0.1, marble: 0.1, corrodedmetal: 0.4, foil: 0.3, cobblestone: 0, smallcobblestone: 0, pebble: 0, stone: 0.1, roughstone: 0, rockyground: 0, dirt: 0, snow: 0, tiles: 0.1, geometrictiles: 0.1, cardboard: 0, leather: 0, lava: 0, magma: 0, wireframe: 0 };
+export const MATERIAL_METALNESS: Record<string, number> = { plastic: 0, roughplastic: 0, neon: 0, glass: 0.1, wood: 0, woodplanks: 0, woodbark: 0, metal: 0.3, diamondplate: 0.4, grass: 0, sand: 0, ice: 0.1, slate: 0.1, concrete: 0, brick: 0, normalbricks: 0, fabric: 0, granite: 0.1, marble: 0.1, corrodedmetal: 0.4, foil: 0.3, cobblestone: 0, smallcobblestone: 0, pebble: 0, stone: 0.1, roughstone: 0, rockyground: 0, dirt: 0, snow: 0, tiles: 0.1, geometrictiles: 0.1, cardboard: 0, leather: 0, lava: 0, magma: 0, wireframe: 0, studs: 0 };
 export const MATERIAL_COLOR_TINT: Record<string, string | null> = {};
 export const MATERIAL_OPACITY: Record<string, number> = { glass: 0.35, ice: 0.7 };
 
@@ -263,6 +263,7 @@ export const MATERIAL_TEXTURE_SET: Record<string, string> = {
   leather: 'leather',
   lava: 'lava',
   magma: 'magma',
+  studs: 'studs',
   wireframe: 'wireframe_grid',
 };
 
@@ -294,6 +295,7 @@ export const MATERIAL_USE_ALBEDO: Record<string, boolean> = {
   smallcobblestone: true, pebble: true, stone: true, roughstone: true,
   rockyground: true, dirt: true, snow: true, tiles: true, geometrictiles: true,
   cardboard: true, leather: true, lava: true, magma: true, wireframe: true,
+  studs: true,
 };
 
 /**

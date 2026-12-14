@@ -10,16 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing, Gauge, Monitor } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { APP_VERSION_DISPLAY } from "@/lib/server-config";
+import { useWbLiveVersion } from "@/lib/updater/wb-live-version";
 import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
 import { setMasterVolume, playClickSound } from "@/lib/sounds";
 import { LogoutConfirmButton } from "./LogoutConfirmButton";
 import { PasswordInput } from "@/components/shared/PasswordInput";
-// v1.12: live version + manual "check for updates" button in the About
-// card. The live version reflects the freshly-installed update before
-// the app reloads; the button forces a one-shot check (useful when the
-// user knows they're in Delayed state and wants to look now).
-import { useUpdater } from "@/lib/updater/store";
 
 // WEBUILD MERGE: the new/old UI style switch exists but is HIDDEN for now
 // (owner spec). Flip this to true to expose it in the Visuals card.
@@ -41,6 +36,7 @@ import {
 //     but they no longer save on every click: changes are
 //     collected and sent as ONE call by the Save button.
 export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onUpdate: (updates: Partial<UserData>) => Promise<void>; onLogout: () => void }) {
+  const liveVersion = useWbLiveVersion();
   const [profileVisible, setProfileVisible] = useState(user.profile_visible !== false);
   const [notifyFriends, setNotifyFriends] = useState(user.notify_friends !== false);
   // v1.0: "Toast Messages" replaces the old dead "Purchases" toggle.
@@ -539,7 +535,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
         <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Info className="w-5 h-5" /> About WeildBuild</div>
         <CardContent>
           <div className="space-y-2 text-sm">
-            <LiveVersionLine />
+            <p className="text-slate-300 font-semibold">Version: {liveVersion}</p>
             <p className="text-slate-400">WeildBuild&trade; is a platform where users can create, share, and explore worlds with no limits.</p>
             <p className="text-slate-500 text-xs">&copy; 2026 WeildBuild&trade; Team. All Rights Reserved.</p>
           </div>
@@ -556,44 +552,6 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
           tap used to end the session instantly). Guests get the stronger
           warning: their whole session is deleted on sign out. */}
       <LogoutConfirmButton isGuest={isGuest} onConfirm={onLogout} variant="full" />
-    </div>
-  );
-}
-
-// v1.12: Live version line + "Check for updates" button. The version
-// reads from the updater store so it reflects the freshly-installed
-// update before the app reloads. The button forces a one-shot check
-// (useful when the user is in Delayed state and wants to look now);
-// it also exits Delayed so the next prompt is allowed to show.
-function LiveVersionLine() {
-  const liveVersion = useUpdater((s) => s.liveVersion) || APP_VERSION_DISPLAY;
-  const remoteVersion = useUpdater((s) => s.remoteVersion);
-  const checking = useUpdater((s) => s.checking);
-  const lastCheckAt = useUpdater((s) => s.lastCheckAt);
-  const schedulerState = useUpdater((s) => s.schedulerState);
-  const checkNow = useUpdater((s) => s.checkNow);
-  const stateLabel = schedulerState === "calm" ? "checking every 2 min"
-    : schedulerState === "panic" ? "checking every 1 min (network trouble)"
-    : schedulerState === "delayed" ? "delayed (checking every 5 min)"
-    : "—";
-  return (
-    <div className="space-y-1.5">
-      <p className="text-slate-300 font-semibold">Version: {liveVersion}</p>
-      <p className="text-slate-500 text-xs">
-        Updater: {stateLabel}
-        {remoteVersion ? ` · latest on GitHub: ${remoteVersion}` : ""}
-        {lastCheckAt ? ` · last checked ${new Date(lastCheckAt).toLocaleTimeString()}` : ""}
-      </p>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={checking}
-        onClick={() => { playClickSound(); void checkNow(); }}
-        className="h-7 text-xs"
-      >
-        {checking ? "Checking…" : "Check for updates"}
-      </Button>
     </div>
   );
 }

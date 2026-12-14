@@ -707,6 +707,7 @@ export const ACTION_DEFINITIONS: ActionDefinition[] = [
         { label: 'Leather', value: 'Leather' },
         { label: 'Lava', value: 'Lava' },
         { label: 'Magma', value: 'Magma' },
+        { label: 'Studs', value: 'Studs' },
         { label: 'Wireframe', value: 'Wireframe' },
       ]},
     ],

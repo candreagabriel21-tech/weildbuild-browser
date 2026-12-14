@@ -1076,3 +1076,12 @@ html:not([data-native-app]) .wb-native-splash {
   background: linear-gradient(135deg, #5865f2, #4b48e8);
   border-radius: 0.75rem 0.75rem 0 0;
 }
+
+/* Update wizard progress bar (XP-inspired, single solid blue line).
+   Determinate: width driven inline by the engine's ratio. Indeterminate
+   (steps with no measurable progress): the line slides back and forth. */
+@keyframes wb-update-indeterminate {
+  0% { width: 8%; margin-left: 0%; }
+  50% { width: 45%; margin-left: 40%; }
+  100% { width: 8%; margin-left: 92%; }
+}

@@ -406,166 +406,21 @@ function Stars() {
   );
 }
 
-// ─── Clouds - 2D billboard sprites like classic games ───
+// ─── Clouds - Minecraft-style volumetric tile layer (v1.2 rework) ───
+//
+// The old system was 2D billboard sprites ("posters"). The owner replaced
+// it with Minecraft-style clouds: a greedy-meshed voxel layer built from
+// the weildbuild_clouds.png map (1 px = 3x1.5x3 unit block, 80%
+// transparency), drifting with the wind and tiling seamlessly forever.
+// Implementation: components/studio/MinecraftClouds.tsx + the baked mesh
+// public/textures/clouds_mesh.bin (see lib/game-engine/clouds.ts).
+//
+// IMPORTANT: MinecraftClouds is mounted OUTSIDE SkyFollowGroup - the cloud
+// LAYER is world-fixed (clouds stay in place, they never follow the
+// player); only the 3x3 tile grid re-centers around the camera as it
+// crosses tile borders (invisible - the pattern is periodic).
 
-interface CloudBillboard {
-  id: number;
-  position: [number, number, number];
-  scale: number;
-  speed: number;
-  textureIndex: number;
-}
-
-function Clouds() {
-  const worldSettings = useStudioStore((s) => s.worldSettings);
-  const groupRef = useRef<THREE.Group>(null);
-
-  const clouds = useMemo(() => {
-    const result: CloudBillboard[] = [];
-    const count = Math.floor(15 * worldSettings.cloudDensity);
-    for (let i = 0; i < count; i++) {
-      result.push({
-        id: i,
-        position: [
-          (Math.random() - 0.5) * 500,
-          60 + Math.random() * 50,
-          (Math.random() - 0.5) * 500,
-        ],
-        scale: 25 + Math.random() * 40,
-        speed: 0.3 + Math.random() * 1.2,
-        textureIndex: Math.floor(Math.random() * 4),
-      });
-    }
-    return result;
-  }, [worldSettings.cloudDensity]);
-
-  // Generate 4 cloud shape textures - transparent outside the cloud
-  const cloudTextures = useMemo(() => {
-    const textures: THREE.CanvasTexture[] = [];
-    const cloudColor = new THREE.Color(worldSettings.cloudColor);
-    const r255 = Math.round(cloudColor.r * 255);
-    const g255 = Math.round(cloudColor.g * 255);
-    const b255 = Math.round(cloudColor.b * 255);
-
-    const blobSets = [
-      // Variant 0: Wide spread
-      [
-        { x: -40, y: 5, r: 55 },
-        { x: 0, y: -10, r: 65 },
-        { x: 45, y: 5, r: 50 },
-        { x: -15, y: 20, r: 45 },
-        { x: 20, y: 20, r: 40 },
-      ],
-      // Variant 1: Tall puffy
-      [
-        { x: -20, y: 15, r: 45 },
-        { x: 0, y: -5, r: 60 },
-        { x: 25, y: 10, r: 50 },
-        { x: 5, y: 25, r: 40 },
-      ],
-      // Variant 2: Long stretched
-      [
-        { x: -60, y: 5, r: 45 },
-        { x: -20, y: -8, r: 55 },
-        { x: 20, y: -5, r: 50 },
-        { x: 60, y: 5, r: 40 },
-        { x: 0, y: 15, r: 50 },
-      ],
-      // Variant 3: Small puffy
-      [
-        { x: -15, y: 5, r: 40 },
-        { x: 10, y: -5, r: 50 },
-        { x: 5, y: 15, r: 35 },
-      ],
-    ];
-
-    for (let variant = 0; variant < 4; variant++) {
-      const size = 256;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d')!;
-
-      // Start fully transparent
-      ctx.clearRect(0, 0, size, size);
-
-      const cx = size / 2, cy = size / 2;
-      const blobs = blobSets[variant];
-
-      // Draw soft blobs - all fade to transparent at edges
-      blobs.forEach(({ x, y, r }) => {
-        const grad = ctx.createRadialGradient(cx + x, cy + y, 0, cx + x, cy + y, r);
-        grad.addColorStop(0, `rgba(${r255},${g255},${b255},0.9)`);
-        grad.addColorStop(0.5, `rgba(${r255},${g255},${b255},0.6)`);
-        grad.addColorStop(1, `rgba(${r255},${g255},${b255},0)`);
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(cx + x, cy + y, r, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.needsUpdate = true;
-      textures.push(tex);
-    }
-    return textures;
-  }, [worldSettings.cloudColor]);
-
-  // Drift clouds in the wind direction
-  const windDirRad = useMemo(() => {
-    return (worldSettings.windDirection * Math.PI) / 180;
-  }, [worldSettings.windDirection]);
-
-  useFrame((_, delta) => {
-    if (!groupRef.current) return;
-    // Wind vector: 0° = +Z (North), 90° = +X (East), 180° = -Z (South), 270° = -X (West)
-    const dx = Math.sin(windDirRad);
-    const dz = Math.cos(windDirRad);
-    groupRef.current.children.forEach((child, i) => {
-      const cloud = clouds[i];
-      if (!cloud) return;
-      const speed = cloud.speed * worldSettings.cloudSpeed * delta;
-      child.position.x += dx * speed;
-      child.position.z += dz * speed;
-      // Wrap around so clouds loop back
-      if (child.position.x > 270) child.position.x = -270;
-      if (child.position.x < -270) child.position.x = 270;
-      if (child.position.z > 270) child.position.z = -270;
-      if (child.position.z < -270) child.position.z = 270;
-    });
-  });
-
-  if (!worldSettings.cloudsEnabled || worldSettings.cloudDensity <= 0) return null;
-
-  // Cloud opacity always based on timeOfDay
-  let opacity = 0.85;
-  const nf = nightFactor(worldSettings.timeOfDay);
-  if (nf > 0) {
-    // At night, clouds become much more transparent (hard to see)
-    opacity = 0.85 - nf * 0.7; // 0.85 at day, 0.15 at night
-  }
-  if (worldSettings.weatherType === 'cloudy' || worldSettings.weatherType === 'rain') {
-    opacity = Math.min(1, opacity + worldSettings.weatherIntensity * 0.15);
-  }
-
-  return (
-    <group ref={groupRef}>
-      {clouds.map((cloud) => (
-        <BillboardGroup key={cloud.id} position={[cloud.position[0], cloud.position[1], cloud.position[2]]}>
-          <mesh>
-            <planeGeometry args={[cloud.scale, cloud.scale * 0.5]} />
-            <meshBasicMaterial
-              map={cloudTextures[cloud.textureIndex]}
-              transparent
-              opacity={opacity}
-              depthWrite={false}
-            />
-          </mesh>
-        </BillboardGroup>
-      ))}
-    </group>
-  );
-}
+import { MinecraftClouds } from './MinecraftClouds';
 
 // ─── Weather particles (rain / snow) ───
 
@@ -823,7 +678,6 @@ export function SkySystem({ followCamera = false }: { followCamera?: boolean }) 
       <AdaptiveLighting />
       <Sun />
       <Moon />
-      <Clouds />
       <WeatherParticles />
     </>
   );
@@ -831,6 +685,10 @@ export function SkySystem({ followCamera = false }: { followCamera?: boolean }) 
     <>
       <SceneBackgroundUpdater />
       {followCamera ? <SkyFollowGroup>{sky}</SkyFollowGroup> : sky}
+      {/* v1.2: Minecraft-style clouds are WORLD-FIXED (they never follow
+          the player) so they live outside the follow group; the tile grid
+          re-centers on the camera inside the component itself. */}
+      <MinecraftClouds />
       <DayNightCycle />
     </>
   );

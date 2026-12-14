@@ -1,16 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default permissions for the WeildBuild splashscreen and main windows. v1.11.1 fix: grants the updater and process plugin permissions the desktop auto-updater needs to invoke updater_install / updater_restart from the webview. Without these, Tauri 2 rejects the invoke() calls at runtime even though the commands are registered in lib.rs.",
+  "description": "Default permissions for the WeildBuild splashscreen and main windows",
   "windows": ["main", "splashscreen"],
   "permissions": [
     "core:default",
     "core:window:allow-close",
     "core:window:allow-hide",
     "core:window:allow-show",
-    "core:window:allow-set-focus",
-    "updater:default",
-    "process:default",
-    "process:allow-restart"
+    "core:window:allow-set-focus"
   ]
 }

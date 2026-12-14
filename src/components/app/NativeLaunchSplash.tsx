@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useWbLiveVersion } from '@/lib/updater/wb-live-version';
 
 // ═══════════════════════════════════════════════════════════════════
 // NativeLaunchSplash (1.0.3) - the animated cube launch splash for the
@@ -54,6 +55,7 @@ const seededRand = (seed: number): number => {
 };
 
 export function NativeLaunchSplash() {
+  const liveVersion = useWbLiveVersion();
   const [splashText, setSplashText] = useState<string | null>(null);
   const [fading, setFading] = useState(false);
   const [gone, setGone] = useState(false);
@@ -509,7 +511,7 @@ export function NativeLaunchSplash() {
           </div>
           <span>Loading WeildBuild...</span>
         </div>
-        <div style={{ color: '#6b7089', fontWeight: 600, letterSpacing: '.4px' }}>1.0.0, mobile</div>
+        <div style={{ color: '#6b7089', fontWeight: 600, letterSpacing: '.4px' }}>{liveVersion}, mobile</div>
       </div>
     </div>
   );

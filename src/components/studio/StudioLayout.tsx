@@ -12,11 +12,7 @@ import { weildCodeEngine } from '@/lib/weildcode-engine';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { Activity } from 'lucide-react';
-import { APP_VERSION_DISPLAY } from '@/lib/server-config';
-// v1.12: the studio status bar shows the LIVE version (the freshly
-// installed update before the app reloads), falling back to the
-// build-time APP_VERSION_DISPLAY on first paint.
-import { useUpdater } from '@/lib/updater/store';
+import { useWbLiveVersion } from '@/lib/updater/wb-live-version';
 import { fpsTier } from '@/lib/fps-status';
 import { saveAutoDraft } from '@/lib/local-drafts';
 import { getAutoSaveIntervalMs, EDITOR_SETTINGS_CHANGED } from '@/lib/editor-settings';
@@ -120,9 +116,6 @@ function TestPlayView() {
   // v13.7: the CharacterRoot part is the spawn point - move it in the editor
   // and that's where Test Play starts. Falls back to a Spawn part, then the
   // world setting.
-  // v1.12: live version for the status bar (falls back to APP_VERSION_DISPLAY
-  // before the updater store hydrates).
-  const liveVersion = useUpdater((s) => s.liveVersion) || APP_VERSION_DISPLAY;
   const [spawnPosition] = useState<[number, number, number]>(() => {
     const s = useStudioStore.getState();
     const sp = findStudioSpawn(s.objects, s.worldSettings);
@@ -141,6 +134,7 @@ function TestPlayView() {
 }
 
 export function StudioLayout() {
+  const liveVersion = useWbLiveVersion();
   const { playState, simulationState, objects, activeTool, addSpawnPoint, addBaseplate, addDefaultCharacterParts, addConsoleMessage, groupModeIds, setActiveTool, setGroupModeIds, groupSelected, selectObject, showExplorer, showProperties, showOutput } = useStudioStore();
 
   // Debug/test hook: exposes the studio store + WeildCode engine on window

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { AlertTriangle, ShieldAlert, RefreshCw, ShieldCheck } from "lucide-react";
 import { MODERATION_EVENT, ModerationDetail, checkBanStatus } from "@/lib/moderation";
+import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 const UNBAN_POLL_MS = 30000;
 
@@ -58,10 +59,15 @@ export function ModerationPopup() {
     const onModeration = (e: Event) => {
       const d = (e as CustomEvent<ModerationDetail>).detail;
       if (!d) return;
-      setUnbanned(false);
-      setDetail(d);
-      // A ban pop-up must survive reloads - remember whose it is.
-      if (d.kind === "banned") rememberBannedUser(d.username);
+      const show = () => {
+        setUnbanned(false);
+        setDetail(d);
+        // A ban pop-up must survive reloads - remember whose it is.
+        if (d.kind === "banned") rememberBannedUser(d.username);
+      };
+      // An update pop-up on screen? Hold this one until it closes.
+      if (holdWhileUpdating(show)) return;
+      show();
     };
     window.addEventListener(MODERATION_EVENT, onModeration);
     return () => window.removeEventListener(MODERATION_EVENT, onModeration);

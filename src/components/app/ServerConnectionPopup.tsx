@@ -38,6 +38,7 @@ import {
   checkMainServer,
 } from "@/lib/connection";
 import { dispatchForceHome } from "@/lib/moderation";
+import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 const AUTO_RETRY_MS = 20000;
 
@@ -83,6 +84,8 @@ export function ServerConnectionPopup() {
         // just remember the issue internally (so a future non-silent
         // trigger can show it). Not in silent mode? Show the popup.
         if (!silentModeRef.current) {
+          // An update pop-up on screen? Hold the issue until it closes.
+          if (holdWhileUpdating(() => setIssue(result))) return;
           setIssue(result);
         } else {
           // Silent mode: remember the latest issue but don't show.
@@ -100,7 +103,10 @@ export function ServerConnectionPopup() {
       // v7.1: ignore failure events while in silent mode.
       if (silentModeRef.current) return;
       const detail = (e as CustomEvent<ConnectionIssue>).detail;
-      if (detail) setIssue(detail);
+      if (!detail) return;
+      // An update pop-up on screen? Hold until it closes.
+      if (holdWhileUpdating(() => setIssue(detail))) return;
+      setIssue(detail);
     };
     window.addEventListener(CONNECTION_FAILED_EVENT, onFailed);
     return () => window.removeEventListener(CONNECTION_FAILED_EVENT, onFailed);
@@ -111,6 +117,7 @@ export function ServerConnectionPopup() {
     const onOffline = () => {
       // v7.1: ignore offline events while in silent mode.
       if (silentModeRef.current) return;
+      if (holdWhileUpdating(() => setIssue(OFFLINE_ISSUE))) return;
       setIssue(OFFLINE_ISSUE);
     };
     const onOnline = () => runCheck();

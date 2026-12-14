@@ -88,6 +88,11 @@ async function loadSound(name: string): Promise<AudioBuffer | null> {
     // v1.1: the new UI click sound for the candy buttons across the app
     // (login, join, play, sidebar, signout, exit, avatar, leave game).
     click: '/sounds/effects/click.mp3',
+    // Update wizard cues (wb-updater): the update-available prompt,
+    // the install success card and the "Oh snap-" error card.
+    install_prompt: '/sounds/effects/install_prompt.mp3',
+    install_success: '/sounds/effects/install_success.mp3',
+    install_error: '/sounds/effects/install_error.mp3',
     // v7.1: Tower Sword Fight (Pre-added Game) tool sounds. Loaded on
     // demand the same way as the effects above; the TSF game module
     // references these by name via the playSoundCb wired in the hook.

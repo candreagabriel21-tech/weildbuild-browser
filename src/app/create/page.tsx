@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/lib/store';
+import { reportWbAppContext } from '@/lib/updater/wb-updater';
 
 const CreateStandalone = dynamic(
   () => import('@/components/CreateStandalone').then((mod) => mod.CreateStandalone),
@@ -40,6 +41,13 @@ function CreateBootSplash() {
 export default function CreatePage() {
   const { isLoggedIn, refreshUser, loginAsGuest, user } = useAuth();
   const [phase, setPhase] = useState<'checking' | 'ready' | 'offline'>('checking');
+
+  // Update engine context: this whole route IS the studio editor, so the
+  // updater delays its install prompt until the player leaves.
+  useEffect(() => {
+    reportWbAppContext({ inStudio: true, inGame: false });
+    return () => reportWbAppContext({ inStudio: false, inGame: false });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

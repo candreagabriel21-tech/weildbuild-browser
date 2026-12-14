@@ -47,22 +47,13 @@ export const REALTIME_URL = (
 export const APP_VERSION = pkg.version;
 
 /**
- * The version shown to USERS. v1.12: this used to be a hardcoded
- * "1.0.0" string that drifted from package.json — an artifact of
- * older trials. It now reads `pkg.version` directly so the splash
- * screen, Settings page, studio status bar and the server-gate
- * banner all show the SAME number, and `sync-version.mjs` keeps
- * that number stamped everywhere (splash, tauri.conf, Cargo.toml,
- * and now public/wb-version.json — the file the auto-updater
- * polls).
- *
- * Components that need the LIVE post-install version (the freshly
- * installed version before the app reloads) read it from the
- * updater store directly: `useUpdater(s => s.liveVersion)`. The
- * const below is the build-time baseline those components fall
- * back to on first paint / SSR.
+ * The version shown to USERS. There is no separate "display" version
+ * anymore (older trials left a hard-coded string here - artifact
+ * removed): the display version IS the app version from package.json,
+ * and the LIVE one (applied updates included) comes from
+ * useWbLiveVersion() / getInstalledVersion() in lib/updater.
  */
-export const APP_VERSION_DISPLAY: string = pkg.version;
+export const APP_VERSION_DISPLAY = APP_VERSION;
 
 /** Asset URL through the Main Server's B2 proxy (faces etc.). */
 export function assetUrl(b2Key: string): string {

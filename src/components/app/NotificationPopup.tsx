@@ -37,9 +37,7 @@ import {
   requestWebNotificationPermission,
 } from "@/lib/notifications";
 import { playCue } from "@/lib/sounds";
-// v1.12: update pop-up gate. Cards that arrive while the update card
-// is open are queued and replayed when the gate releases.
-import { isUpdateGateHeld, GATE_RELEASED_EVENT } from "@/lib/updater/popup-gate";
+import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 const VISIBLE_MS = 5000;
 const MAX_STACK = 3;
@@ -72,9 +70,6 @@ export function NotificationPopup() {
   const [cards, setCards] = useState<Card[]>([]);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
-  // v1.12: notifications that arrived while the update pop-up gate
-  // was held. Drained (in arrival order) when the gate releases.
-  const pendingRef = useRef<Card[]>([]);
 
   useEffect(() => {
     if (webNotificationsSupported()) setPermission(Notification.permission);
@@ -92,59 +87,45 @@ export function NotificationPopup() {
     return () => { map.forEach((t) => clearTimeout(t)); map.clear(); };
   }, []);
 
-  // v1.12: helper that does what the old onNotify did for the visible
-  // card stack + OS notification + chime. Used by both the live path
-  // and the deferred-drain path. Declared before the effect that
-  // uses it so the dependency order is obvious.
-  const pushCard = useCallback((n: AppNotification) => {
-    const card: Card = { ...n, key: nextKey++ };
-    setCards((cs) => [...cs.slice(-(MAX_STACK - 1)), card]);
-    const timer = setTimeout(() => dismiss(card.key), VISIBLE_MS);
-    timers.current.set(card.key, timer);
-    maybeShowWebNotification(
-      n.title,
-      n.body || "",
-      `wb-${n.kind}-${n.from || ""}`,
-      n.letter
-        ? { view: "notifications", letter: n.letter }
-        : n.joinGame
-          ? { view: "lobby", joinGame: n.joinGame }
-          : n.view
-            ? { view: n.view, chatWith: n.chatWith }
-            : undefined,
-    );
-    if (webNotificationsSupported()) setPermission(Notification.permission);
-    try { playCue("chime", 0.2); } catch {}
-  }, [dismiss]);
-
   useEffect(() => {
     const onNotify = (e: Event) => {
       const n = (e as CustomEvent<AppNotification>).detail;
       if (!n) return;
 
-      // v1.12: if the update pop-up is open, hold this card in a
-      // pending queue and re-fire it when the update pop-up closes
-      // (per the spec: update pop-ups block any other in-app pop-up).
-      if (isUpdateGateHeld()) {
-        const held: Card = { ...n, key: nextKey++ };
-        pendingRef.current.push(held);
-        return;
-      }
-      pushCard(n);
+      // An update pop-up on screen? Hold the card (and its timer) until
+      // the update pop-up closes - the card shows right after.
+      const showCard = () => {
+        // 1. The tiny pop-up card (stack capped, oldest dropped)
+        const card: Card = { ...n, key: nextKey++ };
+        setCards((cs) => [...cs.slice(-(MAX_STACK - 1)), card]);
+        const timer = setTimeout(() => dismiss(card.key), VISIBLE_MS);
+        timers.current.set(card.key, timer);
+
+        // 2. The OS-level notification (if the user allowed it). Clicking it
+        //    goes to the same place as clicking the card.
+        maybeShowWebNotification(
+          n.title,
+          n.body || "",
+          `wb-${n.kind}-${n.from || ""}`,
+          n.letter
+            ? { view: "notifications", letter: n.letter }
+            : n.joinGame
+              ? { view: "lobby", joinGame: n.joinGame }
+              : n.view
+                ? { view: n.view, chatWith: n.chatWith }
+                : undefined,
+        );
+        if (webNotificationsSupported()) setPermission(Notification.permission);
+
+        // 3. A soft chime - the game already has a synthesized cue system
+        try { playCue("chime", 0.2); } catch {}
+      };
+      if (holdWhileUpdating(showCard)) return;
+      showCard();
     };
     window.addEventListener(WB_NOTIFY_EVENT, onNotify);
-    // When the update gate releases, drain the pending cards in order.
-    const onGate = () => {
-      const held = pendingRef.current;
-      pendingRef.current = [];
-      for (const c of held) pushCard(c);
-    };
-    window.addEventListener(GATE_RELEASED_EVENT, onGate);
-    return () => {
-      window.removeEventListener(WB_NOTIFY_EVENT, onNotify);
-      window.removeEventListener(GATE_RELEASED_EVENT, onGate);
-    };
-  }, [pushCard]);
+    return () => window.removeEventListener(WB_NOTIFY_EVENT, onNotify);
+  }, [dismiss]);
 
   const enableDesktopNotifications = useCallback(async () => {
     const result = await requestWebNotificationPermission();

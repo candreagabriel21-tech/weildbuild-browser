@@ -16,6 +16,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { LogOut } from "lucide-react";
+import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 /** Window event: the session was invalidated server-side. */
 export const SESSION_EXPIRED_EVENT = "wb:session-expired";
@@ -32,7 +33,10 @@ export function SessionExpiredPopup() {
   useEffect(() => {
     const onExpired = (e: Event) => {
       const detail = (e as CustomEvent<string | undefined>).detail;
-      setReason(detail || "Your session ended (for example because the password was changed or the server signed you out).");
+      const reason = detail || "Your session ended (for example because the password was changed or the server signed you out).";
+      // An update pop-up on screen? Hold this card until it closes.
+      if (holdWhileUpdating(() => setReason(reason))) return;
+      setReason(reason);
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);

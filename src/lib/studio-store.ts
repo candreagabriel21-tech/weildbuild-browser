@@ -120,7 +120,7 @@ export type MaterialType =
   | 'Brick' | 'NormalBricks' | 'Sand' | 'Fabric' | 'Granite' | 'Marble'
   | 'Cobblestone' | 'SmallCobblestone' | 'Pebble' | 'Stone' | 'RoughStone'
   | 'RockyGround' | 'Dirt' | 'Snow' | 'Tiles' | 'GeometricTiles'
-  | 'Cardboard' | 'Leather' | 'Lava' | 'Magma' | 'Neon' | 'Wireframe';
+  | 'Cardboard' | 'Leather' | 'Lava' | 'Magma' | 'Neon' | 'Wireframe' | 'Studs';
 
 // ─── BodyMovers (WeildBuild force appliers) ───
 

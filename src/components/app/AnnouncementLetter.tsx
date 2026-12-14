@@ -21,43 +21,22 @@ import { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, X, Inbox } from "lucide-react";
 import { WB_LETTER_EVENT, type LetterPayload, requestNavigation } from "@/lib/notifications";
-// v1.12: the update pop-up gate. While the update card is open, this
-// letter is deferred (the spec: when the update pop-up is shown,
-// block any other in-app pop-up and delay it until the update pop-up
-// closes). We hold the incoming letter in a ref and re-fire it on
-// the gate-released event.
-import { isUpdateGateHeld, onceGateReleased, GATE_RELEASED_EVENT } from "@/lib/updater/popup-gate";
+import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 export function AnnouncementLetter() {
   const [letter, setLetter] = useState<LetterPayload | null>(null);
-  // v1.12: stash a letter that arrived while the update gate was held
-  // so we can open it as soon as the gate releases.
-  const [pending, setPending] = useState<LetterPayload | null>(null);
 
   useEffect(() => {
     const onLetter = (e: Event) => {
       const l = (e as CustomEvent<LetterPayload>).detail;
       if (!l) return;
-      if (isUpdateGateHeld()) {
-        // Update card is open: defer this letter until the gate drops.
-        setPending(l);
-      } else {
-        setLetter(l);
-      }
+      const show = () => setLetter(l);
+      // An update pop-up on screen? Hold the letter until it closes.
+      if (holdWhileUpdating(show)) return;
+      show();
     };
     window.addEventListener(WB_LETTER_EVENT, onLetter);
-    // When the gate releases, surface any letter we had to defer.
-    const onGate = () => {
-      setPending((p) => {
-        if (p) setLetter(p);
-        return null;
-      });
-    };
-    window.addEventListener(GATE_RELEASED_EVENT, onGate);
-    return () => {
-      window.removeEventListener(WB_LETTER_EVENT, onLetter);
-      window.removeEventListener(GATE_RELEASED_EVENT, onGate);
-    };
+    return () => window.removeEventListener(WB_LETTER_EVENT, onLetter);
   }, []);
 
   const close = useCallback(() => setLetter(null), []);

@@ -1,357 +1,319 @@
 "use client";
 
-// ═══════════════════════════════════════════════════════════
-// WeildBuild — Auto-update pop-up card
-// ═══════════════════════════════════════════════════════════
-// The single in-app card that drives the whole update flow. Four
-// visual states live in one component, all sharing the same
-// dimensions and chrome (so transitions between states don't
-// reflow the screen):
+// ═══════════════════════════════════════════════════════════════════
+// WeildBuild - update wizard pop-up
+// ═══════════════════════════════════════════════════════════════════
+// The in-app card for EVERYTHING update related:
+//   • "Update Available" prompt (green Install now / red Not Now -
+//     Not Now only exists when the pop-up appeared while the app was
+//     already open; at startup there is only Install now)
+//   • the install wizard (Estimating size -> storage -> check ->
+//     Updating: file -> Installing) with the blue single-line
+//     progress bar (XP-inspired, solid line, no blocks)
+//   • "Success!" / error cards
+//   • the version warning (GitHub copy older than this app)
 //
-//   prompt       "Update Available" + version + Install now / Not Now
-//                (Not Now hidden in launch context)
-//   installing   "Installing..." + current action + blue XP-style bar
-//                + "Don't close the app yet, please!"
-//   success      "Success!" + "Update <v> complete." + Restart /
-//                Restart later (Restart later hidden in launch context)
-//   error        "Oh snap-" + code + reason + Restart / Cancel
-//
-// Z-index sits above the announcement letter (z-[105]) and the
-// notification cards, but BELOW moderation/connection pop-ups
-// (z-[110]) — a warning or ban still wins. The updater store owns
-// the gate so no other pop-up can appear while this one is open.
-//
-// Sound: install_success.mp3 plays when state → success,
-//        install_error.mp3   plays when state → error.
+// While ANY of these is on screen the pop-up gate holds every other
+// in-app pop-up and releases them when this card closes.
+// The engine (wb-updater.ts) starts here too - this component lives
+// in the root layout, so exactly one check loop exists per app.
 
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Download, X, CheckCircle2, AlertTriangle, RotateCw, Loader2, Ban } from "lucide-react";
-import { useUpdater } from "@/lib/updater/store";
+import { Download, RefreshCw, AlertTriangle, CheckCircle2, PartyPopper } from "lucide-react";
+import {
+  startWbUpdater,
+  postponeUpdate,
+  runUpdateInstall,
+  WB_UPDATE_EVENTS,
+  type WbUpdateAvailableDetail,
+  type WbUpdateProgressDetail,
+  type WbUpdateErrorDetail,
+} from "@/lib/updater/wb-updater";
+import { setUpdatePopupActive } from "@/lib/updater/popup-gate";
+import { playSound } from "@/lib/sounds";
 
-/**
- * The progress bar is a single solid blue line that grows left→right,
- * inspired by the Windows XP loading bar but WITHOUT the chunked
- * blocks. A subtle highlight travels along it so a near-full bar
- * still looks alive (matches the spec's "single colored line" but
- * keeps the user's eye on the leading edge).
- */
-function XpBar({ progress, paused }: { progress: number; paused?: boolean }) {
-  const pct = Math.max(0, Math.min(1, progress)) * 100;
-  return (
-    <div className="w-full h-3 rounded-full bg-slate-800/80 border border-slate-700/60 overflow-hidden relative">
-      <div
-        className="h-full rounded-full bg-gradient-to-r from-blue-600 to-blue-400 transition-[width] duration-200 ease-out relative"
-        style={{ width: `${pct}%` }}
-      >
-        {/* Animated traveling highlight — keeps the bar alive at any width. */}
-        {!paused && (
-          <div
-            className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent"
-            style={{ animation: "wb-upd-shimmer 1.2s linear infinite" }}
-          />
-        )}
-      </div>
-      <style>{`@keyframes wb-upd-shimmer { 0% { left: -40%; } 100% { left: 110%; } }`}</style>
-    </div>
-  );
-}
+type WizardView =
+  | { kind: "hidden" }
+  | { kind: "prompt"; remote: string; local: string; origin: "startup" | "runtime" }
+  | { kind: "installing"; action: string; ratio: number | null }
+  | { kind: "success"; version: string; origin: "startup" | "runtime" }
+  | { kind: "error"; code: string; reason: string; origin: "startup" | "runtime" }
+  | { kind: "warning"; remote: string; local: string };
 
 export function UpdatePopup() {
-  const stage = useUpdater((s) => s.popupStage);
-  // Don't render anything if there's nothing to show.
-  if (stage === "idle") return null;
+  const [view, setView] = useState<WizardView>({ kind: "hidden" });
+  const viewRef = useRef<WizardView>(view);
+  viewRef.current = view;
+  const busyRef = useRef(false);
+  // Where the current session started from: the prompt seen when the
+  // app was already open (runtime) or when it was launched (startup).
+  // Decides whether "Not Now" / "Restart later" exist.
+  const originRef = useRef<"startup" | "runtime">("runtime");
+
+  useEffect(() => {
+    startWbUpdater();
+
+    const onAvailable = (e: Event) => {
+      const d = (e as CustomEvent<WbUpdateAvailableDetail>).detail;
+      if (!d) return;
+      // Dedupe: the engine re-emits when the player leaves a game/studio.
+      const cur = viewRef.current;
+      if (cur.kind === "prompt" && cur.remote === d.remote) return;
+      if (cur.kind === "installing" || busyRef.current) return;
+      originRef.current = d.origin;
+      setView({ kind: "prompt", remote: d.remote, local: d.local, origin: d.origin });
+      try { playSound("install_prompt", 0.5); } catch {}
+    };
+    const onProgress = (e: Event) => {
+      const d = (e as CustomEvent<WbUpdateProgressDetail>).detail;
+      if (!d) return;
+      setView((v) =>
+        v.kind === "installing"
+          ? { kind: "installing", action: d.action, ratio: d.ratio ?? null }
+          : v,
+      );
+    };
+    const onError = (e: Event) => {
+      const d = (e as CustomEvent<WbUpdateErrorDetail>).detail;
+      if (!d) return;
+      setView({ kind: "error", code: d.code, reason: d.reason, origin: originRef.current });
+      try { playSound("install_error", 0.5); } catch {}
+    };
+    const onSuccess = (e: Event) => {
+      const version = (e as CustomEvent<string>).detail;
+      setView({ kind: "success", version, origin: originRef.current });
+      try { playSound("install_success", 0.5); } catch {}
+    };
+    const onWarning = (e: Event) => {
+      const d = (e as CustomEvent<{ remote: string; local: string }>).detail;
+      if (!d) return;
+      const cur = viewRef.current;
+      if (cur.kind !== "hidden") return;
+      setView({ kind: "warning", remote: d.remote, local: d.local });
+    };
+
+    window.addEventListener(WB_UPDATE_EVENTS.available, onAvailable);
+    window.addEventListener(WB_UPDATE_EVENTS.progress, onProgress);
+    window.addEventListener(WB_UPDATE_EVENTS.error, onError);
+    window.addEventListener(WB_UPDATE_EVENTS.success, onSuccess);
+    window.addEventListener(WB_UPDATE_EVENTS.warning, onWarning);
+    return () => {
+      window.removeEventListener(WB_UPDATE_EVENTS.available, onAvailable);
+      window.removeEventListener(WB_UPDATE_EVENTS.progress, onProgress);
+      window.removeEventListener(WB_UPDATE_EVENTS.error, onError);
+      window.removeEventListener(WB_UPDATE_EVENTS.success, onSuccess);
+      window.removeEventListener(WB_UPDATE_EVENTS.warning, onWarning);
+    };
+  }, []);
+
+  // The gate: other pop-ups wait while any update card is on screen.
+  useEffect(() => {
+    setUpdatePopupActive(view.kind !== "hidden");
+    if (view.kind !== "hidden") {
+      emitPopupOpen();
+    } else {
+      emitPopupClosed();
+    }
+  }, [view]);
+
+  const emitPopupOpen = useCallback(() => {
+    window.dispatchEvent(new CustomEvent(WB_UPDATE_EVENTS.popupOpen));
+  }, []);
+  const emitPopupClosed = useCallback(() => {
+    window.dispatchEvent(new CustomEvent(WB_UPDATE_EVENTS.popupClosed));
+  }, []);
+
+  const install = useCallback((remote: string, origin: "startup" | "runtime") => {
+    originRef.current = origin;
+    busyRef.current = true;
+    setView({ kind: "installing", action: "Preparing...", ratio: null });
+    void runUpdateInstall(remote, {
+      progress: (d) => window.dispatchEvent(new CustomEvent(WB_UPDATE_EVENTS.progress, { detail: d })),
+      error: (d) => {
+        busyRef.current = false;
+        window.dispatchEvent(new CustomEvent(WB_UPDATE_EVENTS.error, { detail: d }));
+      },
+      success: (v) => {
+        busyRef.current = false;
+        window.dispatchEvent(new CustomEvent(WB_UPDATE_EVENTS.success, { detail: v }));
+      },
+    }).catch(() => {});
+  }, []);
+
+  const close = useCallback(() => setView({ kind: "hidden" }), []);
+
   return (
     <AnimatePresence>
-      <motion.div
-        key="wb-update-overlay"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[108] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label="WeildBuild update"
-      >
-        <UpdateCard />
-      </motion.div>
+      {view.kind !== "hidden" && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          data-testid="wb-update-popup"
+          role="alertdialog"
+          aria-modal="true"
+        >
+          <motion.div
+            initial={{ scale: 0.92, y: 16, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.95, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 300, damping: 26 }}
+            className="wb-card w-full max-w-md p-6 text-center"
+          >
+            {/* ── Update available ── */}
+            {view.kind === "prompt" && (
+              <>
+                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[var(--wb-card-2)] border-[2.5px] border-[var(--wb-ink)] flex items-center justify-center shadow-[0_3px_0_var(--wb-ink)]">
+                  <Download className="w-8 h-8 text-[#3aa757]" />
+                </div>
+                <h1 className="wb-title text-2xl mb-2">Update Available:</h1>
+                <h2 className="text-xl font-bold mb-3" style={{ color: "var(--wb-text-secondary)" }}>
+                  Version {view.remote}
+                </h2>
+                <p className="text-sm font-semibold mb-5" style={{ color: "var(--wb-text-secondary)" }}>
+                  A new WeildBuild update is available to be installed! Click here to install it:
+                </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    className="wb-btn wb-btn-green flex-1 h-11 inline-flex items-center justify-center gap-2"
+                    onClick={() => install(view.remote, view.origin)}
+                    data-testid="wb-update-install-btn"
+                  >
+                    <RefreshCw className="w-4 h-4" /> Install now
+                  </button>
+                  {view.origin === "runtime" && (
+                    <button
+                      className="wb-btn wb-btn-red flex-1 h-11 inline-flex items-center justify-center"
+                      onClick={() => { postponeUpdate(view.remote); close(); }}
+                      data-testid="wb-update-notnow-btn"
+                    >
+                      Not Now
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* ── Installing wizard ── */}
+            {view.kind === "installing" && (
+              <>
+                <h1 className="wb-title text-2xl mb-4">Installing...</h1>
+                <p
+                  className="text-sm font-semibold mb-3 font-mono truncate"
+                  style={{ color: "var(--wb-text-secondary)" }}
+                  data-testid="wb-update-action"
+                >
+                  {view.action}
+                </p>
+                <div className="h-[10px] w-full rounded-full overflow-hidden mb-1" style={{ background: "var(--wb-card-2)", border: "1px solid var(--wb-ink)" }}>
+                  <div
+                    className="h-full rounded-full transition-[width] duration-300 ease-out"
+                    style={{
+                      width: view.ratio !== null ? `${Math.round(view.ratio * 100)}%` : "35%",
+                      background: "linear-gradient(90deg, #1c75bc, #3b9de8)",
+                      animation: view.ratio !== null ? undefined : "wb-update-indeterminate 1.4s ease-in-out infinite",
+                    }}
+                    data-testid="wb-update-bar"
+                  />
+                </div>
+                <p className="text-[11px] mb-2" style={{ color: "var(--wb-text-muted)" }}>
+                  {view.ratio !== null ? `${Math.round(view.ratio * 100)}%` : "\u00A0"}
+                </p>
+                <p className="text-xs font-semibold" style={{ color: "var(--wb-text-muted)" }}>
+                  Don&apos;t close the app yet, please!
+                </p>
+              </>
+            )}
+
+            {/* ── Success ── */}
+            {view.kind === "success" && (
+              <>
+                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[var(--wb-card-2)] border-[2.5px] border-[var(--wb-ink)] flex items-center justify-center shadow-[0_3px_0_var(--wb-ink)]">
+                  <PartyPopper className="w-8 h-8 text-[#3aa757]" />
+                </div>
+                <h1 className="wb-title text-2xl mb-2">Success!</h1>
+                <h2 className="text-lg font-bold mb-3" style={{ color: "var(--wb-text-secondary)" }}>
+                  Update {view.version} complete.
+                </h2>
+                <p className="text-sm font-semibold mb-5" style={{ color: "var(--wb-text-secondary)" }}>
+                  Now it&apos;s safe to restart or close the app.
+                </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    className="wb-btn wb-btn-green flex-1 h-11 inline-flex items-center justify-center gap-2"
+                    onClick={() => { window.location.reload(); }}
+                    data-testid="wb-update-restart-btn"
+                  >
+                    <RefreshCw className="w-4 h-4" /> Restart
+                  </button>
+                  {view.origin === "runtime" && (
+                    <button
+                      className="wb-btn wb-btn-red flex-1 h-11 inline-flex items-center justify-center"
+                      onClick={close}
+                      data-testid="wb-update-restart-later-btn"
+                    >
+                      Restart later
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* ── Error ── */}
+            {view.kind === "error" && (
+              <>
+                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[var(--wb-card-2)] border-[2.5px] border-[var(--wb-ink)] flex items-center justify-center shadow-[0_3px_0_var(--wb-ink)]">
+                  <AlertTriangle className="w-8 h-8 text-[#ff5c5c]" />
+                </div>
+                <h1 className="wb-title text-2xl mb-2">Oh snap-</h1>
+                <h2 className="text-base font-bold mb-3" style={{ color: "var(--wb-text-secondary)" }}>
+                  The update was not installed. Error: {view.code}
+                </h2>
+                <p className="text-sm font-semibold mb-5" style={{ color: "var(--wb-text-secondary)" }} data-testid="wb-update-error-reason">
+                  {view.reason}
+                </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    className="wb-btn wb-btn-green flex-1 h-11 inline-flex items-center justify-center gap-2"
+                    onClick={() => { window.location.reload(); }}
+                    data-testid="wb-update-error-restart-btn"
+                  >
+                    <RefreshCw className="w-4 h-4" /> Restart
+                  </button>
+                  <button
+                    className="wb-btn wb-btn-red flex-1 h-11 inline-flex items-center justify-center"
+                    onClick={close}
+                    data-testid="wb-update-error-cancel-btn"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* ── Version warning (GitHub copy is older) ── */}
+            {view.kind === "warning" && (
+              <>
+                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[var(--wb-card-2)] border-[2.5px] border-[var(--wb-ink)] flex items-center justify-center shadow-[0_3px_0_var(--wb-ink)]">
+                  <CheckCircle2 className="w-8 h-8 text-[#f0ad4e]" />
+                </div>
+                <h1 className="wb-title text-2xl mb-2">Version Warning</h1>
+                <p className="text-sm font-semibold mb-1" style={{ color: "var(--wb-text-secondary)" }}>
+                  This app (version {view.local}) is NEWER than the version on the WeildBuild servers ({view.remote}).
+                </p>
+                <p className="text-xs mb-5" style={{ color: "var(--wb-text-muted)" }}>
+                  No update will be installed. If this looks wrong, the app will keep checking on its normal schedule.
+                </p>
+                <button className="wb-btn wb-btn-green w-full h-11" onClick={close}>
+                  Got it
+                </button>
+              </>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
     </AnimatePresence>
   );
 }
-
-function UpdateCard() {
-  const stage = useUpdater((s) => s.popupStage);
-  return (
-    <motion.div
-      initial={{ scale: 0.94, y: 16 }}
-      animate={{ scale: 1, y: 0 }}
-      exit={{ scale: 0.94, y: 16, opacity: 0 }}
-      transition={{ type: "spring", stiffness: 320, damping: 28 }}
-      className="w-full max-w-md"
-    >
-      <div className="rounded-xl shadow-2xl shadow-indigo-950/50 overflow-hidden border border-indigo-500/30 bg-slate-900/95 backdrop-blur-xl flex flex-col">
-        {stage === "prompt" && <PromptBody />}
-        {stage === "installing" && <InstallingBody />}
-        {stage === "success" && <SuccessBody />}
-        {stage === "error" && <ErrorBody />}
-      </div>
-    </motion.div>
-  );
-}
-
-// ─── Header helper (the big centered title) ──────────────────
-
-function Header({
-  icon,
-  iconTone,
-  title,
-  subtitle,
-  showClose,
-  onClose,
-}: {
-  icon: ReactNode;
-  iconTone: string; // tailwind class for the icon's container
-  title: string;
-  subtitle?: string;
-  showClose?: boolean;
-  onClose?: () => void;
-}) {
-  return (
-    <div className="px-6 pt-6 pb-4 border-b border-indigo-500/20 relative">
-      {showClose && onClose && (
-        <button
-          className="absolute right-3 top-3 p-1.5 rounded-full text-slate-500 hover:text-white hover:bg-slate-800 transition-colors"
-          onClick={onClose}
-          aria-label="Close"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      )}
-      <div className="flex flex-col items-center text-center pt-1">
-        <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${iconTone}`}>
-          {icon}
-        </div>
-        <h2 className="text-xl font-bold bg-gradient-to-r from-indigo-400 to-violet-400 bg-clip-text text-transparent">
-          {title}
-        </h2>
-        {subtitle && (
-          <p className="text-sm text-slate-400 mt-1.5 font-mono">{subtitle}</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ─── PROMPT ───────────────────────────────────────────────────
-
-function PromptBody() {
-  const version = useUpdater((s) => s.popupVersion);
-  const ctx = useUpdater((s) => s.popupContext);
-  const startInstall = useUpdater((s) => s.startInstall);
-  const dismiss = useUpdater((s) => s.dismissPrompt);
-  const isLaunch = ctx === "launch";
-
-  const onInstall = () => {
-    // The store's install builder turns the version into a manifest;
-    // in the real Tauri flow, the desktop shell hands us one.
-    void startInstall(makeManifest(version));
-  };
-
-  return (
-    <>
-      <Header
-        icon={<Download className="w-7 h-7 text-white" />}
-        iconTone="bg-gradient-to-br from-indigo-600 to-violet-600 shadow-lg shadow-indigo-950/40 ring-1 ring-indigo-400/30"
-        title="Update Available"
-        subtitle={`Version ${version}`}
-      />
-      <div className="px-6 py-5">
-        <p className="text-sm text-slate-300 text-center leading-relaxed">
-          A new WeildBuild update is available to be installed! Click here to install it:
-        </p>
-      </div>
-      <div className="px-6 py-4 border-t border-indigo-500/20 flex items-center justify-center gap-3">
-        <button
-          onClick={onInstall}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500"
-        >
-          <Download className="w-4 h-4" /> Install now
-        </button>
-        {!isLaunch && (
-          <button
-            onClick={dismiss}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500"
-          >
-            <Ban className="w-4 h-4" /> Not Now
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-// ─── INSTALLING ───────────────────────────────────────────────
-
-function InstallingBody() {
-  const progress = useUpdater((s) => s.progress);
-  const label = progress?.label ?? "Preparing…";
-  const pct = progress?.progress ?? 0;
-  // The phase tells us whether the bar is mid-fetch or mid-install —
-  // useful for colour; we keep it blue throughout per the spec.
-  return (
-    <>
-      <Header
-        icon={<Loader2 className="w-7 h-7 text-white animate-spin" />}
-        iconTone="bg-gradient-to-br from-blue-600 to-indigo-600 shadow-lg shadow-blue-950/40 ring-1 ring-blue-400/30"
-        title="Installing…"
-      />
-      <div className="px-6 py-5">
-        <p className="text-sm text-slate-200 text-center font-mono break-words min-h-[1.25rem]">
-          {label}
-        </p>
-        <div className="mt-4">
-          <XpBar progress={pct} />
-          <div className="mt-1.5 flex justify-between text-[10px] text-slate-500 font-mono">
-            <span>{Math.round(pct * 100)}%</span>
-            <span>WeildBuild updater</span>
-          </div>
-        </div>
-      </div>
-      <div className="px-6 py-3 border-t border-indigo-500/20">
-        <p className="text-[11px] text-slate-500 text-center italic">
-          Don&apos;t close the app yet, please!
-        </p>
-      </div>
-    </>
-  );
-}
-
-// ─── SUCCESS ──────────────────────────────────────────────────
-
-function SuccessBody() {
-  const version = useUpdater((s) => s.popupVersion);
-  const ctx = useUpdater((s) => s.popupContext);
-  const restart = useUpdater((s) => s.restartNow);
-  const closeSuccess = useUpdater((s) => s.closeSuccess);
-  const isLaunch = ctx === "launch";
-
-  return (
-    <>
-      <Header
-        icon={<CheckCircle2 className="w-7 h-7 text-white" />}
-        iconTone="bg-gradient-to-br from-green-600 to-emerald-600 shadow-lg shadow-emerald-950/40 ring-1 ring-emerald-400/30"
-        title="Success!"
-        subtitle={`Update ${version} complete.`}
-      />
-      <div className="px-6 py-5">
-        <p className="text-sm text-slate-300 text-center leading-relaxed">
-          Now it&apos;s safe to restart or close the app.
-        </p>
-      </div>
-      <div className="px-6 py-4 border-t border-indigo-500/20 flex items-center justify-center gap-3">
-        <button
-          onClick={() => void restart()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500"
-        >
-          <RotateCw className="w-4 h-4" /> Restart
-        </button>
-        {!isLaunch && (
-          <button
-            onClick={closeSuccess}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500"
-          >
-            <RotateCw className="w-4 h-4" /> Restart later
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-// ─── ERROR ────────────────────────────────────────────────────
-
-function ErrorBody() {
-  const err = useUpdater((s) => s.installError);
-  const version = useUpdater((s) => s.popupVersion);
-  const ctx = useUpdater((s) => s.popupContext);
-  const restart = useUpdater((s) => s.restartNow);
-  const closeError = useUpdater((s) => s.closeError);
-  const isLaunch = ctx === "launch";
-
-  // The "Restart" button re-runs the whole flow after a restart —
-  // useful for transient errors. "Cancel" closes the card and lets
-  // the user continue; in launch context there is no Cancel (you
-  // can't "continue" with an app that won't install).
-  const code = err?.code ?? "SYS-003";
-  const message = err?.message ?? "Unexpected error.";
-  const detail = err?.detail;
-
-  return (
-    <>
-      <Header
-        icon={<AlertTriangle className="w-7 h-7 text-white" />}
-        iconTone="bg-gradient-to-br from-red-600 to-rose-600 shadow-lg shadow-red-950/40 ring-1 ring-red-400/30"
-        title="Oh snap-"
-        subtitle={`The update was not installed. Error: ${code}`}
-      />
-      <div className="px-6 py-5">
-        <p className="text-sm text-slate-200 text-center leading-relaxed">{message}</p>
-        {detail && (
-          <p className="text-[11px] text-slate-500 text-center mt-2 font-mono break-words">
-            {detail}
-          </p>
-        )}
-        {version && (
-          <p className="text-[10px] text-slate-600 text-center mt-1">
-            Target version: {version}
-          </p>
-        )}
-      </div>
-      <div className="px-6 py-4 border-t border-indigo-500/20 flex items-center justify-center gap-3">
-        <button
-          onClick={() => void restart()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-500 hover:to-emerald-500"
-        >
-          <RotateCw className="w-4 h-4" /> Restart
-        </button>
-        {!isLaunch && (
-          <button
-            onClick={closeError}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white shadow transition-transform hover:scale-[1.02] active:scale-[0.98] bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500"
-          >
-            <Ban className="w-4 h-4" /> Cancel
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-// ─── Manifest builder (mock flow) ────────────────────────────
-
-// In the real Tauri desktop build, the store is handed a manifest
-// from the GitHub Release's `latest.json`. In the web/mock flow we
-// synthesize one here so the install UI has files to show. Keep the
-// builder in the component so the UI is self-contained for testing.
-function makeManifest(version: string) {
-  const repo = "candreagabriel21-tech/weildbuild-browser";
-  const sample = [
-    { path: "index.html", size: 32_000 },
-    { path: "_next/static/chunk/main.js", size: 1_200_000 },
-    { path: "_next/static/css/app.css", size: 80_000 },
-    { path: "manifest.webmanifest", size: 1_500 },
-  ];
-  return {
-    version,
-    files: sample.map((f) => ({
-      ...f,
-      url: `https://cdn.jsdelivr.net/gh/${repo}@v${version}/${f.path}`,
-    })),
-  };
-}
-
-// ─── Truncation sanity (exported for tests) ─────────────────
-// The truncation + formatBytes helpers live in src/lib/updater/errors.ts
-// (the source of truth for every "Couldn't fetch file(s): foo, bar and 3
-// more." line). Re-export them from here is unnecessary — components
-// that need them import directly from errors.ts.
