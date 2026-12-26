@@ -545,20 +545,12 @@ function WorldSettingsPanel() {
                     label={worldSettings.cloudColor}
                   />
                 </div>
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-[9px] text-white/30 uppercase">Cloud Density</Label>
-                    <span className="text-[9px] text-white/25 font-mono">{worldSettings.cloudDensity.toFixed(1)}</span>
-                  </div>
-                  <Slider
-                    value={[worldSettings.cloudDensity]}
-                    onValueChange={([v]) => setWorldSettings({ cloudDensity: v })}
-                    min={0}
-                    max={5}
-                    step={0.1}
-                    className="py-0.5"
-                  />
-                </div>
+                {/* v1.2.1 (user request): the "Cloud Density" slider was
+                    REMOVED - the Minecraft-style cloud layer has a fixed
+                    density baked into its map, so the slider was a no-op
+                    for the actual cloud coverage. The cloudDensity
+                    worldSettings field stays in saved worlds (loads 1:1),
+                    it just has no editor control anymore. */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1">
@@ -807,8 +799,7 @@ function WorldSettingsPanel() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="clear"><span className="flex items-center gap-1"><Sun className="w-3 h-3" /> Clear</span></SelectItem>
-                  <SelectItem value="cloudy"><span className="flex items-center gap-1"><Cloud className="w-3 h-3" /> Cloudy</span></SelectItem>
-                  <SelectItem value="rain"><span className="flex items-center gap-1"><CloudRain className="w-3 h-3" /> Rain</span></SelectItem>
+                  <SelectItem value="rain"><span className="flex items-center gap-1"><CloudRain className="w-3 h-3" /> Rainy</span></SelectItem>
                   <SelectItem value="snow"><span className="flex items-center gap-1"><CloudSnow className="w-3 h-3" /> Snow</span></SelectItem>
                 </SelectContent>
               </Select>
@@ -1527,6 +1518,18 @@ export function PropertiesPanel() {
             <span className="text-[8px] text-white/20 ml-auto">
               Physical collision
             </span>
+          </div>
+          {/* v1.2.1 (user request): CanSelect - "Selectable in ViewPort".
+              When checked, the part can ONLY be selected in the Explorer
+              tab, not by clicking it in the 3D viewport. */}
+          <div className="flex items-center gap-2">
+            <Checkbox
+              checked={!!selectedPart.canSelectViewport}
+              onCheckedChange={(v) => handleUpdate({ canSelectViewport: !!v })}
+              className="border-white/20 data-[state=checked]:bg-teal-500/20 data-[state=checked]:border-teal-500/50"
+            />
+            <Label className="text-[10px] text-white/60">CanSelect</Label>
+            <span className="text-[8px] text-white/20 ml-auto">Selectable in ViewPort</span>
           </div>
           <div className="flex items-center gap-2">
             <Checkbox

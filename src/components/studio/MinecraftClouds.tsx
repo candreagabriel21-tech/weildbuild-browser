@@ -27,6 +27,7 @@ import {
   CLOUD_GRID,
   CLOUD_MAX_OFFSET,
   CLOUD_MESH_URL,
+  CLOUD_SCALE,
   parseCloudMesh,
   tilePhase,
 } from '@/lib/game-engine/clouds';
@@ -92,7 +93,7 @@ function MinecraftClouds() {
     const t = worldSettings.timeOfDay;
     const nf = t < 5 ? 1 : t < 7 ? 1 - (t - 5) / 2 : t < 19 ? 0 : t < 21 ? (t - 19) / 2 : 1;
     if (nf > 0) o = CLOUD_OPACITY - nf * 0.35;
-    if (worldSettings.weatherType === 'cloudy' || worldSettings.weatherType === 'rain') {
+    if (worldSettings.weatherType === 'rain') { // v1.2.1: cloudy weather removed
       o = Math.min(1, o + worldSettings.weatherIntensity * 0.15);
     }
     return o;
@@ -100,8 +101,10 @@ function MinecraftClouds() {
 
   const cloudColor = useMemo(() => new THREE.Color(worldSettings.cloudColor), [worldSettings.cloudColor]);
 
-  // Reused per-frame scratch matrix.
+  // Reused per-frame scratch matrix + scale vector (no allocations in the
+  // frame loop).
   const matrix = useMemo(() => new THREE.Matrix4(), []);
+  const scaleVec = useMemo(() => new THREE.Vector3(CLOUD_SCALE, 1, CLOUD_SCALE), []);
 
   useFrame((_, delta) => {
     const mesh = meshRef.current;
@@ -114,24 +117,32 @@ function MinecraftClouds() {
     const origin = originRef.current!;
     const w = windRef.current;
 
-    // 2) Layer phase in world space: origin + drift.
-    const phaseX = tilePhase(origin.x + w.x * driftRef.current, CLOUD_TILE);
-    const phaseZ = tilePhase(origin.z + w.z * driftRef.current, CLOUD_TILE);
+    // 2) Layer phase in world space: origin + drift. The drift also wraps
+    //    at the SCALED tile size so the 3x3 instanced tiles (each drawn at
+    //    CLOUD_SCALE x) still line up seamlessly at their shared edges.
+    const scaledTile = CLOUD_TILE * CLOUD_SCALE;
+    const phaseX = tilePhase(origin.x + w.x * driftRef.current, scaledTile);
+    const phaseZ = tilePhase(origin.z + w.z * driftRef.current, scaledTile);
 
     // 3) Which tile does the camera sit in? Draw CLOUD_GRID x CLOUD_GRID
-    //    tiles centered there (3x3 tiles = 9216 x 9216 units of sky).
-    const camTileX = Math.floor(camera.position.x / CLOUD_TILE);
-    const camTileZ = Math.floor(camera.position.z / CLOUD_TILE);
+    //    tiles centered there (3x3 tiles = 9216 x 9216 units of sky,
+    //    x1.5 with the v1.2.1 cloud scale). Tile size scales with the
+    //    mesh so the neighborhood still covers the camera.
+    const camTileX = Math.floor(camera.position.x / scaledTile);
+    const camTileZ = Math.floor(camera.position.z / scaledTile);
     const half = Math.floor(CLOUD_GRID / 2);
 
     let n = 0;
     for (let tz = -half; tz <= half; tz++) {
       for (let tx = -half; tx <= half; tx++) {
         matrix.makeTranslation(
-          (camTileX + tx) * CLOUD_TILE + phaseX,
+          (camTileX + tx) * scaledTile + phaseX,
           CLOUD_LAYER_Y,
-          (camTileZ + tz) * CLOUD_TILE + phaseZ,
+          (camTileZ + tz) * scaledTile + phaseZ,
         );
+        // v1.2.1 (user request): clouds render 1.5x bigger. The scale is
+        // baked into each instance matrix so one baked mesh serves both.
+        matrix.scale(scaleVec);
         mesh.setMatrixAt(n++, matrix);
       }
     }

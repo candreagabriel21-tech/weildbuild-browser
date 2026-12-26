@@ -53,6 +53,15 @@ export const CLOUD_GRID = 3;
 /** Random X/Z offset applied once at layer creation (owner: max 300 units). */
 export const CLOUD_MAX_OFFSET = 300;
 
+/**
+ * v1.2.1 (user request): clouds render 1.5x bigger. Each baked tile is
+ * drawn at CLOUD_SCALE x its authored size (the voxel cells effectively
+ * become 4.5 x 1.5 x 4.5 units). The tile SPACING in the instanced grid
+ * scales with it (see MinecraftClouds) so the 3x3 neighborhood still
+ * tiles seamlessly - tile N and N+1 are identical, just bigger.
+ */
+export const CLOUD_SCALE = 1.5;
+
 /** Baked mesh asset URL. */
 export const CLOUD_MESH_URL = '/textures/clouds_mesh.bin';
 

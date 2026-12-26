@@ -550,13 +550,14 @@ export default function WeildBuildApp() {
       });
       fetchNotifications(user.username);
     });
-    socket.on("moderation:banned", (payload: { reason?: string } | undefined) => {
+    socket.on("moderation:banned", (payload: { reason?: string; until?: string } | undefined) => {
       // Pop-up first (with the admin's reason), then kick out of any game,
       // then clean-logout: the session was deleted server-side anyway.
       dispatchModeration({
         kind: "banned",
         reason: payload?.reason,
         username: user.username,
+        ...(payload?.until ? { until: payload.until } : {}),
       });
       dispatchForceHome();
       logout();

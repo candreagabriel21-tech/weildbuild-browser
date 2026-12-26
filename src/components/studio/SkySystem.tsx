@@ -61,11 +61,15 @@ export interface SkyLighting {
   hemiIntensity: number;
 }
 
-const SUN_MAX_INTENSITY = 1.5;
-// (user request) nights were pure black. Moonlight + the night ambient floor
-// are ~3x brighter so you can actually see at night.
-const MOON_MAX_INTENSITY = 1.35; // was 0.45 -> 3x brighter moonlight
-const NIGHT_AMBIENT_FLOOR = 0.9; // was 0.42 -> ~3x brighter night ambient
+// ─── v1.2.1 natural-light overhaul (owner's cube-lighting.html reference) ───
+// Preset-inspired curve tuned from the reference script's Morning/Noon/
+// Sunset/Night values: warm low sun at dawn/dusk, bright neutral noon,
+// bluish reduced-intensity "moon" light at night, and a night floor that
+// is only SLIGHTLY lighter than true dark (the previous 3x-bright night
+// was too flat; midnight now reads as night but stays navigable).
+const SUN_MAX_INTENSITY = 2.9;   // reference Noon sunI 2.9 (was 1.5)
+const MOON_MAX_INTENSITY = 0.55; // reference Night sunI 0.55 (was 1.35 - too bright)
+const NIGHT_AMBIENT_FLOOR = 1.05; // slightly lighter than before (was 0.9): "midnight is a little dark, make it slightly lighter"
 const HORIZON_BAND = 0.30; // elevation band (±0.15) the fade spans
 
 export function computeSkyLighting(timeOfDay: number, ambientLightIntensity: number): SkyLighting {
@@ -80,7 +84,8 @@ export function computeSkyLighting(timeOfDay: number, ambientLightIntensity: num
     sunIntensity: Math.pow(dayFactor, 1.2) * SUN_MAX_INTENSITY,
     moonIntensity: moonFactor * MOON_MAX_INTENSITY,
     ambientIntensity: THREE.MathUtils.lerp(NIGHT_AMBIENT_FLOOR, ambientLightIntensity, dayFactor),
-    hemiIntensity: THREE.MathUtils.lerp(0.14, 0.35, dayFactor),
+    // v1.2.1: reference hemisphere strengths (Night hemiI .35, day .45-.55)
+    hemiIntensity: THREE.MathUtils.lerp(0.35, 0.5, dayFactor),
   };
 }
 
@@ -97,6 +102,14 @@ function SkyDome() {
   // ALWAYS use timeOfDay for visual state - dayNightEnabled only controls
   // whether time advances automatically, not the visual appearance.
   const skyColors = useMemo(() => {
+    // v1.2.1 (user request): rain gives the sky + clouds a slight
+    // gray-ish visual tint. Applied as a lerp toward gray on whatever the
+    // gradient resolves to, so custom sky colors still show through.
+    const RAIN_TINT = 0.45; // 0 = no tint, 1 = full gray
+    const applyRainTint = (c: string): string => {
+      if (worldSettings.weatherType !== 'rain') return c;
+      return lerpColor(c, '#7d8894', RAIN_TINT);
+    };
     const stops: [number, string, string][] = [
       [0, '#06061a', '#0d0d2b'],
       [4, '#080822', '#111133'],
@@ -120,14 +133,23 @@ function SkyDome() {
     for (let i = 0; i < stops.length - 1; i++) {
       if (t >= stops[i][0] && t < stops[i + 1][0]) {
         const blend = (t - stops[i][0]) / (stops[i + 1][0] - stops[i][0]);
-        return {
-          top: lerpColor(stops[i][1], stops[i + 1][1], blend),
-          bottom: lerpColor(stops[i][2], stops[i + 1][2], blend),
-        };
+        const top = lerpColor(stops[i][1], stops[i + 1][1], blend);
+        const bottom = lerpColor(stops[i][2], stops[i + 1][2], blend);
+        // v1.2.1: gray-ish tint while it rains (daytime hours only).
+        if (t >= 7 && t < 18) {
+          return { top: applyRainTint(top), bottom: applyRainTint(bottom) };
+        }
+        return { top, bottom };
       }
     }
-    return { top: worldSettings.skyColorTop, bottom: worldSettings.skyColorBottom };
-  }, [worldSettings.skyColorTop, worldSettings.skyColorBottom, worldSettings.timeOfDay]);
+    // v1.2.1: rain tint the final gradient (daytime colors only - the
+    // night palette already reads as dark/rainy).
+    const resolved = { top: worldSettings.skyColorTop, bottom: worldSettings.skyColorBottom };
+    if (t >= 7 && t < 18) {
+      return { top: applyRainTint(resolved.top), bottom: applyRainTint(resolved.bottom) };
+    }
+    return resolved;
+  }, [worldSettings.skyColorTop, worldSettings.skyColorBottom, worldSettings.timeOfDay, worldSettings.weatherType]);
 
   const shaderMaterial = useMemo(() => {
     return new THREE.ShaderMaterial({
@@ -339,7 +361,7 @@ function MoonInner() {
       <directionalLight
         position={[0, 0, 0]}
         intensity={computeSkyLighting(worldSettings.timeOfDay, 1).moonIntensity}
-        color="#93a7d4"
+        color="#7aa2ff"
       />
     </BillboardGroup>
   );
@@ -477,9 +499,11 @@ function WeatherParticles() {
       <bufferGeometry>
         <float32BufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
+      {/* v1.2.1 (user request): bigger, bluer raindrops (0.15 -> 0.3,
+          #aabbdd -> #5b8dd6) and bigger snowflakes (0.35 -> 0.7). */}
       <pointsMaterial
-        size={isRain ? 0.15 : 0.35}
-        color={isRain ? '#aabbdd' : '#ffffff'}
+        size={isRain ? 0.3 : 0.7}
+        color={isRain ? '#5b8dd6' : '#ffffff'}
         transparent
         opacity={0.6}
         sizeAttenuation
@@ -517,17 +541,19 @@ function AdaptiveLighting() {
   const lighting = computeSkyLighting(worldSettings.timeOfDay, worldSettings.ambientLightIntensity);
   const isDaytime = lighting.dayFactor > 0.5;
 
+  // v1.2.1: warm-grade ramp from the reference (Morning #ffd9a3, Noon
+  // #fff6e8, Sunset #ff9d4d, Night moon #7aa2ff).
   const lightColor = useMemo(() => {
     const t = worldSettings.timeOfDay;
-    if (t < 5 || t > 21) return '#223366';
-    if (t < 6) return lerpColor('#223366', '#ff8844', t - 5);
-    if (t < 7) return lerpColor('#ff8844', '#ffcc88', t - 6);
-    if (t < 9) return lerpColor('#ffcc88', '#ffffff', (t - 7) / 2);
-    if (t < 16) return '#ffffff';
-    if (t < 18) return lerpColor('#ffffff', '#ff9955', (t - 16) / 2);
-    if (t < 19) return lerpColor('#ff9955', '#ff6633', t - 18);
-    if (t < 20) return lerpColor('#ff6633', '#442255', t - 19);
-    return lerpColor('#442255', '#223366', t - 20);
+    if (t < 5 || t > 21) return '#7aa2ff';   // night: bluish moonlight
+    if (t < 6) return lerpColor('#7aa2ff', '#ff9d4d', t - 5);
+    if (t < 7) return lerpColor('#ff9d4d', '#ffd9a3', t - 6);
+    if (t < 9) return lerpColor('#ffd9a3', '#fff6e8', (t - 7) / 2);
+    if (t < 16) return '#fff6e8';             // noon: bright neutral-warm
+    if (t < 18) return lerpColor('#fff6e8', '#ff9d4d', (t - 16) / 2);
+    if (t < 19) return lerpColor('#ff9d4d', '#ff7a33', t - 18);
+    if (t < 20) return lerpColor('#ff7a33', '#4d3a5c', t - 19);
+    return lerpColor('#4d3a5c', '#7aa2ff', t - 20);
   }, [worldSettings.timeOfDay]);
 
   const lightPos = useMemo(() => {
@@ -557,9 +583,11 @@ function AdaptiveLighting() {
 
   return (
     <>
+      {/* v1.2.1: night ambient is a soft moonlit blue-gray (slightly
+          lighter than before - midnight stays readable). */}
       <ambientLight
         intensity={lighting.ambientIntensity}
-        color={lerpColor('#43527e', '#ffffff', lighting.dayFactor)}
+        color={lerpColor('#6b7fa8', '#ffffff', lighting.dayFactor)}
       />
       <directionalLight
         position={lightPos}

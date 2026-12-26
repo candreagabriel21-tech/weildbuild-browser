@@ -28,7 +28,7 @@ import {
 interface AdminUserRow {
   username: string;
   admin_role: string;
-  banned: { is_banned: boolean; reason: string };
+  banned: { is_banned: boolean; reason: string; until?: string };
   warnings: number;
   created: string;
   last_login: string;
@@ -44,6 +44,10 @@ export function AdminView({ user }: { user: UserData }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [warnText, setWarnText] = useState("");
   const [banReason, setBanReason] = useState("");
+  // v1.2.1: timed ban duration (minutes). Empty = permanent.
+  const [banDuration, setBanDuration] = useState("");
+  // v1.2.1 (user request): delete confirm is now a simple "Type YES to
+  // confirm." for every account (the exact-username check is gone).
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -146,9 +150,14 @@ export function AdminView({ user }: { user: UserData }) {
     if (busy) return;
     setBusy(key);
     try {
-      const body: Record<string, string> = { action, username };
+      const body: Record<string, string | number> = { action, username };
       if (action === "warn" && payload) body.message = payload;
       if (action === "ban" && payload) body.reason = payload;
+      // v1.2.1: timed ban - pass the duration when one is set.
+      if (action === "ban") {
+        const mins = parseInt(banDuration, 10);
+        if (Number.isFinite(mins) && mins > 0) body.durationMinutes = mins;
+      }
       const result = await apiFetch("/admin/moderate", {
         method: "POST",
         body: JSON.stringify(body),
@@ -159,6 +168,7 @@ export function AdminView({ user }: { user: UserData }) {
         if (action === "unban") toast({ title: `${username} has been unbanned`, description: "They can log in again." });
         setWarnText("");
         setBanReason("");
+        setBanDuration("");
         setExpanded(null);
         await loadUsers(query);
       }
@@ -179,7 +189,7 @@ export function AdminView({ user }: { user: UserData }) {
     try {
       const result = await apiFetch("/admin/delete-user", {
         method: "POST",
-        body: JSON.stringify({ username, confirm: username }),
+        body: JSON.stringify({ username, confirm: "YES" }), // v1.2.1: YES confirmation
       });
       if ((result as any).success) {
         toast({
@@ -213,7 +223,7 @@ export function AdminView({ user }: { user: UserData }) {
           <Shield className="w-6 h-6 text-red-400" /> Admin
         </h2>
         <Badge variant="outline" className="border-red-500/50 text-red-400 text-sm px-3 py-1">
-          {isTopAdmin ? "Top Admin" : "Admin"} · {users.length} shown
+          {isTopAdmin ? "Top Admin" : "Admin"} - {users.length} shown
         </Badge>
       </div>
       <p className="text-sm text-slate-400 -mt-2">
@@ -450,8 +460,8 @@ export function AdminView({ user }: { user: UserData }) {
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Joined {formatDate(row.created)} · Last login {formatDate(row.last_login)}
-                        {isBanned && row.banned?.reason ? ` · Reason: ${row.banned.reason}` : ""}
+                        Joined {formatDate(row.created)} - Last login {formatDate(row.last_login)}
+                        {isBanned && row.banned?.reason ? ` - Reason: ${row.banned.reason}` : ""}
                       </p>
                     </div>
                   </button>
@@ -497,7 +507,7 @@ export function AdminView({ user }: { user: UserData }) {
                             <div className="flex items-center justify-between gap-3 rounded-md bg-red-950/40 border border-red-500/30 px-3 py-2">
                               <div className="min-w-0">
                                 <p className="text-xs font-medium text-red-300">Banned{row.banned?.reason ? `: ${row.banned.reason}` : ""}</p>
-                                <p className="text-[10px] text-red-400/60">They cannot log in until unbanned.</p>
+                                <p className="text-[10px] text-red-400/60">{row.banned?.until ? `Banned until ${new Date(row.banned.until).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.` : "Banned permanently until unbanned."}</p>
                               </div>
                               <Button
                                 size="sm"
@@ -522,6 +532,17 @@ export function AdminView({ user }: { user: UserData }) {
                                   className="bg-slate-900/60 border-slate-700 text-white text-xs placeholder:text-slate-600"
                                   maxLength={200}
                                 />
+                                {/* v1.2.1 (user request): optional ban duration in
+                                    minutes. Empty = permanent ban. */}
+                                <Input
+                                  value={banDuration}
+                                  onChange={(e) => setBanDuration(e.target.value.replace(/[^0-9]/g, ""))}
+                                  placeholder="Minutes (empty = permanent)"
+                                  className="bg-slate-900/60 border-slate-700 text-white text-xs placeholder:text-slate-600 w-44 shrink-0"
+                                  maxLength={7}
+                                  inputMode="numeric"
+                                  title="How long the ban lasts in minutes. Leave empty for a permanent ban."
+                                />
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -532,7 +553,7 @@ export function AdminView({ user }: { user: UserData }) {
                                   {busy === `ban:${row.username}` ? <Loader2 className="w-4 h-4 animate-spin" /> : "Ban"}
                                 </Button>
                               </div>
-                              <p className="text-[10px] text-slate-600">A reason is required. The player sees it when they try to log in.</p>
+                              <p className="text-[10px] text-slate-600">A reason is required. Set a duration in minutes for a timed ban, or leave it empty to ban permanently. The player sees the ban card when they try to log in.</p>
                             </div>
                           )}
 
@@ -545,17 +566,17 @@ export function AdminView({ user }: { user: UserData }) {
                               <Input
                                 value={deleteConfirm}
                                 onChange={(e) => setDeleteConfirm(e.target.value)}
-                                placeholder={`Type "${row.username}" to confirm`}
+                                placeholder="Are you sure? Type YES to confirm."
                                 className="bg-slate-900/60 border-slate-700 text-white text-xs placeholder:text-slate-600"
-                                maxLength={30}
+                                maxLength={10}
                               />
                               <Button
                                 size="sm"
                                 variant="outline"
                                 className="border-red-600/70 text-red-400 hover:bg-red-700/30 hover:text-red-300 shrink-0"
-                                disabled={busy !== null || deleteConfirm !== row.username}
+                                disabled={busy !== null || deleteConfirm.trim().toUpperCase() !== "YES"}
                                 onClick={() => deleteUser(row.username)}
-                                title={deleteConfirm !== row.username ? "Type the player's exact username to arm this button" : "Permanently delete this account and every trace of it"}
+                                title={deleteConfirm.trim().toUpperCase() !== "YES" ? "Type YES to confirm" : "Permanently delete this account and every trace of it"}
                               >
                                 {busy === `delete:${row.username}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1" />} Delete
                               </Button>

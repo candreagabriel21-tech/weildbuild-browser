@@ -1081,7 +1081,7 @@ class WeluRuntime {
     propHooks.set('weather', {
       get: () => useStudioStore.getState().worldSettings.weatherType,
       set: (v) => {
-        const allowed = ['clear', 'cloudy', 'rain', 'snow'] as const;
+        const allowed = ['clear', 'rain', 'snow'] as const; // v1.2.1: cloudy removed
         const s = String(v) as typeof allowed[number];
         if (runtime.canWriteWorld() && (allowed as readonly string[]).includes(s)) {
           useStudioStore.getState().setWorldSettings({ weatherType: s });

@@ -37,6 +37,8 @@ export interface ModerationDetail {
   from?: string;
   /** the affected player - used by the ban pop-up to poll for unban. */
   username: string;
+  /** v1.2.1: timed bans - ISO expiry. Missing = permanent ban. */
+  until?: string;
 }
 
 /** Fire a moderation pop-up from anywhere (no React context needed). */
@@ -54,6 +56,8 @@ export function dispatchForceHome(): void {
 export interface BanStatus {
   banned: boolean;
   reason?: string;
+  /** v1.2.1: timed bans - ISO expiry of the ban (missing = permanent). */
+  until?: string;
 }
 
 /**
@@ -72,6 +76,20 @@ export async function checkBanStatus(username: string): Promise<BanStatus> {
     const user = await res.json();
     const ban = user?.banned;
     if (ban && typeof ban === "object" && ban.is_banned) {
+      const until = (ban as { until?: unknown }).until;
+      // v1.2.1: an expired timed ban reads as unbanned (the login flow
+      // auto-clears it server-side; this keeps the pop-up consistent).
+      if (typeof until === "string" && until) {
+        const expiry = Date.parse(until);
+        if (Number.isFinite(expiry)) {
+          if (expiry <= Date.now()) return { banned: false };
+          return {
+            banned: true,
+            reason: typeof ban.reason === "string" && ban.reason ? ban.reason : "No reason given",
+            until,
+          };
+        }
+      }
       return { banned: true, reason: typeof ban.reason === "string" && ban.reason ? ban.reason : "No reason given" };
     }
     return { banned: false };

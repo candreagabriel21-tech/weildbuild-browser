@@ -81,7 +81,7 @@ export function clampUnitValue(v: number): number {
 // ToolMode now includes terrain brush tools. When a brush tool is active,
 // clicking on the terrain applies that brush at the click location.
 export type ToolMode =
-  | 'Select' | 'Move' | 'Scale' | 'Rotate' | 'Group' | 'Delete' | 'Union'
+  | 'FreeHand' | 'Select' | 'Move' | 'Scale' | 'Rotate' | 'Group' | 'Delete' | 'Union'
   // Terrain brush tools - each maps to a BrushType
   | 'BrushRaise' | 'BrushLower' | 'BrushSmooth' | 'BrushFlatten' | 'BrushErode' | 'BrushSculpt' | 'BrushPaint'
   // Tree placement tool - click terrain to drop a tree
@@ -249,6 +249,13 @@ export interface StudioPart {
    * turned off (a non-solid part occluding nothing).
    */
   cameraCanLookThrough?: boolean;
+  /**
+   * v1.2.1 (user request): CanSelect - when TRUE the part can ONLY be
+   * selected via the Explorer tab, never by clicking it in the 3D
+   * viewport ("Selectable in ViewPort" is OFF). Defaults to false
+   * (normal selectable-everywhere behavior).
+   */
+  canSelectViewport?: boolean;
   friction: number;
   elasticity: number;
   density: number;
@@ -467,7 +474,7 @@ export interface WorldSettings {
   dayNightEnabled: boolean;
   timeOfDay: number;        // 0-24 (hours), e.g. 12 = noon, 0 = midnight
   dayLength: number;         // real-time seconds for a full day/night cycle
-  weatherType: 'clear' | 'cloudy' | 'rain' | 'snow';
+  weatherType: 'clear' | 'rain' | 'snow'; // v1.2.1: cloudy removed (user request)
   weatherIntensity: number;  // 0-1
   // ─── pass 21 (camera rebuild): play-camera behaviour flags ───
   // The owner's cutscene-ready camera controls. All four default to the

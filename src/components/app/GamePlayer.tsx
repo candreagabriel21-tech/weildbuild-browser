@@ -60,7 +60,7 @@ function applyHostWorldSettings(ws: unknown): void {
   const w = ws as { timeOfDay?: unknown; weatherType?: unknown };
   const upd: Record<string, unknown> = {};
   if (typeof w.timeOfDay === 'number' && Number.isFinite(w.timeOfDay)) upd.timeOfDay = w.timeOfDay;
-  if (typeof w.weatherType === 'string' && ['clear', 'cloudy', 'rain', 'snow'].includes(w.weatherType)) upd.weatherType = w.weatherType;
+  if (typeof w.weatherType === 'string' && ['clear', 'rain', 'snow'].includes(w.weatherType)) upd.weatherType = w.weatherType;
   if (Object.keys(upd).length > 0) {
     try { useStudioStore.getState().setWorldSettings(upd as any); } catch { /* ignore */ }
   }
@@ -1493,8 +1493,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           <div className={`rounded-xl ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'rgba(30, 25, 82, 0.93)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 rgba(6, 4, 23, 0.75)' }}>
             {!isTestPlay && <h3 className="text-sm font-bold text-[#f0ad4e]" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(game.name)}</h3>}
             <p className={`text-[#9a90db] flex items-center gap-1 ${isTestPlay ? 'text-[10px]' : 'text-xs'}`}><Users className={`${isTestPlay ? 'w-2.5 h-2.5' : 'w-3 h-3'}`} /> {onlinePlayers.length} playing
-              {!isTestPlay && serverStatus === "connecting" && <span className="text-[#f0ad4e]">· waking server…</span>}
-              {!isTestPlay && serverStatus === "offline" && <span className="text-[#ff9a8a]">· server offline, retrying…</span>}
+              {!isTestPlay && serverStatus === "connecting" && <span className="text-[#f0ad4e]"> waking server…</span>}
+              {!isTestPlay && serverStatus === "offline" && <span className="text-[#ff9a8a]"> server offline, retrying…</span>}
             </p>
             {/* HP Bar */}
             <div className={`${isTestPlay ? 'mt-0.5' : 'mt-1'} flex items-center gap-2`}>

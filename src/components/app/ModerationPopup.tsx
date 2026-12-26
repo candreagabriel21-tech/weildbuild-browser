@@ -26,6 +26,14 @@ import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 const UNBAN_POLL_MS = 30000;
 
+/** v1.2.1: "8 Dec. 2026"-style date for the timed-ban card. */
+function formatBanDate(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  const months = ["Jan.", "Feb.", "Mar.", "Apr.", "May", "Jun.", "Jul.", "Aug.", "Sep.", "Oct.", "Nov.", "Dec."];
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 /** localStorage key remembering whose ban pop-up is showing - so the
  *  pop-up comes back on every reload until the ban is actually lifted
  *  ("doesn't leave the screen until it's removed"). Cleared on unban. */
@@ -154,7 +162,12 @@ export function ModerationPopup() {
 
             {isBan ? (
               <>
-                <p className="text-red-300 text-sm font-semibold mb-2">A WeildBuild admin banned your account.</p>
+                {/* v1.2.1: the ban CARD - permanent vs timed, per the
+                    owner's spec ("Banned Permanently. Reason:" /
+                    "Banned until 8 Dec. 2026. Reason:"). */}
+                <p className="text-red-300 text-sm font-semibold mb-2">
+                  {detail.until ? `Banned until ${formatBanDate(detail.until)}.` : "Banned Permanently."}
+                </p>
                 <p className="text-slate-400 text-sm leading-relaxed mb-2">Reason:</p>
                 <p className="text-white text-sm font-medium leading-relaxed mb-6 bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3">
                   {detail.reason || "No reason given"}

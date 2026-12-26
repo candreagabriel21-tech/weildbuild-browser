@@ -298,7 +298,6 @@ export const TRIGGER_DEFINITIONS: TriggerDefinition[] = [
         default: 'rain',
         options: [
           { label: 'Clear', value: 'clear' },
-          { label: 'Cloudy', value: 'cloudy' },
           { label: 'Rain', value: 'rain' },
           { label: 'Snow', value: 'snow' },
         ],
@@ -536,7 +535,7 @@ export type ActionType =
   | 'drop_item'          // Spawn an inventory item into the world in front of the player
   | 'set_gravity'        // Set the world's gravity
   | 'set_time_of_day'    // Set the world clock (0-24, 12 = noon)
-  | 'set_weather'        // Set the weather (clear/cloudy/rain/snow)
+  | 'set_weather'        // Set the weather (clear/rain/snow)
   | 'weld_parts'         // Weld this part to a named part
   | 'break_joints'       // Remove all joints on this part
   | 'apply_impulse'      // Launch the part with an instant impulse
@@ -1365,7 +1364,6 @@ export const ACTION_DEFINITIONS: ActionDefinition[] = [
     params: [
       { key: 'weatherType', label: 'Weather', type: 'select', default: 'rain', options: [
         { label: 'Clear', value: 'clear' },
-        { label: 'Cloudy', value: 'cloudy' },
         { label: 'Rain', value: 'rain' },
         { label: 'Snow', value: 'snow' },
       ]},

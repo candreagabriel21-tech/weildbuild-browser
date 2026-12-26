@@ -554,7 +554,7 @@ export function BuildToSurviveHud({
         {phase === 'build' && (
           <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto flex items-center gap-2" style={{ border: '2px solid #1a1a1a' }}>
             <span className="text-sm font-bold text-[#f0ad4e]" style={{ fontFamily: 'var(--font-display)' }}>
-              Build · {fmtTime(snap.buildTimer)}
+              Build {fmtTime(snap.buildTimer)}
             </span>
             {/* pass 12 (fix 3): who's in the room (server-synced). */}
             {snap.onlineCount > 1 && (
@@ -567,7 +567,7 @@ export function BuildToSurviveHud({
         {phase === 'disaster' && (
           <div className="px-4 py-1.5 rounded-full pointer-events-auto" style={{ background: '#3a0e0e', border: '2px solid #ff5a3c' }}>
             <span className="text-sm font-bold text-[#ffb3a0]" style={{ fontFamily: 'var(--font-display)' }}>
-              {disasterName} · survive {fmtTime(snap.disasterT)}
+              {disasterName} - survive {fmtTime(snap.disasterT)}
             </span>
           </div>
         )}

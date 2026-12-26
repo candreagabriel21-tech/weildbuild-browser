@@ -214,7 +214,7 @@ export function WeluCodeEditor({
             WeLua Studio
           </p>
           <p className="text-[9px] text-white/85 mt-0.5 truncate">
-            {isObjectMode ? <>scripts on <span className="font-semibold">{selectedPart!.name}</span></> : <>game scripts, they run for <span className="font-semibold">every player</span></>}
+            {isObjectMode ? <>scripts on <span className="font-semibold">{selectedPart!.name}</span></> : <>game scripts</>}
           </p>
         </div>
         <div className="flex-1" />
@@ -367,7 +367,7 @@ export function WeluCodeEditor({
                 {syntaxError
                   ? <><CircleAlert className="w-3.5 h-3.5 shrink-0" /> Syntax error: {syntaxError.message}</>
                   : <><CircleCheck className="w-3.5 h-3.5 shrink-0" /> Syntax OK, runs when the game starts (Test Play / published)</>}
-                <span className="ml-auto opacity-90 hidden sm:inline">welu.wait() pauses a script without freezing the game · Tab indents</span>
+                <span className="ml-auto opacity-90 hidden sm:inline">welu.wait() pauses a script without freezing the game. Tab indents</span>
               </div>
             </>
           ) : (

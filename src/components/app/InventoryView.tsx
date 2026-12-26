@@ -66,7 +66,7 @@ export function InventoryView({
         <h2 className="text-2xl font-bold text-white flex items-center gap-2"><Package className="w-6 h-6 text-indigo-400" /> My Inventory</h2>
         <div className="flex items-center gap-3">
           <Badge variant="outline" className="border-indigo-500/50 text-indigo-400 text-sm px-3 py-1">
-            {ownedItems.length} items · {myGames.length} games
+            {ownedItems.length} items, {myGames.length} games
           </Badge>
           <Button variant="outline" size="sm" className="border-slate-600 text-slate-300 hover:bg-slate-800" onClick={() => onNavigate("shop")}>
             <ShoppingBag className="w-4 h-4 mr-2" /> Shop

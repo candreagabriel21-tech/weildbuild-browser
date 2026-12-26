@@ -305,9 +305,13 @@ export const MATERIAL_USE_ALBEDO: Record<string, boolean> = {
  * 10-stud major grid). When unset, WorldPrimitive derives tile size from
  * the part's longest axis (1 stud for small parts, growing up to 2 studs
  * for big walls - the "max 2:1 stretch" cap).
+ * v1.2.1 (user request): studs tiles at 2 studs so the stud pattern
+ * renders 2x bigger in the game world (matches the studio's
+ * textureTileStuds override in game-engine/materials.ts).
  */
 export const MATERIAL_TEXTURE_TILE_STUDS: Record<string, number> = {
   wireframe: 10,
+  studs: 2,
 };
 
 /**

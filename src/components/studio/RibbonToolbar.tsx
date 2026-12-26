@@ -87,7 +87,7 @@ import {
   HardDrive,
   Code,
   ChevronRight,
-  Gamepad2, SquareMousePointer, Type, Frame } from 'lucide-react';
+  Gamepad2, SquareMousePointer, Type, Frame, Hand } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
 import { CodeEditorDialog } from './CodeEditor';
 import { ColorPicker } from './ColorPicker';
@@ -2313,7 +2313,7 @@ function LocalDraftsDialog({ onClose }: { onClose: () => void }) {
                       <span className="text-xs text-white/80 truncate">{d.name}</span>
                       {d.id === currentId && <span className="text-[8px] text-emerald-400/80 shrink-0">open</span>}
                     </div>
-                    <span className="text-[9px] text-white/30">{d.objectCount} objects · {(d.bytesLen / 1024).toFixed(1)} KB · {fmtTime(d.updatedAt)}</span>
+                    <span className="text-[9px] text-white/30">{d.objectCount} objects, {(d.bytesLen / 1024).toFixed(1)} KB, {fmtTime(d.updatedAt)}</span>
                   </div>
                 )}
                 <div className="flex items-center gap-1 shrink-0">
@@ -2351,7 +2351,7 @@ function LocalDraftsDialog({ onClose }: { onClose: () => void }) {
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs text-white/80 truncate">{d.name}</span>
                   </div>
-                  <span className="text-[9px] text-white/30">{d.objectCount} objects · {(d.bytesLen / 1024).toFixed(1)} KB · {fmtTime(d.updatedAt)}</span>
+                  <span className="text-[9px] text-white/30">{d.objectCount} objects, {(d.bytesLen / 1024).toFixed(1)} KB, {fmtTime(d.updatedAt)}</span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button onClick={() => void handleDelete(d.id, d.name)} disabled={busyId === d.id}
@@ -3384,6 +3384,9 @@ export function RibbonToolbar() {
             </RibbonGroup>
             <Separator />
             <RibbonGroup label="Tools">
+              {/* v1.2.1 (user request): Free hand tool - no selection or
+                  interaction with any part in the 3D viewport. */}
+              <ToolButton icon={<Hand className="w-4 h-4" />} label="Free hand" active={activeTool === 'FreeHand'} onClick={() => setActiveTool('FreeHand')} />
               <ToolButton icon={<MousePointer2 className="w-4 h-4" />} label="Select" active={activeTool === 'Select'} onClick={() => setActiveTool('Select')} />
               <ToolButton icon={<Move className="w-4 h-4" />} label="Move" active={activeTool === 'Move'} onClick={() => setActiveTool('Move')} />
               <ScaleControl />

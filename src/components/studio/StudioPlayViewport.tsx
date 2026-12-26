@@ -132,7 +132,7 @@ import type { PopperPart, PopperShape } from '@/lib/game-engine/camera-popper';
 // Gravity is -35 now (v13.7 - the old -9.81 was "moon-like"), so the jump
 // speed is retuned to match - snappy, game-like.
 // v13.9: jump raised 8.6 → 9.4 (user request "jump a little bit higher"):
-// apex ≈ 9.4² / (2·35) ≈ 1.26 units (~19% higher than the old 1.06) - makes
+// apex ≈ 9.4^2 / (2*35) ≈ 1.26 units (~19% higher than the old 1.06) - makes
 // obby ledges a touch friendlier without turning hops floaty.
 // v1.1: the tuning numbers live in lib/game-engine/character-constants.ts
 // now - ONE source shared with the server-authoritative gamehost sim, so

@@ -453,7 +453,7 @@ export function VoteView({ user }: { user: UserData }) {
                       }`}
                       title={isGuest ? "Create a free account to vote" : idea.closed ? "Voting is closed on this idea" : (idea.myVote === 1 ? "Remove your Yes vote" : "Vote Yes")}
                     >
-                      <ThumbsUp className="w-3.5 h-3.5" /> Yes · {idea.yes}
+                      <ThumbsUp className="w-3.5 h-3.5" /> Yes ({idea.yes})
                     </button>
                     {/* NO */}
                     <button
@@ -467,7 +467,7 @@ export function VoteView({ user }: { user: UserData }) {
                       }`}
                       title={isGuest ? "Create a free account to vote" : idea.closed ? "Voting is closed on this idea" : (idea.myVote === -1 ? "Remove your No vote" : "Vote No")}
                     >
-                      <ThumbsDown className="w-3.5 h-3.5" /> No · {idea.no}
+                      <ThumbsDown className="w-3.5 h-3.5" /> No ({idea.no})
                     </button>
                     <div className="flex-1" />
                     {idea.closed ? (

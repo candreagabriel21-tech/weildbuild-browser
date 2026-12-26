@@ -46,8 +46,11 @@ import {
 } from "./wb-errors";
 
 // ─── GitHub sources ───
-// Debug/testing hook: localStorage "wb-version-url" overrides the raw
-// file (used by the sandbox preview & local servers, ignored otherwise).
+// v1.2.1 security fix: localStorage "wb-version-url" used to override the
+// raw-file base for the whole update pipeline. Any script running in the
+// origin could point every update download at an attacker's server (and the
+// service worker then served those files for all same-origin GETs). The
+// override is GONE - the constant below is the ONLY update source now.
 export const WB_VERSION_REPO_RAW =
   "https://raw.githubusercontent.com/candreagabriel21-tech/weildbuild-browser/main";
 const WB_VERSION_FILE = "wb-version.json";
@@ -262,13 +265,9 @@ function mapFetchError(err: unknown): WbUpdateError {
 }
 
 async function readRemoteVersion(): Promise<string> {
-  const override = (() => {
-    try { return localStorage.getItem("wb-version-url"); } catch { return null; }
-  })();
-  const base = override ? override.replace(/\/(wb-version\.json)?$/, "") : WB_VERSION_REPO_RAW;
   let res: Response;
   try {
-    res = await fetchWithTimeout(`${base}/${WB_VERSION_FILE}`);
+    res = await fetchWithTimeout(`${WB_VERSION_REPO_RAW}/${WB_VERSION_FILE}`);
   } catch (err) {
     throw mapFetchError(err);
   }
@@ -287,11 +286,23 @@ async function readRemoteVersion(): Promise<string> {
 }
 
 function updateFileUrl(path: string): string {
-  const override = (() => {
-    try { return localStorage.getItem("wb-version-url"); } catch { return null; }
-  })();
-  const base = override ? override.replace(/\/(wb-version\.json)?$/, "") : WB_VERSION_REPO_RAW;
-  return `${base}/${path}`;
+  return `${WB_VERSION_REPO_RAW}/${path}`;
+}
+
+/**
+ * v1.2.1 security fix: an update-manifest path is only safe when it is a
+ * relative path inside the app directory - no leading slash, no drive
+ * letters, no backslashes, no "." / ".." segments, no URL scheme. Without
+ * this a hostile manifest could stage " ../../index.html" (web cache) or,
+ * via the mobile/desktop bridges, write anywhere on disk.
+ */
+function isSafeUpdatePath(path: string): boolean {
+  if (path.length === 0 || path.length > 512) return false;
+  if (path.includes("\\")) return false;
+  if (path.includes(":")) return false; // drive letters + "https://"
+  if (path.startsWith("/")) return false;
+  if (path.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return false;
+  return true;
 }
 
 /** Decide what a fresh remote version means, and act on it. */
@@ -469,6 +480,10 @@ class WebTransport implements WbUpdateTransport {
     const files: WbFileEntry[] = [];
     for (const f of manifest.files) {
       if (typeof f.path !== "string" || f.path.length === 0) throw new WbUpdateError("UPD-005");
+      // v1.2.1 security fix: a malicious manifest must never write outside
+      // the app directory. Reject traversal, absolute paths, backslashes
+      // and any ".." segment before the file is staged anywhere.
+      if (!isSafeUpdatePath(f.path)) throw new WbUpdateError("UPD-005");
       files.push({ path: f.path, size: typeof f.size === "number" ? f.size : 0 });
     }
     return files;

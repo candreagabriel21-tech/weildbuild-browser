@@ -12,6 +12,7 @@
 //   • Snap Unit - the snap step in studs, ALSO saved per device now
 //     (pass 26.1 user request: "the snap unit value should also be
 //     saved"). 0 = no snapping.
+//     v1.2.1 (user request): default snap unit changed from 1 to 0.5.
 //
 // These tune how THIS device's editor feels, so they live in localStorage
 // (like the graphics settings), NOT in worldSettings - a world file never
@@ -33,7 +34,7 @@ export interface EditorSettings {
 const DEFAULTS: EditorSettings = {
   autoSaveIntervalMin: 5,
   dupeOffset: 2,
-  snapUnit: 1,
+  snapUnit: 0.5,
 };
 
 function clampSettings(s: Partial<EditorSettings>): EditorSettings {

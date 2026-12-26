@@ -445,6 +445,16 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
     }
     e.stopPropagation();
 
+    // v1.2.1 (user request): CanSelect property - when true this part is
+    // ONLY selectable from the Explorer tab, never in the 3D viewport.
+    if (part.canSelectViewport) return;
+
+    // v1.2.1 (user request): Free hand tool - selecting / interacting with
+    // parts via the 3D viewport is disabled entirely. The pointer down is
+    // swallowed so NOTHING is selected, moved or clicked. (Explorer-tab
+    // selection still works.)
+    if (useStudioStore.getState().activeTool === 'FreeHand') return;
+
     // pass 14: the old "click the baseplate to place a part" special-case is
     // gone (the baseplate is a plain Block now, selected like any other).
     if (activeTool === 'Group') {
@@ -5363,6 +5373,8 @@ function Scene() {
   const unionModeIdSet = useMemo(() => new Set(unionModeIds), [unionModeIds]);
 
   const handleBackgroundClick = useCallback((e: ThreeEvent<MouseEvent>) => {
+    // v1.2.1: Free hand - background clicks never deselect either.
+    if (useStudioStore.getState().activeTool === 'FreeHand') return;
     // @ts-ignore - R3F event target comparison
     if (e.target === e.eventObject) {
       selectObject(null);

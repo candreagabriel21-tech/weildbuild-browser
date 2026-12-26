@@ -310,6 +310,8 @@ export async function apiFetch(path: string, options?: RequestInit) {
     if (body.banned) {
       (err as any).banned = true;
       (err as any).banReason = body.reason || "No reason given";
+      // v1.2.1: timed ban expiry (if any) for the ban card.
+      if (typeof body.until === "string" && body.until) (err as any).banUntil = body.until;
     }
     throw err;
   }
