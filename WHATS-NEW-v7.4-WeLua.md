@@ -1,6 +1,6 @@
-# WeildBuild v7.4 — WeLua + Player Inventory (pass 29)
+# WeildBuild v7.4 - WeLua + Player Inventory (pass 29)
 
-## 1. WeLua — real Lua scripting ("code with actual code")
+## 1. WeLua - real Lua scripting ("code with actual code")
 
 WeildCode blocks stay, and a brand-new **WeLua** system sits beside them:
 a full Lua 5.4-flavoured language, implemented in-house (no external
@@ -12,7 +12,7 @@ Script list + real code editor with line numbers, live syntax checking,
 API reference panel and pasteable examples.
 
 **How it runs:** every script runs when the game starts (Test Play or a
-published game). Scripts are threads — `welu.wait(1)` pauses ONE script
+published game). Scripts are threads - `welu.wait(1)` pauses ONE script
 without freezing the game. Infinite loops are auto-killed by a budget.
 
 **API (see the editor's API panel):**
@@ -34,13 +34,13 @@ Files: `src/lib/welu/` (lexer, parser, interpreter, runtime),
 - **Play mode:** the project inventory is every player's starter pack.
   - **Item bar:** 4 slots at the bottom, each showing the item's NAME
     and a live **3D preview** (Tower-Sword-Fight-style).
-  - **Select:** click a slot (or keys **1–4**) — the player HOLDS the
+  - **Select:** click a slot (or keys **1–4**) - the player HOLDS the
     item (rendered in the hand, arm raised Roblox-style).
   - **Click the selected slot again → deselects** it.
-  - **Use:** left-click (or the Use flow) — the player's **arm swings**
+  - **Use:** left-click (or the Use flow) - the player's **arm swings**
     and the item's `when_used` rules fire.
   - **More than 4 items:** a small expand button (same style) opens the
-    **backpack** — drag & drop items into the bar (Roblox-style), plus a
+    **backpack** - drag & drop items into the bar (Roblox-style), plus a
     per-item "drop" action.
   - **Grab (E):** pulls the part/group under your cursor into the
     inventory (fires `when_grabbed`).
@@ -64,11 +64,11 @@ New actions: `give_item`, `remove_item`, `drop_item`, `set_gravity`,
 
 ## 4. WeildCode bug fixes
 
-- **Part-level `on_timer` rules never fired** — they are now scheduled
+- **Part-level `on_timer` rules never fired** - they are now scheduled
   at engine start (game-level ones already were).
-- **Rules fired in EDIT mode** (delete/property-change) — the engine now
+- **Rules fired in EDIT mode** (delete/property-change) - the engine now
   guards with `isRunning`, so editing never runs rules.
-- **The 7 camera actions were placeholders** — now wired: the four
+- **The 7 camera actions were placeholders** - now wired: the four
   behaviour flags write worldSettings; `camera_position/yaw/pitch`
   drive a one-shot camera bridge in play mode.
 - Consistent name lookup (`tell_object` etc. now use the first match,

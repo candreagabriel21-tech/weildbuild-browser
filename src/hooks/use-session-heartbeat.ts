@@ -45,7 +45,7 @@
 //     never double-pop (socket + heartbeat) again.
 
 import { useEffect, useRef } from "react";
-import { apiFetch, loadSessionToken, useAuth, useNotifications, type NotificationData, type UserData } from "@/lib/store";
+import { apiFetch, loadSessionToken, isDevModeActive, useAuth, useNotifications, type NotificationData, type UserData } from "@/lib/store";
 import { dispatchModeration, dispatchForceHome, checkBanStatus } from "@/lib/moderation";
 import { dispatchSessionExpired } from "@/components/app/SessionExpiredPopup";
 import { dispatchAppNotification } from "@/lib/notifications";
@@ -101,6 +101,13 @@ export function useSessionHeartbeat(
   const dead = useRef(false);
 
   useEffect(() => {
+    // v1.2.2: local dev accounts (/devacc) have no server session to
+    // verify and no inbox to poll, so the heartbeat stays silent for them.
+    if (isDevModeActive()) {
+      seenIds.current = null;
+      activeTick = null;
+      return;
+    }
     if (!isLoggedIn || !username) {
       seenIds.current = null;
       activeTick = null;

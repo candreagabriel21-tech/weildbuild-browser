@@ -1,13 +1,13 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — Updater store (Zustand)
+// WeildBuild - Updater store (Zustand)
 // ═══════════════════════════════════════════════════════════
 // The brain of the auto-update system. Holds:
 //
 //   • the live version (APP_VERSION_DISPLAY reads from here so the
 //     splash, Settings and studio status bar always show the right
-//     one — replaces the old hardcoded "1.0.0" artifact);
+//     one - replaces the old hardcoded "1.0.0" artifact);
 //   • the last-known remote version + when we last saw it;
 //   • the current scheduler state (calm / panic / delayed);
 //   • the pop-up state machine
@@ -207,7 +207,7 @@ export const useUpdater = create<UpdaterState>((set, get) => ({
   checkNow: async () => {
     if (scheduler) await scheduler.checkNow();
     else {
-      // Boot hasn't run yet — do a one-shot check directly.
+      // Boot hasn't run yet - do a one-shot check directly.
       await doCheck(set, get, new AbortController().signal);
     }
   },
@@ -315,7 +315,7 @@ export const useUpdater = create<UpdaterState>((set, get) => ({
       installStartedAt: null,
       isLaunch: false,
     });
-    // After a successful install the user clicked "Restart later" —
+    // After a successful install the user clicked "Restart later" -
     // we stay calm (they're on the new version now, the next check
     // will confirm "same version" and do nothing).
     if (scheduler) scheduler.setState("calm");
@@ -353,7 +353,7 @@ async function doCheck(
       schedulerState: scheduler?.state ?? get().schedulerState,
     });
     // The scheduler enters panic on its own; we just record the miss.
-    // We do NOT auto-open the error pop-up for a check failure — only
+    // We do NOT auto-open the error pop-up for a check failure - only
     // the *install* flow surfaces errors. A check failure is a
     // transient network blip the user shouldn't be bothered by.
     throw e;
@@ -397,7 +397,7 @@ async function doCheck(
     // New version! Decide whether to show now or hold.
     queuePrompt(set, get, remote, get().isLaunch ? "launch" : "in-app");
   } else if (cmp > 0) {
-    // Local is AHEAD of remote — the user is running a newer build
+    // Local is AHEAD of remote - the user is running a newer build
     // than the public repo has. This is the "version is lower than
     // what WeildBuild has" warning case. We surface it as a tiny
     // toast-like warning, NOT a full pop-up, so it doesn't disrupt
@@ -491,6 +491,6 @@ export function getLiveVersion(): string {
   return useUpdater.getState().liveVersion;
 }
 
-// Re-exports for the React layer (types only — values come from
+// Re-exports for the React layer (types only - values come from
 // the installer/scheduler/errors modules directly):
 export type { UpdateManifest, InstallProgress };

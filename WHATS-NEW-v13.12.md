@@ -15,7 +15,7 @@ shadcn `Button` and get `inline-flex items-center justify-center` built
 in), the raw button relied on a lone `gap-2` to space the refresh icon
 from the text. `gap` does nothing without flex, and Tailwind's preflight
 renders SVGs as blocks, so the icon was a block at the top-left of the
-button and the word "Retry" wrapped below it — exactly the "text isn't
+button and the word "Retry" wrapped below it - exactly the "text isn't
 centered and the icon is at the top-left" you saw.
 
 **The fix:** the Retry and Continue buttons now use the same layout

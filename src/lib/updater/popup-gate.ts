@@ -33,6 +33,23 @@ export function isUpdatePopupActive(): boolean {
 }
 
 /**
+ * v1.2.2 (fix): the updater pop-up itself acquires the same gate every
+ * other pop-up respects. Returns the release closure to call when the
+ * update pop-up closes. This used to be imported from here by the
+ * updater store but was never exported, so the first update prompt
+ * crashed with "acquireUpdateGate is not a function".
+ */
+export function acquireUpdateGate(): ReleaseFn {
+  setUpdatePopupActive(true);
+  return () => setUpdatePopupActive(false);
+}
+
+/** True while an update pop-up owns the screen. */
+export function isUpdateGateHeld(): boolean {
+  return active;
+}
+
+/**
  * A pop-up asks to show. Returns false = go ahead and show. Returns
  * true = an update pop-up owns the screen: hand in a closure that
  * re-shows it, and it will run as soon as the update pop-up closes.

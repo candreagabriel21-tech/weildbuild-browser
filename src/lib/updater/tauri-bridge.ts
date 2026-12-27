@@ -1,12 +1,12 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — Tauri updater bridge
+// WeildBuild - Tauri updater bridge
 // ═══════════════════════════════════════════════════════════
 // When the app is running inside the Tauri desktop shell, this
 // module plugs the Rust-side `updater_*` commands (see
 // src-tauri/src/lib.rs) into the installer's `setTauriUpdater`
-// hook. The web build never imports this — it's lazy-loaded
+// hook. The web build never imports this - it's lazy-loaded
 // from the updater store only when `window.__TAURI__` is
 // present, so the SSR / web bundle stays clean.
 //
@@ -21,7 +21,7 @@ let plugged = false;
 
 /**
  * Detect the Tauri shell and wire the real updater in. Safe to call
- * multiple times — only the first call has an effect.
+ * multiple times - only the first call has an effect.
  */
 export async function plugTauriUpdater(): Promise<void> {
   if (plugged) return;
@@ -70,6 +70,6 @@ export async function plugTauriUpdater(): Promise<void> {
     });
     plugged = true;
   } catch {
-    // Tauri not available — silently fall back to the mock installer.
+    // Tauri not available - silently fall back to the mock installer.
   }
 }

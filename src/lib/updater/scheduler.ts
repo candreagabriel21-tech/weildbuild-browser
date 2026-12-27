@@ -1,7 +1,7 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — Updater scheduler (calm / panic / delayed)
+// WeildBuild - Updater scheduler (calm / panic / delayed)
 // ═══════════════════════════════════════════════════════════
 // Owns the cadence of the periodic version check. The spec:
 //
@@ -9,7 +9,7 @@
 //   • If a check fails, retry once per minute until it succeeds.
 //   • When the user dismisses an update with "Not Now", switch to
 //     Delayed: check every 5 minutes and do NOT re-show the prompt
-//     (the user already said no — only a NEWER version can prompt
+//     (the user already said no - only a NEWER version can prompt
 //     again, or a manual check from Settings).
 //
 // We model this with three named states:
@@ -91,7 +91,7 @@ export function startScheduler(check: CheckFn): SchedulerHandle {
     // NOTE: `state` and `busy` are closure variables exposed on the
     // handle via getters (below). The getters return the LIVE values,
     // so we never need to write back to `handle.state`/`handle.busy`
-    // here — that would fail anyway because they're read-only getters.
+    // here - that would fail anyway because they're read-only getters.
     try {
       await check(inFlight.signal);
       // Success: any failure-driven panic goes back to calm.
@@ -128,7 +128,7 @@ export function startScheduler(check: CheckFn): SchedulerHandle {
     if (state === s) return;
     state = s;
     // Reschedule at the new interval. If a check is in flight we let
-    // it finish — aborting a running check just to change the cadence
+    // it finish - aborting a running check just to change the cadence
     // wastes the work it has already done.
     if (!busy) arm();
   };

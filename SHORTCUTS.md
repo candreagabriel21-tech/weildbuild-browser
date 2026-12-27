@@ -1,24 +1,24 @@
-# WeildBuild — Complete Keyboard & Mouse Reference
+# WeildBuild - Complete Keyboard & Mouse Reference
 
 Every keyboard shortcut and mouse control in the **Studio editor**, **Test Play**, and **live games**, as of v7.7 (pass 27.2). Fly up/down was changed from Space/Shift to **Page Up / Page Down / O / P** in this version.
 
 ---
 
-## 1. Studio Editor — Camera (build viewport)
+## 1. Studio Editor - Camera (build viewport)
 
 | Input | Action |
 |---|---|
 | `W` `A` `S` `D` | Fly forward / left / back / right (look direction) |
-| `Arrow Keys` | Also fly — **except** with an object selected: Up/Down reorder the selection in the Explorer tree instead |
-| `Page Up` or `O` | Fly **up** *(changed in v7.7 pass 27.2 — was Space)* |
-| `Page Down` or `P` | Fly **down** *(changed in v7.7 pass 27.2 — was Shift)* |
+| `Arrow Keys` | Also fly - **except** with an object selected: Up/Down reorder the selection in the Explorer tree instead |
+| `Page Up` or `O` | Fly **up** *(changed in v7.7 pass 27.2 - was Space)* |
+| `Page Down` or `P` | Fly **down** *(changed in v7.7 pass 27.2 - was Shift)* |
 | Left-drag (canvas) | Look around (drag up = look down) |
 | Right-drag (canvas) | Pan left/right/up/down (screen-space) |
 | Mouse wheel | Move forward / backward along the view |
 | Touch | One finger = look; two-finger pinch = dolly |
 | Click an axis ball (nav gizmo, bottom-right) | Turn the camera to look along that axis (position unchanged) |
 
-## 2. Studio Editor — Tools & Objects
+## 2. Studio Editor - Tools & Objects
 
 | Input | Action |
 |---|---|
@@ -49,7 +49,7 @@ Every keyboard shortcut and mouse control in the **Studio editor**, **Test Play*
 | Click empty space | Deselect (not during Group/Union mode) |
 | Click with Delete tool active | Remove the object |
 | Click in Group/Union mode | Toggle the part in/out of the group/union |
-| Drag gizmo arrows/rings | Move/rotate (snapping applies — see below) |
+| Drag gizmo arrows/rings | Move/rotate (snapping applies - see below) |
 | Drag a face handle (Scale tool) | Resize the part (snaps size to grid) |
 | Click-to-place mode | Move = position ghost; **Left click** = place; **Right click / `Esc`** = cancel |
 | Terrain tools | Pointer-down paints/plants; drag paints a stroke |
@@ -60,7 +60,7 @@ Every keyboard shortcut and mouse control in the **Studio editor**, **Test Play*
 - Move snap = grid steps; Rotate snap = fixed **15°**; Scale/resize snaps the size.
 - Hold `G` mid-drag to invert snapping temporarily.
 
-## 3. Studio Editor — Explorer & Panels
+## 3. Studio Editor - Explorer & Panels
 
 | Input | Action |
 |---|---|
@@ -74,19 +74,19 @@ Every keyboard shortcut and mouse control in the **Studio editor**, **Test Play*
 | Properties panel numeric fields: `Enter` | Commit value |
 | WeLua code editor: `Tab` | Insert two spaces |
 
-## 4. Studio Editor — StarterUI (2D elements)
+## 4. Studio Editor - StarterUI (2D elements)
 
 | Input | Action |
 |---|---|
 | Click element | Select (Shift/Ctrl/Cmd = multi-select) |
-| Drag body | Move (snaps to the grid when snapping is on — 1 stud = 10 design px) |
+| Drag body | Move (snaps to the grid when snapping is on - 1 stud = 10 design px) |
 | Drag corner handle (bottom-right) | Resize (snaps when snapping is on) |
-| Drag top handle (Rotate tool active) | Rotate — **15° steps while snapping is on**, or hold `Shift` for 15° steps with snapping off |
+| Drag top handle (Rotate tool active) | Rotate - **15° steps while snapping is on**, or hold `Shift` for 15° steps with snapping off |
 | `G` (hold) | Invert snapping mid-drag |
 | `Delete` | Delete the element |
 | Click element (Play mode) | Fires its click rules/scripts like a 3D part |
 
-Text variables: a label containing `$name` or `$(name)` shows the live value — `$username`, `$hp`/`$health`, `$maxHealth`/`$maxhp`, `$speed`, the element's own variables, and global variables (e.g. `Money: $money`). Unknown names stay literal.
+Text variables: a label containing `$name` or `$(name)` shows the live value - `$username`, `$hp`/`$health`, `$maxHealth`/`$maxhp`, `$speed`, the element's own variables, and global variables (e.g. `Money: $money`). Unknown names stay literal.
 
 ## 5. Test Play (editor playtest)
 
@@ -121,17 +121,17 @@ Text variables: a label containing `$name` or `$(name)` shows the live value —
 | One finger (touch) | Orbit; D-pad/joystick to move; SPRINT/JUMP buttons |
 | Chat input: `Enter` | Send |
 | Menu (click) | Players / Settings / **Reset Character** / Leave Game |
-| Admin moderation input: `Enter` confirm, `Esc` cancel | — |
+| Admin moderation input: `Enter` confirm, `Esc` cancel | - |
 
-Note: the live game has **no fly mode and no keyboard sprint** — those exist in Test Play only.
+Note: the live game has **no fly mode and no keyboard sprint** - those exist in Test Play only.
 
 ## 7. WeLua Starter Scripts (v7.7 pass 27.2 fixes)
 
 The ready-made examples now work in multiplayer too:
-- **Day/night + weather controller** — runs on the gamehost; every client's sky stays in sync (world settings stream from the host).
-- **Magic sword** — item use is relayed to the host, so `onItemUsed` scripts launch "Target" parts for real. Unanchor targets first.
-- **Zombie waves** — the previous wave despawns when the next spawns; wave announcements no longer double in multiplayer.
-- **Countdown clock** — creates its "Status" Sign automatically if the world doesn't have one; sign text is host-authoritative (no more duplicated counters).
+- **Day/night + weather controller** - runs on the gamehost; every client's sky stays in sync (world settings stream from the host).
+- **Magic sword** - item use is relayed to the host, so `onItemUsed` scripts launch "Target" parts for real. Unanchor targets first.
+- **Zombie waves** - the previous wave despawns when the next spawns; wave announcements no longer double in multiplayer.
+- **Countdown clock** - creates its "Status" Sign automatically if the world doesn't have one; sign text is host-authoritative (no more duplicated counters).
 
 ## 8. Global app
 

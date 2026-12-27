@@ -3,8 +3,9 @@
 import { useEffect } from "react";
 import type { UserData, NotificationData } from "@/lib/store";
 import { moderateText } from "./shared";
-import { openLetter } from "@/lib/notifications";
+import { openLetter, requestNavigation } from "@/lib/notifications";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Bell, UserPlus, Heart, ShoppingBag, Gamepad2, Info, TriangleAlert, Ban, ShieldCheck, Mail, Shield, Sparkles } from "lucide-react";
 
 // ==================== NOTIFICATIONS VIEW ====================
@@ -74,6 +75,25 @@ export function NotificationsView({ user, notifications, unreadCount, onMarkRead
                     <p className="text-sm font-semibold text-white">{n.title}</p>
                   )}
                   <p className={`text-sm text-slate-200 ${isAnnouncement ? "line-clamp-2" : ""}`}>{moderateText(n.message)}</p>
+                  {/* v1.2.2: a saved invite carries its game (and the exact
+                      session), so the inbox row can join straight away -
+                      the realtime pop-up always could, the inbox could not. */}
+                  {isGameInvite && n.gameId && (
+                    <Button
+                      className="mt-2 h-7 px-3 text-[11px] font-bold text-white gap-1.5"
+                      style={{ background: 'linear-gradient(180deg, #34d058 0%, #28a745 100%)', border: '1px solid #1e7e34' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        requestNavigation({
+                          view: "lobby",
+                          joinGame: { id: n.gameId!, name: "", instanceId: n.instanceId || undefined, invitedBy: n.from },
+                        });
+                      }}
+                      data-testid="wb-inbox-invite-join"
+                    >
+                      <Gamepad2 className="w-3.5 h-3.5" /> Join
+                    </Button>
+                  )}
                   {isAnnouncement && <p className="text-[11px] text-amber-300/80 mt-1">Click to read the letter</p>}
                   {/* Announcements and the welcome keepsake show the date
                       only - players in different time zones shouldn't be

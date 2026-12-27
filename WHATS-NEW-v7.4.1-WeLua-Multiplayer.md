@@ -1,8 +1,8 @@
-# WeildBuild v7.4.1 — WeLua multiplayer + wait() everywhere
+# WeildBuild v7.4.1 - WeLua multiplayer + wait() everywhere
 
 Follow-up to v7.4 (WeLua + player inventory). Three asks: fix the
 known limits, make code run for everyone in multiplayer, run
-player-only code on the player's own machine — and shrink the
+player-only code on the player's own machine - and shrink the
 deliverable.
 
 ## 1. welu.wait() now works EVERYWHERE
@@ -11,7 +11,7 @@ The interpreter's suspending natives now thread resume values through
 nested generators, so `welu.wait()` (and any suspending call chain)
 works inside:
 
-- **pcall / xpcall** — `local ok, v = pcall(function() welu.wait(1) ... end)`
+- **pcall / xpcall** - `local ok, v = pcall(function() welu.wait(1) ... end)`
 - **table.sort comparators**
 - **string.gsub function/table replacements** (and gsub's replacement
   table now honours `__index`)
@@ -20,7 +20,7 @@ works inside:
   versions, `getIndexGen` / `setIndexGen`)
 
 The only remaining sync-only spot is `__tostring` (inside
-tostring/print) — it errors clearly if a wait is attempted there.
+tostring/print) - it errors clearly if a wait is attempted there.
 Tests: `npx tsx scripts/test-welu.ts` → **63/63 passing** (8 new
 suspend-context tests).
 
@@ -38,11 +38,11 @@ The gamehost now runs WeLua with full world authority:
 - Player-targeting script calls (`welu.player:kill()`, `:damage()`,
   `:teleport()`, `:heal()`, `:respawn()`, `health=`/`speed=` writes)
   go through the SAME per-player effect queue the block rules use
-  (`weildCodeEngine.queuePlayerEffect`, now public) — the gamehost
+  (`weildCodeEngine.queuePlayerEffect`, now public) - the gamehost
   applies each to the right player. Events carry their acting player
   so "the player who touched it" routes correctly.
 - Chat events now also fire locally on the sender's machine (and the
-  gamehost fires them for everyone) — `onChat` rules/scripts work in
+  gamehost fires them for everyone) - `onChat` rules/scripts work in
   multiplayer AND singleplayer.
 - Part destruction now notifies the WeLua runtime (`onDestroy` fires
   from `removeObject`, same as the rule engine).
@@ -53,7 +53,7 @@ Clients in server-authoritative multiplayer now start the WeLua
 runtime in **player-local mode** (`setWorldAuthority(false)`):
 
 - `welu.player:*` calls, messages, sounds, camera, items and the
-  hotbar run on the player's own client with ZERO latency —
+  hotbar run on the player's own client with ZERO latency -
   "kill this player" executes instantly where that player is.
 - World writes are gated off on clients (the server owns the world),
   so scripts can run everywhere without fighting the state stream.
@@ -72,12 +72,12 @@ clients. The vendored copies (for standalone deploys) are updated
 too. The gamehost bundle builds clean: 5.3 MB,
 `node scripts/build-world-runtime.mjs`.
 
-## 5. Storage — the zip is now tiny
+## 5. Storage - the zip is now tiny
 
 The deliverable zip contains SOURCE ONLY (~a few MB): run
 `npm ci` inside `platform/` (and `server/` if you deploy it) to
 restore dependencies. `node_modules`, `.next`, build output and
-backup files are excluded. Nothing was minified — all source stays
+backup files are excluded. Nothing was minified - all source stays
 editable.
 
 ## Verification

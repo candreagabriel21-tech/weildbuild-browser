@@ -1,7 +1,7 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — Update installer
+// WeildBuild - Update installer
 // ═══════════════════════════════════════════════════════════
 // The "backstage" of the install flow. Given a remote version
 // manifest, it:
@@ -220,7 +220,7 @@ async function mockInstall(manifest: UpdateManifest, onProgress: ProgressCb, sig
     });
     guardAbort();
     await hold(MIN_STEP_MS);
-    // In the mock flow we don't actually download — we just verify
+    // In the mock flow we don't actually download - we just verify
     // the file entry is sane. A real fetch happens inside the Tauri
     // installer; here we let it through.
     if (!f.path || typeof f.path !== "string") {

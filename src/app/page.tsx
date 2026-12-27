@@ -5,7 +5,7 @@ import { io, Socket } from "socket.io-client";
 import { motion, AnimatePresence } from "framer-motion";
 import type { UserData, ItemData, GameData, AvatarData, PrimitiveData, NotificationData } from "@/lib/store";
 import type { View } from "@/lib/store";
-import { useAuth, useItems, useGames, useNotifications, apiFetch, saveSessionToken, loadSessionToken } from "@/lib/store";
+import { useAuth, useItems, useGames, useNotifications, apiFetch, saveSessionToken, loadSessionToken, isDevModeActive } from "@/lib/store";
 import { REALTIME_URL, API_URL, APP_VERSION, mapSocketUrl } from "@/lib/server-config";
 import { loadVisualSettings, applyVisualSettings, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { classifyConnectionError, notifyConnectionFailure, checkMainServer } from "@/lib/connection";
@@ -44,7 +44,6 @@ import { FriendsView } from "@/components/app/FriendsView";
 import { SocialView } from "@/components/app/SocialView";
 import { InventoryView } from "@/components/app/InventoryView";
 import { SettingsView } from "@/components/app/SettingsView";
-import { VoteView } from "@/components/app/VoteView";
 import { GamePlayer } from "@/components/app/GamePlayer";
 import { WelcomePopup } from "@/components/app/WelcomePopup";
 import { reportWbAppContext } from "@/lib/updater/wb-updater";
@@ -215,6 +214,15 @@ export default function WeildBuildApp() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // v1.2.2: LOCAL DEV ACCOUNT. A dev session must not touch the server
+      // at all, so the whole boot round-trip (bootstrap + version gate) is
+      // skipped. Stores stay as they are; the /devacc page explains how to
+      // point the app at a locally running platform instead.
+      if (isDevModeActive()) {
+        setVersionGate("ok");
+        setLoading(false);
+        return;
+      }
       // Fire the bootstrap call. It hydrates user + games + items +
       // notifications in the relevant stores, and returns the raw
       // response (with versionGate inside) so we don't need a second
@@ -282,7 +290,7 @@ export default function WeildBuildApp() {
           }
         }
       }
-      // Boot is done — hide the splash/loading screen. (The legacy
+      // Boot is done - hide the splash/loading screen. (The legacy
       // refreshUser().finally(setLoading(false)) used to do this from
       // the auth effect; with bootstrap we own the lifecycle here.)
       if (!cancelled) setLoading(false);
@@ -343,7 +351,7 @@ export default function WeildBuildApp() {
 
   // Fetch games & items only after login.
   // v1.11.1: bootstrap() already hydrated games/items/notifications on
-  // the first boot effect. These effects now run as a FALLBACK only —
+  // the first boot effect. These effects now run as a FALLBACK only -
   // when bootstrap was unreachable (old server) or its games/items
   // slice failed. We detect that by checking whether the corresponding
   // store still has its initial empty state (length === 0 AND not
@@ -370,6 +378,9 @@ export default function WeildBuildApp() {
 
   useEffect(() => {
     if (!isLoggedIn || !user) return;
+    // v1.2.2: dev accounts have no inbox on any server, so this read stays
+    // local (it would only ever answer 401).
+    if (isDevModeActive()) return;
     // v1.11.1: same bootstrap fallback as the games/items effect above.
     // If bootstrap already populated notifications, skip the redundant
     // fetch. If bootstrap failed or didn't reach this section, the
@@ -425,6 +436,8 @@ export default function WeildBuildApp() {
       // Our session ticket (JWT) rides along in the handshake so the
       // server verifies who we are BEFORE accepting any events -
       // nobody can spoof someone else's username.
+      // v1.2.2: local dev accounts have no ticket and must stay off the
+      // network, so they skip the realtime connection entirely.
       const token = loadSessionToken();
       if (!token) {
         console.warn("[socket.io] no session ticket - skipping realtime connection");
@@ -640,14 +653,14 @@ export default function WeildBuildApp() {
 
   if (!isLoggedIn) return <LandingPage />;
 
-  // WEBUILD MERGE: the navigation row, exactly like the WeBuild HTML lobby
+  // The navigation row, styled like the original WeBuild HTML lobby
   // (Lobby / Avatar / Notifications / ... as a row of Tk buttons under the
-  // blue header). Shop/Inventory/Vote are deleted-or-hidden per the merge
-  // spec: Shop is removed entirely, Inventory and Vote stay in the codebase
-  // but have no nav entry. Admin only renders for admins. The
-  // Notifications button shows the salmon unread count like the HTML does.
-  // (user request) Profile + Friends are now categories INSIDE the Social
-  // page, so they no longer have their own nav buttons.
+  // blue header). The Shop view was removed entirely; Inventory keeps its
+  // code but has no nav entry. v1.2.2: the Vote (update ideas) view is gone
+  // too, the server dropped its endpoints. Admin only renders for admins.
+  // The Notifications button shows the salmon unread count like the HTML does.
+  // Profile + Friends are categories INSIDE the Social page, so they have
+  // no nav buttons of their own.
   const navItems: { key: View; icon: any; label: string }[] = [
     { key: "lobby", icon: Home, label: "Lobby" },
     { key: "avatar", icon: Palette, label: "Avatar" },
@@ -959,9 +972,9 @@ export default function WeildBuildApp() {
                 {view === "friends" && <FriendsView user={user!} socket={socket} onUpdate={async (u) => { await updateUser(u); }} />}
                 {/* (user request) the SOCIAL page: Profile + Friends as two categories. */}
                 {view === "social" && <SocialView user={user!} socket={socket} onNavigate={setView} onUpdate={async (u) => { await updateUser(u); }} />}
-                {/* WEBUILD MERGE: the Shop view is DELETED (user spec) and
-                    the Inventory + Vote views stay in the codebase but are
-                    unreachable - no nav entry renders for them. */}
+                {/* The Shop view is deleted. Inventory keeps its code but is
+                    unreachable - no nav entry renders for it. The old Vote
+                    view was removed in v1.2.2 (its server endpoints are gone). */}
                 {view === "inventory" && <InventoryView user={user!} items={items} games={games} onNavigate={setView} onPlayGame={handlePlayGame}
                   onEditGame={(game) => enterCreate(game.id)}
                   onDeleteGame={async (game) => {
@@ -975,7 +988,6 @@ export default function WeildBuildApp() {
                   }} />}
                 {view === "admin" && <AdminView user={user!} />}
                 {view === "settings" && <SettingsView user={user!} onUpdate={async (u) => { try { await updateUser(u); toast({ title: "Settings saved!" }); } catch (e: any) { toast({ title: e.message || "Failed to save", variant: "destructive" }); } }} onLogout={handleLogout} />}
-                {view === "vote" && <VoteView user={user!} />}
               </motion.div>
             </AnimatePresence>
           )}

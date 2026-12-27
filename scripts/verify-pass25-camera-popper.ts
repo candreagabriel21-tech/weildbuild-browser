@@ -1,29 +1,29 @@
 /**
- * verify-pass25-camera-popper.ts — behavioural proof that the pass-25
+ * verify-pass25-camera-popper.ts - behavioural proof that the pass-25
  * camera occlusion (Roblox Popper.lua, ported to
  * src/lib/game-engine/camera-popper.ts) fixes the owner's two reports and
  * honors every part state.
  *
  *   1. "Walking up a wedge/inclined object gives the camera a heart
- *      attack" — the popper raycasts the wedge's REAL triangular prism,
+ *      attack" - the popper raycasts the wedge's REAL triangular prism,
  *      so the air above the slope is air: a character ascending a ramp
  *      gets ZERO retraction at every step (scenario 2), where the old
  *      full-box treatment collided with geometry that does not exist.
  *
- *   2. "Looking through walls is a simple gesture away at the edges" —
+ *   2. "Looking through walls is a simple gesture away at the edges" -
  *      the popper sweeps the near-plane RECT (4 corner rays) from the
  *      subject to the camera, so a wall crossing the frame edge near the
  *      lens is a HARD limit and the camera pops in front of it (scenario
  *      4); walls poking the mid-distance frame edge without hiding the
- *      subject are soft and correctly NOT applied (no yank — the Roblox
+ *      subject are soft and correctly NOT applied (no yank - the Roblox
  *      behaviour the owner asked to copy).
  *
- *   3. "Objects have states like size, rotation and so much more" —
+ *   3. "Objects have states like size, rotation and so much more" -
  *      exact raycasts per shape (block/wedge/sphere-ellipsoid/cylinder)
  *      with FULL Euler rotation (scenario 7 + fuzz vs an independent
  *      three.js Object3D ground truth), plus the occluder state filters
  *      live in the collision cache (canCollide / transparency /
- *      cameraCanLookThrough — asserted by the source-invariant script
+ *      cameraCanLookThrough - asserted by the source-invariant script
  *      scripts/verify-pass25.ts).
  *
  * Also verified: the classic wall pop, hard-vs-soft classification,
@@ -46,7 +46,7 @@ let pass = 0, fail = 0;
 const failures: string[] = [];
 function check(name: string, ok: boolean, detail?: string) {
   if (ok) { pass++; console.log(`  ✓ ${name}`); }
-  else { fail++; failures.push(`${name}${detail ? ` — ${detail}` : ''}`); console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`); }
+  else { fail++; failures.push(`${name}${detail ? ` - ${detail}` : ''}`); console.log(`  ✗ ${name}${detail ? ` - ${detail}` : ''}`); }
 }
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
@@ -99,7 +99,7 @@ function gtRayInterval(spec: GTSpec, ox: number, oy: number, oz: number, dx: num
     if (gtInside(spec, ox + dx * t, oy + dy * t, oz + dz * t)) exit = t;
     else break;
   }
-  // still inside at maxT: extend the probe past it — the implementation
+  // still inside at maxT: extend the probe past it - the implementation
   // returns the TRUE (unclamped) exit because the hard/soft classification
   // compares it against the target plane beyond maxT.
   if (exit >= maxT - step) {
@@ -209,7 +209,7 @@ console.log('\n=== 1. Exact shape + full-rotation raycasts (vs three.js ground t
       // applies popper's hit-at-origin semantics); the dense GT can only
       // sample from t=0, so compare the clamped value.
       if (!near(Math.max(enter, 0), gt.enter, 0.02) || !near(exit, gt.exit, 0.02)) rayBad++;
-      // Midpoint/edge probes only for intervals with real length — a
+      // Midpoint/edge probes only for intervals with real length - a
       // hairline graze has its midpoint within a float-noise of the
       // boundary, which the dense GT cannot adjudicate.
       if (Math.min(exit, maxT) - Math.max(enter, 0) > 0.05) {
@@ -235,7 +235,7 @@ console.log('\n=== 1. Exact shape + full-rotation raycasts (vs three.js ground t
   check('cylinder: box-corner point (1.9, 3, 7.5) is AIR (old code: solid)', !pointInPart(cyl.part, 1.9, 3, 7.5));
   check('cylinder: axis point (0, 3, 7.5) is solid', pointInPart(cyl.part, 0, 3, 7.5));
   const wed = mkSpec(0, 2, 0, 8, 4, 8, 0, 0, 0, 'wedge');
-  check('wedge: point above the slope (0, 3.5, -2) is AIR (old code: solid — THE heart-attack bug)', !pointInPart(wed.part, 0, 3.5, -2));
+  check('wedge: point above the slope (0, 3.5, -2) is AIR (old code: solid - THE heart-attack bug)', !pointInPart(wed.part, 0, 3.5, -2));
   check('wedge: point under the slope (0, 0.5, 3) is solid', pointInPart(wed.part, 0, 0.5, 3));
   const rot = mkSpec(0, 3, 6, 8, 0.5, 4, -35, 20, 10, 'block');
   check('X-rotated slab: classification honors the tilt (spot check vs GT)', pointInPart(rot.part, 0, 3, 6) === gtInside(rot.spec, 0, 3, 6));
@@ -247,7 +247,7 @@ console.log('\n=== 2. THE WEDGE WALK-UP (report: "camera has a heart attack") ==
   // A ramp: wedge (8×4×8) at (0,2,0), slope rising toward +Z from y=0 at
   // z=-4 to y=4 at z=+4. The character walks up it; the chest rides 1.2
   // above the slope surface; the camera follows 12 studs behind
-  // (down-slope). The old code treated the wedge as a full box — the
+  // (down-slope). The old code treated the wedge as a full box - the
   // chest→camera segment ran through the "box" above the slope and the
   // camera retracted violently at every step. The popper raycasts the
   // real prism: the air above the slope is air.
@@ -317,7 +317,7 @@ console.log('\n=== 4. Edges (report: "looking through walls at the edges") ===')
   // right corner rays at x=+0.35·aspect·tan(25°)=0.290: entry z=5.5 → 5.5-0.35
   check('wall crossing the near-plane box edge: HARD pop to ≈5.15 (no see-through)', near(d, 5.15, 0.03), `d=${d.toFixed(3)}`);
   // A wall entirely OUTSIDE the swept box (x≥0.45): no limit. Its depth
-  // stays ≥0.45 from the lens — frame-edge clipping Roblox accepts, but
+  // stays ≥0.45 from the lens - frame-edge clipping Roblox accepts, but
   // never inside the near plane.
   const far = mkSpec(0.5, 3, 10, 0.1, 6, 9, 0, 0, 0, 'block'); // x∈[0.45,0.55]
   const p2 = new CameraPopper();
@@ -389,7 +389,7 @@ console.log('\n=== 7. Rotated parts through compute() ===');
   const e = expect([rw.spec], 0, 3, 0, [0, 0, 1], 12);
   check(`rotY 45° wall: dist ≈ ${e.toFixed(2)} (GT min-corner)`, near(d, e, 0.05), `d=${d.toFixed(3)} expected=${e.toFixed(3)}`);
   check('rotY 45° wall actually retracts (entry < 12)', d < 11);
-  // X-tilted slab — the rotation state the OLD code ignored entirely
+  // X-tilted slab - the rotation state the OLD code ignored entirely
   // (rotY-only): unrotated it misses the corner rays; tilted -35° it
   // dips into them.
   const tilt = mkSpec(0, 3.8, 6, 8, 0.5, 4, -35, 0, 0, 'block');
@@ -430,7 +430,7 @@ console.log('\n=== 8. First person (eye pressed into a wall) ===');
   const d = p.compute(0, 3, 0, fx / fl, fy / fl, fz / fl, fl, FOV, ASPECT, parts, 0, 0, 0, DEFAULT_SCALE);
   const camZ = (fz / fl) * d;
   check('FP eye inside the wall pulls back (dist < 1.4 of 1.69)', d < 1.4, `d=${d.toFixed(3)}`);
-  check('FP camera ends IN FRONT of the wall face (z < 0.5 — no see-through)', camZ < 0.5, `camZ=${camZ.toFixed(3)}`);
+  check('FP camera ends IN FRONT of the wall face (z < 0.5 - no see-through)', camZ < 0.5, `camZ=${camZ.toFixed(3)}`);
   check('FP camera keeps a sane distance (dist > 0.4)', d > 0.4, `d=${d.toFixed(3)}`);
 }
 

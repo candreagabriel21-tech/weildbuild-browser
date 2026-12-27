@@ -1,5 +1,5 @@
 /**
- * verify-physics-rapier.ts — pass 28: the behavioral proof of the Rapier
+ * verify-physics-rapier.ts - pass 28: the behavioral proof of the Rapier
  * port. Drives the REAL PhysicsWorld (src/lib/game-engine/physics.ts)
  * headless in Node, exactly the way the studio viewports and the server's
  * world-runtime do: addBody/addTerrain/addCharacterBody, step(), the
@@ -27,7 +27,7 @@ let pass = 0, fail = 0;
 const failures: string[] = [];
 function check(name: string, ok: boolean, detail?: string) {
   if (ok) { pass++; console.log(`  ✓ ${name}`); }
-  else { fail++; failures.push(name); console.log(`  ✗ ${name}${detail ? ' — ' + detail : ''}`); }
+  else { fail++; failures.push(name); console.log(`  ✗ ${name}${detail ? ' - ' + detail : ''}`); }
 }
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
@@ -470,7 +470,7 @@ async function main() {
     check('determinism: two identically-driven worlds agree bit-exactly', a === b);
   }
 
-  console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed — PhysicsWorld (Rapier)`);
+  console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed - PhysicsWorld (Rapier)`);
   if (fail > 0) {
     console.log('FAILURES:\n' + failures.map((f) => `  - ${f}`).join('\n'));
     process.exit(1);

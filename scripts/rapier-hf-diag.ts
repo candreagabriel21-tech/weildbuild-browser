@@ -15,14 +15,14 @@ async function main() {
     body,
   );
 
-  // Collider AABB — ground truth of where the field lives.
+  // Collider AABB - ground truth of where the field lives.
   try {
     const aabb = (collider as any).aabb ? (collider as any).aabb() : (collider as any).computeAABB();
     console.log('collider AABB:', JSON.stringify(aabb));
   } catch (e) { console.log('AABB call failed:', (e as Error).message); }
 
-  // Raycast a grid from y=+50 downward — BEFORE any step...
-  console.log('— before any step —');
+  // Raycast a grid from y=+50 downward - BEFORE any step...
+  console.log('- before any step -');
   for (const [x, z] of [[0, 0], [5, 0], [10, 0], [20, 0]] as const) {
     const ray = new RAPIER.Ray({ x, y: 50, z }, { x: 0, y: -1, z: 0 });
     const hit = w.castRay(ray, 200, true);
@@ -32,7 +32,7 @@ async function main() {
 
   // ...then again AFTER one step (query pipeline refresh).
   w.step();
-  console.log('— after one step —');
+  console.log('- after one step -');
   for (const [x, z] of [[0, 0], [5, 0], [10, 0], [20, 0], [0, 10], [0, -10], [-20, 0]] as const) {
     const ray = new RAPIER.Ray({ x, y: 50, z }, { x: 0, y: -1, z: 0 });
     const hit = w.castRay(ray, 200, true);

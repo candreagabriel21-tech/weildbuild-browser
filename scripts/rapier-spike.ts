@@ -1,12 +1,12 @@
 /**
- * rapier-spike.ts — pass 27, Rapier phase 1: headless proof that
+ * rapier-spike.ts - pass 27, Rapier phase 1: headless proof that
  * @dimforge/rapier3d-compat (WASM, base64-inlined) can replace cannon-es
  * on BOTH hosts that share src/lib/game-engine/physics.ts:
  *
- *   • the browser (Next.js client) — the compat package needs no
+ *   • the browser (Next.js client) - the compat package needs no
  *     wasm-loader config,
  *   • the server's world-runtime worker (Node, bundled by esbuild and
- *     run in a worker_thread) — proven here by running under tsx/Node,
+ *     run in a worker_thread) - proven here by running under tsx/Node,
  *     and separately by bundling this exact script with esbuild and
  *     executing the bundle.
  *
@@ -25,14 +25,14 @@ let pass = 0, fail = 0;
 const failures: string[] = [];
 function check(name: string, ok: boolean, detail?: string) {
   if (ok) { pass++; console.log(`  ✓ ${name}`); }
-  else { fail++; failures.push(name); console.log(`  ✗ ${name}${detail ? ' — ' + detail : ''}`); }
+  else { fail++; failures.push(name); console.log(`  ✗ ${name}${detail ? ' - ' + detail : ''}`); }
 }
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
 async function main() {
   const t0 = Date.now();
   await RAPIER.init();
-  check(`RAPIER.init() in Node (${Date.now() - t0} ms, wasm is base64-inlined — no file, no loader config)`, true);
+  check(`RAPIER.init() in Node (${Date.now() - t0} ms, wasm is base64-inlined - no file, no loader config)`, true);
 
   // ── The world, with WeildBuild's gravity ──
   const world = new RAPIER.World({ x: 0, y: -35, z: 0 });
@@ -40,7 +40,7 @@ async function main() {
 
   // ── Static ground + a falling dynamic box (addBody analog) ──
   // PORTING NOTE: Rapier colliders are SILENT about contacts unless you
-  // opt in per collider — cannon-es fired events on every body. The
+  // opt in per collider - cannon-es fired events on every body. The
   // port must setActiveEvents(COLLISION_EVENTS) on the colliders that
   // back when_touched rules (or on everything, if the cost allows).
   const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0));
@@ -96,16 +96,16 @@ async function main() {
   for (let i = 0; i < 120; i++) world.step(events);
   check('sphere/cylinder/wedge all settled on the ground', [sphere, cyl].every((b) => b.translation().y < 3));
 
-  // ── Heightfield (terrain) — ISOLATED world: two overlapping static
+  // ── Heightfield (terrain) - ISOLATED world: two overlapping static
   //    colliders (field + ground cuboid) violently eject dynamic bodies
   //    at their seam; the first version of this test did exactly that
   //    and shot the ball to y=-79. PORTING NOTES:
   //    • scale = HALF-extents along x/z; heights are multiplied by
-  //      scale.y (cannon's Heightfield stores a matrix + elementSize —
+  //      scale.y (cannon's Heightfield stores a matrix + elementSize -
   //      addTerrain() must convert, and Rapier's row/col order is its
   //      own, NOT three.js/cannon order),
   //    • raycasts against a just-added heightfield miss until the query
-  //      pipeline refreshes — i.e. after one world.step(). The ground
+  //      pipeline refreshes - i.e. after one world.step(). The ground
   //      probes in the port run inside step(), so they're safe, but any
   //      pre-step raycast (spawn placement) must step once first. ──
   {
@@ -130,7 +130,7 @@ async function main() {
     // BUMPY (heights 1..5 across the field), so the ball rests wherever
     // it lands: assert it is above the field's lowest point with a
     // LANDED velocity (free fall at 1 s would be y ≈ -8, vy ≈ -35).
-    // Later it correctly rolls down the slope and off the edge — this
+    // Later it correctly rolls down the slope and off the edge - this
     // isolated world has no floor, so we assert the CATCH, not the rest.
     for (let i = 0; i < 60; i++) hfWorld.step();
     const hfY = hfBall.translation().y;
@@ -168,7 +168,7 @@ async function main() {
     check('joint motor spins the arm (hinge motor works)', Math.abs(arm.translation().y - y0) > 0.2 || Math.abs(arm.rotation().z) > 0.2);
   }
 
-  // ── Raycast (the character ground probe) — cast where nothing blocks:
+  // ── Raycast (the character ground probe) - cast where nothing blocks:
   //    the box/sphere/cylinder/wedge all sit near x=0..15, so probe
   //    (2.5, 5, 2.5) → ground top at y=0 → distance 5. ──
   const ray = new RAPIER.Ray({ x: 2.5, y: 5, z: 2.5 }, { x: 0, y: -1, z: 0 });
@@ -184,7 +184,7 @@ async function main() {
     w.createCollider(RAPIER.ColliderDesc.cuboid(50, 0.5, 50), g);
     const ids: Array<[number, number, number]> = [];
     for (let i = 0; i < 10; i++) {
-      // PORTING NOTE: 0.21 desc setters are inconsistent — setLinvel
+      // PORTING NOTE: 0.21 desc setters are inconsistent - setLinvel
       // takes scalars, setAngvel takes ONE vector object.
       const b = w.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic().setTranslation(i * 2 - 10, 20 + i, 0)
@@ -221,7 +221,7 @@ async function main() {
   }
 
   const ver = typeof RAPIER.version === 'function' ? RAPIER.version() : 'unknown';
-  console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed — rapier3d-compat ${ver}`);
+  console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed - rapier3d-compat ${ver}`);
   if (fail > 0) { console.log('FAILURES:\n' + failures.map((f) => `  - ${f}`).join('\n')); process.exit(1); }
 }
 

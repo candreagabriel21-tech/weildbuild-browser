@@ -90,8 +90,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // ─── v1.0.1: in-game DM chat pop-up ───
   // Click a player in the Players panel and a TINY chat card opens on
   // top of the game - text them without leaving. Uses the exact same DM
-  // pipeline as the friends view (GET/POST /friends), so the conversation
-  // continues seamlessly on both screens.
+  // pipeline as the friends view (GET/POST /friends), so both screens
+  // show the same conversation.
   const [dmChatWith, setDmChatWith] = useState<string | null>(null);
   const [dmMessages, setDmMessages] = useState<{ from?: string; sender?: string; to?: string; content: string; timestamp?: string }[]>([]);
   const [dmInput, setDmInput] = useState("");
@@ -729,8 +729,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   //      rules/variables, positions) or skipped (a FRESH instance whose
   //      published state is the truth - nothing to sync).
   // A 15 s give-up timer protects against a dead or slow-waking host:
-  // movement is client-owned (v6.2.6), so falling back to solo play is
-  // seamless and the world simply syncs whenever the server comes alive.
+  // movement is client-owned (v6.2.6), so the fallback to solo play is
+  // smooth: the world syncs whenever the server comes alive.
   const [rosterSeen, setRosterSeen] = useState(false);
   const [selfSeen, setSelfSeen] = useState(false);
   const [worldSyncPhase, setWorldSyncPhase] = useState<"waiting" | "syncing" | "done" | "fresh">("waiting");
@@ -1405,8 +1405,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // "until the player fully loads the server": connected + roster + our
   // own entry + the live world state synced (or skipped on a fresh
   // instance). The 15 s give-up timer keeps a dead/waking host from
-  // bricking the game (movement is client-owned, so solo fallback is
-  // seamless and the world syncs whenever the server arrives).
+  // bricking the game (movement is client-owned, so the solo fallback
+  // is smooth and the world syncs whenever the server arrives).
   const handshakeDone =
     serverStatus === "connected" && rosterSeen && selfSeen &&
     (worldSyncPhase === "done" || worldSyncPhase === "fresh");

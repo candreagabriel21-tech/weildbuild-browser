@@ -1,4 +1,4 @@
-# WeildBuild v7.6 — StarterUI 2D elements, brighter editor, undo fix
+# WeildBuild v7.6 - StarterUI 2D elements, brighter editor, undo fix
 
 ## 1. UI parts are now real 2D screen elements (StarterUI)
 
@@ -8,7 +8,7 @@
   element over the viewport.
 - **Move and resize in 2D**: drag the element to move it, drag the
   corner handle to resize (one undo entry per drag, like gizmo drags).
-  Click to select — the selection syncs with the explorer and the
+  Click to select - the selection syncs with the explorer and the
   properties panel.
 - **Text field**: under the Name field in Properties there is now a
   **Text** field that changes what the element displays.
@@ -18,7 +18,7 @@
   with the window. They are skipped everywhere 3D matters: the world
   renderers, physics bodies and the click-to-place ghost.
 - **Play mode works**: buttons are live in Test Play and in published
-  games — a click runs the same pipeline as a 3D part click (WeildCode
+  games - a click runs the same pipeline as a 3D part click (WeildCode
   `when_clicked` rules + WeLua `welu.onClick`). See the Tower Sword
   Fight file for a working weapon HUD built entirely from StarterUI.
 
@@ -36,7 +36,7 @@ The undo snapshot only carried objects and joints, so deleting an
 inventory item could never be undone. The snapshot now carries the
 inventory and the hotbar too, and deleting / renaming an inventory item
 or changing a hotbar slot pushes an undo entry (UI element deletions
-always did — they are parts).
+always did - they are parts).
 
 ## Verification
 

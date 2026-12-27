@@ -1,11 +1,11 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — GitHub version source
+// WeildBuild - GitHub version source
 // ═══════════════════════════════════════════════════════════
 // Fetches `wb-version.json` from the GitHub repository and parses
 // the version out of it. This is the ONLY network call the checker
-// makes — every two minutes while calm, every minute in panic, every
+// makes - every two minutes while calm, every minute in panic, every
 // five minutes when delayed.
 //
 // Repository:
@@ -14,13 +14,13 @@
 // We fetch the RAW file (not the API), so no GitHub token is needed
 // and no rate limit applies. The raw host is jsdelivr-backed on a
 // CDN, which is fast and cheap; if it ever 404s we fall back to the
-// raw.githubusercontent.com host (and then to the GitHub UI HTML —
+// raw.githubusercontent.com host (and then to the GitHub UI HTML -
 // not parsed, just used to detect "is the repo up at all").
 //
 // Timeouts:
 //   - Connect + first byte:  2 minutes max (the spec's "server
 //                            answered too late" threshold).
-//   - The whole fetch never exceeds this — fetch + AbortController
+//   - The whole fetch never exceeds this - fetch + AbortController
 //     enforces it.
 //
 // Failure modes are translated into UpdaterError so the caller can
@@ -65,7 +65,7 @@ export interface RemoteVersionInfo {
 
 /**
  * Fetch and parse `wb-version.json` from GitHub. Throws UpdaterError
- * on any failure. Never throws synchronously — the caller can wrap
+ * on any failure. Never throws synchronously - the caller can wrap
  * the await in a try/catch.
  */
 export async function fetchRemoteVersion(signal?: AbortSignal): Promise<RemoteVersionInfo> {
@@ -107,7 +107,7 @@ export async function fetchRemoteVersion(signal?: AbortSignal): Promise<RemoteVe
         // Network-level error (DNS, TLS, abort). Try the next mirror.
         lastErr = e;
         if (ctrl.signal.aborted && !(signal && signal.aborted)) {
-          // Our OWN 2-minute timeout fired — this is "answered too late".
+          // Our OWN 2-minute timeout fired - this is "answered too late".
           throw ERR_SERVER_TIMEOUT();
         }
         continue;

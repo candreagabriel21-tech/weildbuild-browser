@@ -1,13 +1,13 @@
 /**
  * Quick behavioral smoke test for the pass-26.1 store additions:
  * naming, reparenting, tree reordering, snap-unit persistence clamp.
- * (The full verifier gets these folded in next — this is the scratch run.)
+ * (The full verifier gets these folded in next - this is the scratch run.)
  */
 import { useStudioStore, nextObjectName, stripObjectNameSuffix, rootOrderOf } from '../src/lib/studio-store';
 
 let fail = 0;
 const check = (name: string, ok: boolean, detail?: string) => {
-  console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ' — ' + (detail ?? '')}`);
+  console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ' - ' + (detail ?? '')}`);
   if (!ok) fail++;
 };
 

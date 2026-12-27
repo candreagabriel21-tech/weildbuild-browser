@@ -43,7 +43,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ==================== shadcn BASE TOKENS — Tk flavor ====================
+/* ==================== shadcn BASE TOKENS - Tk flavor ====================
    WeBuild merge (v2.1): the whole app is reskinned to the WeBuild HTML
    look - a 1:1 Tk/Tkinter-style "old internet" theme (the style of the
    original WeBuild 0.0.4 desktop app). Square corners, beveled raised /

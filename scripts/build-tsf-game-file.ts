@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════
-// build-tsf-game-file.ts — Tower Sword Fight as an importable studio file
+// build-tsf-game-file.ts - Tower Sword Fight as an importable studio file
 // ═══════════════════════════════════════════════════════════════════
 // Builds a StudioProjectState from the embedded TSF arena + the five TSF
 // weapon models (as display groups on pedestals AND as player-inventory
@@ -9,7 +9,7 @@
 //
 // WHAT THIS FILE IS: the complete ARENA + weapons + weapon HUD.
 // WHAT IT IS NOT: the embedded game MODE (NPC AI, sword hit detection,
-// bazooka rockets, grappling physics, HUD, music) — that lives in code
+// bazooka rockets, grappling physics, HUD, music) - that lives in code
 // behind the game DB's game_mode flag and cannot be expressed by studio
 // tools. See README-TSF-game-file.md next to the output.
 //
@@ -32,7 +32,7 @@ const spawns = state.objects.filter(
   (o): o is StudioPart => 'type' in o && o.type === 'Spawn' && SPAWN_NAMES.includes(o.name),
 );
 if (spawns.length !== 4) {
-  console.error(`expected 4 named spawns, found ${spawns.length} — aborting`);
+  console.error(`expected 4 named spawns, found ${spawns.length} - aborting`);
   process.exit(1);
 }
 const center = spawns.reduce(

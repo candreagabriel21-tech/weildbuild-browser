@@ -1,7 +1,7 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — Version parser + comparator
+// WeildBuild - Version parser + comparator
 // ═══════════════════════════════════════════════════════════
 // Parses the contents of `wb-version.json` and compares two
 // versions the same way the existing version-gate code does
@@ -37,7 +37,7 @@ export function parseVersionFile(text: string): string {
     const j = JSON.parse(text);
     if (j && typeof j.version === "string") return cleanVersion(j.version);
   } catch {
-    // not JSON — fall through to the bare-string fallback
+    // not JSON - fall through to the bare-string fallback
   }
 
   // 3) Bare quoted version: "1.0.0"

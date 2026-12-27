@@ -5,7 +5,7 @@ updates from GitHub, how the calm/panic/delayed scheduler works, what
 every error code means, and exactly what the maintainer needs to do to
 ship a new release.
 
-> Scope: cross-platform — the same UI + state machine + version-check
+> Scope: cross-platform - the same UI + state machine + version-check
 > run in the browser (Vercel deploy), inside the Tauri desktop app,
 > and inside the Capacitor mobile shell. The actual file replacement
 > is only possible in the desktop app; the web build runs a faithful
@@ -84,7 +84,7 @@ prevents the "opening the app + the 2-min timer both fire at once"
 double-check.
 
 The check never blocks the user and never throws a UI on a check
-failure — a network blip just flips the cadence to panic and keeps
+failure - a network blip just flips the cadence to panic and keeps
 hunting. Only the install flow surfaces errors.
 
 ---
@@ -108,7 +108,7 @@ existing server-gate code does.
 The file is committed to the repo root and served by GitHub raw / jsDelivr.
 `scripts/sync-version.mjs` writes it on every build, so the only
 action needed to ship a new version is to bump `package.json` and run
-`npm run build` (or `dev`) — the script writes
+`npm run build` (or `dev`) - the script writes
 `public/wb-version.json` for you. **You must commit and push it.**
 
 ---
@@ -156,7 +156,7 @@ check doesn't lock the user into the launch variant forever).
 
 Anywhere. The card lives in the root layout at z-index `108`, above the
 announcement letter (z-`105`) and the notification cards, below the
-moderation/connection pop-ups (z-`110`) — a warning or ban still wins
+moderation/connection pop-ups (z-`110`) - a warning or ban still wins
 the screen. The pop-up is *not* shown when the user is in a game or
 the studio editor; it waits until they leave.
 
@@ -167,11 +167,11 @@ the studio editor; it waits until they leave.
 The installer runs five steps in order, each visible for at least
 0.5 s:
 
-1. **Estimating update size: <size>** — sums the file sizes in the manifest.
-2. **Estimating available user storage: <size>** — uses `navigator.storage.estimate()` (falls back to 4 GB if unavailable).
-3. **Checking if user has enough storage: <have> / <need>** — throws `UPD-003` if not enough.
-4. **Updating: <file>** — fetches each file in turn.
-5. **Installing: <file>** — writes each file in turn.
+1. **Estimating update size: <size>** - sums the file sizes in the manifest.
+2. **Estimating available user storage: <size>** - uses `navigator.storage.estimate()` (falls back to 4 GB if unavailable).
+3. **Checking if user has enough storage: <have> / <need>** - throws `UPD-003` if not enough.
+4. **Updating: <file>** - fetches each file in turn.
+5. **Installing: <file>** - writes each file in turn.
 
 The blue progress bar is a single solid line that grows left → right,
 with a subtle white highlight that travels along it (so a near-full bar
@@ -224,7 +224,7 @@ rest are counted as `and N more`. So
 For a web-only release:
 
 1. Bump `package.json` `version` to the new number (e.g. `1.2.0`).
-2. Run `npm run build` — `scripts/sync-version.mjs` writes:
+2. Run `npm run build` - `scripts/sync-version.mjs` writes:
    - `public/wb-version.json` (the file clients poll)
    - `public/splashscreen.html` (the version label)
    - `src-tauri/tauri.conf.json`
@@ -281,7 +281,7 @@ For a desktop release (the actual file replacement):
 ## 8. How the live version stays in sync
 
 `APP_VERSION_DISPLAY` (in `src/lib/server-config.ts`) used to be a
-hardcoded `"1.0.0"` — an artifact of older trials. It now reads
+hardcoded `"1.0.0"` - an artifact of older trials. It now reads
 `pkg.version` directly, so the splash screen, Settings page, studio
 status bar and the server-gate banner all show the SAME number, and
 `sync-version.mjs` keeps that number stamped everywhere.
@@ -295,7 +295,7 @@ const liveVersion = useUpdater((s) => s.liveVersion) || APP_VERSION_DISPLAY;
 
 `SettingsView` and `StudioLayout` both do this, so the moment the
 install card flips to **Success!** the version they show jumps to the
-new number — even before the user clicks **Restart**.
+new number - even before the user clicks **Restart**.
 
 ---
 
@@ -306,18 +306,18 @@ end-to-end in the browser:
 
 1. Bump `package.json` `version` to something LOWER than what you'll
    push to the repo (e.g. `0.9.0` locally).
-2. `npm run dev` — `sync-version.mjs` writes `public/wb-version.json`
+2. `npm run dev` - `sync-version.mjs` writes `public/wb-version.json`
    with `0.9.0`, but the GitHub repo still has the real `1.1.0`. The
    updater sees `1.1.0 > 0.9.0` and prompts.
-3. Click **Install now** — the mock installer runs through all five
+3. Click **Install now** - the mock installer runs through all five
    steps with the blue bar, then plays `install_success.mp3`.
-4. Click **Restart later** — the version shown in Settings / the
+4. Click **Restart later** - the version shown in Settings / the
    studio bar jumps to `1.1.0` immediately, no reload needed.
 
 To test the launch-context variant, just refresh the page while the
-local version is below the remote one — the boot check fires the
+local version is below the remote one - the boot check fires the
 prompt in launch context (only the green button is shown).
 
 To test the pop-up gate, trigger an announcement letter (the admin
-panel sends one) while the update card is open — the letter appears
+panel sends one) while the update card is open - the letter appears
 only after the update card closes.

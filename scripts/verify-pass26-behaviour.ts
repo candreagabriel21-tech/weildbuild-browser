@@ -1,5 +1,5 @@
 /**
- * verify-pass26-behaviour.ts — the behavioural half of pass 26's proof:
+ * verify-pass26-behaviour.ts - the behavioural half of pass 26's proof:
  * the pure helpers (top-most selection, tree repair, auto-save slot
  * rotation, the sky lighting model), the REAL studio store driven through
  * copy/dupe/paste/delete and the play-mode clock snapshot, and the
@@ -20,7 +20,7 @@ let pass = 0, fail = 0;
 const failures: string[] = [];
 function check(name: string, ok: boolean, detail?: string) {
   if (ok) { pass++; console.log(`  ✓ ${name}`); }
-  else { fail++; failures.push(`${name}${detail ? ` — ${detail}` : ''}`); console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`); }
+  else { fail++; failures.push(`${name}${detail ? ` - ${detail}` : ''}`); console.log(`  ✗ ${name}${detail ? ` - ${detail}` : ''}`); }
 }
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
@@ -69,7 +69,7 @@ console.log('\n=== 1. Pure helpers: top-most selection + tree repair ===');
   {
     const m = objs();
     // part claims a parent that never listed it (invisible to the explorer,
-    // still rendered — the exact ghost report).
+    // still rendered - the exact ghost report).
     m.set('p0', { ...m.get('p0')!, parentId: 'modelA' });
     const r = repairObjectTreeData(m);
     check('unlisted child becomes top-level (visible again)', r.get('p0')!.parentId === null);
@@ -126,7 +126,7 @@ console.log('\n=== 2. The REAL store: copy / dupe / paste a group (+ its child) 
     return null;
   };
 
-  // ── duplicate [group + its own child] — the old code produced a loose
+  // ── duplicate [group + its own child] - the old code produced a loose
   //    ungrouped extra copy of the child. ──
   setup();
   store.setState({ selectedIds: ['modelA', 'p1'] } as any);
@@ -140,7 +140,7 @@ console.log('\n=== 2. The REAL store: copy / dupe / paste a group (+ its child) 
     check('dupe [group + child]: tree is consistent', isConsistent() === null, isConsistent() || '');
   }
 
-  // ── copy [group + its own child] then paste — the clipboard must hold
+  // ── copy [group + its own child] then paste - the clipboard must hold
   //    each object once and the pasted tree must be consistent. ──
   setup();
   store.setState({ selectedIds: ['modelA', 'p1'] } as any);
@@ -171,7 +171,7 @@ console.log('\n=== 2. The REAL store: copy / dupe / paste a group (+ its child) 
   store.getState().duplicateSelected();
   {
     const s = store.getState();
-    // NOTE: cloned parts carry a (truthy) empty children array — filter
+    // NOTE: cloned parts carry a (truthy) empty children array - filter
     // by "is a model" (has children, is not a part). A nested dupe
     // legitimately produces TWO new models: the outer clone and the inner
     // one, cloned exactly once each.

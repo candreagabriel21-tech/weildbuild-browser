@@ -98,7 +98,7 @@ function tokenize(src: string): Tok[] | null {
       i = j;
       continue;
     }
-    // operators — `**` must be checked BEFORE the single `*`,
+    // operators - `**` must be checked BEFORE the single `*`,
     // otherwise `2 ** 10` tokenizes as `2 * * 10` (two single-stars)
     // and the parser rejects it.
     if (c === "*" && src[i + 1] === "*") { toks.push({ t: "op", v: "**" }); i += 2; continue; }
@@ -141,7 +141,7 @@ function parse(toks: Tok[]): (() => number) | null {
   function parseAdd(): (() => number) | null {
     let left = parseMul();
     if (!left) return null;
-    while (peek()?.t === "op" && (peek()!.v === "+" || peek()!.v === "-")) {
+    while (peek()?.t === "op" && ((peek()! as { t: "op"; v: string }).v === "+" || (peek()! as { t: "op"; v: string }).v === "-")) {
       const op = (eat() as { v: string }).v;
       const right = parseMul();
       if (!right) return null;
@@ -154,7 +154,7 @@ function parse(toks: Tok[]): (() => number) | null {
   function parseMul(): (() => number) | null {
     let left = parsePow();
     if (!left) return null;
-    while (peek()?.t === "op" && (peek()!.v === "*" || peek()!.v === "/" || peek()!.v === "%")) {
+    while (peek()?.t === "op" && ((peek()! as { t: "op"; v: string }).v === "*" || (peek()! as { t: "op"; v: string }).v === "/" || (peek()! as { t: "op"; v: string }).v === "%")) {
       const op = (eat() as { v: string }).v;
       const right = parsePow();
       if (!right) return null;
@@ -168,7 +168,7 @@ function parse(toks: Tok[]): (() => number) | null {
   function parsePow(): (() => number) | null {
     const left = parseUnary();
     if (!left) return null;
-    if (peek()?.t === "op" && peek()!.v === "**") {
+    if (peek()?.t === "op" && (peek()! as { t: "op"; v: string }).v === "**") {
       eat();
       const right = parsePow(); // right-assoc
       if (!right) return null;
@@ -178,7 +178,7 @@ function parse(toks: Tok[]): (() => number) | null {
     return left;
   }
   function parseUnary(): (() => number) | null {
-    if (peek()?.t === "op" && (peek()!.v === "-" || peek()!.v === "+")) {
+    if (peek()?.t === "op" && ((peek()! as { t: "op"; v: string }).v === "-" || (peek()! as { t: "op"; v: string }).v === "+")) {
       const op = (eat() as { v: string }).v;
       const inner = parseUnary();
       if (!inner) return null;
@@ -220,7 +220,7 @@ function parse(toks: Tok[]): (() => number) | null {
           if (!first) return null;
           argClosures.push(first);
           // Parse additional arguments, each preceded by a comma.
-          // Use peek() to check, eat() only when it IS a comma —
+          // Use peek() to check, eat() only when it IS a comma -
           // the old `while (eat() ...)` form consumed the `)` too
           // and the rparen check below failed.
           while (peek()?.t === "comma") {
@@ -238,7 +238,7 @@ function parse(toks: Tok[]): (() => number) | null {
           return fn(args);
         };
       }
-      // bare identifier — reject. The old `new Function` path
+      // bare identifier - reject. The old `new Function` path
       // would have returned NaN for an unknown var (which was
       // already substituted away by replaceWordToken). Here we
       // return null so evalExpression falls back to 0/null.

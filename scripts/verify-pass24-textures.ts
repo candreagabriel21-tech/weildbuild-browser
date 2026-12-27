@@ -1,5 +1,5 @@
 /**
- * verify-pass24-textures.ts — numerical proof that the pass-24 texture
+ * verify-pass24-textures.ts - numerical proof that the pass-24 texture
  * reduction does what the owner asked: "the texture should be the part's
  * color + texture, not the original color".
  *
@@ -45,7 +45,7 @@ let pass = 0, fail = 0;
 const failures: string[] = [];
 function check(name: string, ok: boolean, detail?: string) {
   if (ok) { pass++; console.log(`  ✓ ${name}`); }
-  else { fail++; failures.push(name); console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`); }
+  else { fail++; failures.push(name); console.log(`  ✗ ${name}${detail ? ` - ${detail}` : ''}`); }
 }
 
 console.log('\n=== A. detailRemap unit checks ===');
@@ -112,7 +112,7 @@ for (const s of names) {
   // The UNCLAMPED remap is mean-preserving by construction (mean of
   // 1+S*(l-mean)/mean over the image = 1); the [0.6,1.4] band clamp
   // legitimately pulls bright-tailed sets (ice speculars, magma cracks,
-  // brick mortar — 15-20% of texels above 1.4) down toward the band. So
+  // brick mortar - 15-20% of texels above 1.4) down toward the band. So
   // the correct invariant is: clamped mean stays INSIDE the band, close
   // enough to 1 that the part colour still dominates (no set averages
   // dark or washed out). 0.9 is comfortably inside [0.6,1.4] and only
@@ -122,7 +122,7 @@ for (const s of names) {
 }
 check(`every set's mean detail in [0.9, 1.1] (part colour dominates; clamp-corrected)`, names.every(s => stats[s].mean_detail >= 0.9 - 1e-9 && stats[s].mean_detail <= 1.1 + 1e-9));
 check('every texel in every set stays in [0.6, 1.4]', badBand === 0, `bad=${badBand}`);
-// The owner's specific complaint — grass must no longer be green:
+// The owner's specific complaint - grass must no longer be green:
 check('grass detail: mean ≈ 1, band respected', Math.abs((stats['grass']?.mean_detail ?? 9) - 1) <= 0.05 && (stats['grass']?.in_band ?? false));
 
 console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed`);

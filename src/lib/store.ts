@@ -62,6 +62,13 @@ export interface UserData {
    * Signing out deletes the account and every trace of it server-side.
    */
   is_guest?: boolean;
+  /**
+   * v1.2.2: LOCAL DEV ACCOUNT (the /devacc page). True when the user was
+   * created on this machine only: nothing is ever sent to any server, so
+   * developers can poke around without touching the real platform.
+   * Dev accounts carry is_guest too, so every guest restriction applies.
+   */
+  is_dev?: boolean;
 }
 
 /**
@@ -186,6 +193,10 @@ export interface NotificationData {
   title?: string;
   /** v1.9.3: the announcement category (WeildBuild Update, Notice, custom text, ...). */
   category?: string;
+  /** v1.2.2: game invites persist the game + session they point at, so the
+   *  inbox row can show a Join button that lands in the inviter's room. */
+  gameId?: string;
+  instanceId?: string;
   message: string;
   from?: string;
   read: boolean;
@@ -193,7 +204,7 @@ export interface NotificationData {
 }
 
 // ==================== VIEW TYPE ====================
-export type View = "lobby" | "avatar" | "notifications" | "friends" | "social" | "shop" | "inventory" | "settings" | "profile" | "create" | "admin" | "vote";
+export type View = "lobby" | "avatar" | "notifications" | "friends" | "social" | "shop" | "inventory" | "settings" | "profile" | "create" | "admin";
 
 // ==================== SECURE API FETCH ====================
 // All requests go to the official WeildBuild Main Server (see
@@ -378,6 +389,77 @@ function loadUserFromLocal(): UserData | null {
   }
 }
 
+// ==================== LOCAL DEV ACCOUNTS (/devacc) ====================
+// A developer account lives ONLY in this browser's localStorage. Creating
+// one, using one and deleting one never sends a single request to any
+// server, which is the whole point: you can run WeildBuild locally (or on
+// the live site) and stay completely off the platform's accounts database.
+
+const DEV_KEY = "weildbuild_dev";
+
+interface DevAccount {
+  username: string;
+  created: string;
+}
+
+function loadDevAccount(): DevAccount | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(DEV_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && typeof parsed.username === "string") return parsed as DevAccount;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveDevAccount(account: DevAccount) {
+  if (typeof window === "undefined") return;
+  try { localStorage.setItem(DEV_KEY, JSON.stringify(account)); } catch {}
+}
+
+function clearDevAccount() {
+  if (typeof window === "undefined") return;
+  try { localStorage.removeItem(DEV_KEY); } catch {}
+}
+
+/** True while a local dev account (from /devacc) is signed in. The auth
+ *  store checks this BEFORE every server call so a dev session never
+ *  touches the network. */
+export function isDevModeActive(): boolean {
+  const dev = loadDevAccount();
+  if (!dev) return false;
+  const cached = loadUserFromLocal();
+  return !!cached?.is_dev && cached.username === dev.username;
+}
+
+/** Build the profile a dev account starts with. is_guest stays true so all
+ *  server-write paths stay disabled client-side; the dev page explains why. */
+function buildDevUser(username: string): UserData {
+  const now = new Date().toISOString();
+  return {
+    username,
+    avatar: { skin: "#f5f0e6", face: "FACE-1", shirt: "SHIRT-9", left_leg: "PANTS-2", right_leg: "PANTS-2" },
+    webuy: 0,
+    items_owned: ["FACE-1", "SHIRT-9", "PANTS-2"],
+    friends: [],
+    friend_requests: [],
+    sent_requests: [],
+    description: "Local developer account",
+    admin_role: "none",
+    banned: { is_banned: false, reason: "" },
+    created: now,
+    last_login: now,
+    notifications: [],
+    blocked_users: [],
+    visual_settings: { dark_mode: true, ui_scale: 1, animations: true, reduce_motion: false },
+    is_guest: true,
+    is_dev: true,
+  };
+}
+
 function clearLocalUser() {
   if (typeof window === "undefined") return;
   try { localStorage.removeItem("weildbuild_user"); } catch {}
@@ -392,6 +474,9 @@ interface AuthState {
   /** v1.0 (r12): "Continue as Guest" - the server invents a Guest-NNNN
    * account + session and we log into it like any other user. */
   loginAsGuest: () => Promise<{ success: boolean; error?: string }>;
+  /** v1.2.2: create a LOCAL dev account (/devacc). Never talks to a
+   * server: the profile is built here and cached like any other user. */
+  loginAsDev: (username: string) => { success: boolean; error?: string };
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   /** v1.11.1 LATENCY FIX: one round-trip that returns version + user +
@@ -480,7 +565,31 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
   },
 
+  loginAsDev: (username) => {
+    // v1.2.2: /devacc. The name follows the same rules as registration but
+    // NOTHING is sent anywhere: no /auth call, no session ticket, no row in
+    // any database. The account exists only in this browser.
+    const clean = (username || "").trim();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(clean)) {
+      return { success: false, error: "Use 3 to 20 letters, numbers or underscores" };
+    }
+    const user = buildDevUser(clean);
+    saveDevAccount({ username: clean, created: user.created });
+    saveUserToLocal(user);
+    set({ user, isLoggedIn: true });
+    return { success: true };
+  },
+
   logout: async () => {
+    // v1.2.2: a dev account has no server session, so signing out is a
+    // purely local wipe (and must not hit /auth at all).
+    if (isDevModeActive()) {
+      clearDevAccount();
+      clearLocalUser();
+      clearSessionToken();
+      set({ user: null, isLoggedIn: false });
+      return;
+    }
     // Call logout API to clear session server-side
     try {
       await apiFetch("/auth", {
@@ -492,10 +601,18 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     clearLocalUser();
     clearSessionToken();
+    clearDevAccount();
     set({ user: null, isLoggedIn: false });
   },
 
   refreshUser: async () => {
+    // STEP 0: v1.2.2 dev accounts never touch the server. The cached dev
+    // profile IS the truth, so verifying it online would defeat the point.
+    if (isDevModeActive()) {
+      const devUser = loadUserFromLocal();
+      if (devUser) set({ user: devUser, isLoggedIn: true });
+      return;
+    }
     // STEP 1: Instantly restore from localStorage cache (avoids flash of logged-out state)
     const cachedUser = loadUserFromLocal();
     const savedToken = loadSessionToken();
@@ -580,7 +697,15 @@ export const useAuth = create<AuthState>((set, get) => ({
   // Returns the raw bootstrap response (or null if the endpoint was
   // unreachable and we fell back to refreshUser).
   bootstrap: async () => {
-    // STEP 1: instant cache restore (same as refreshUser — no flash).
+    // STEP 0: v1.2.2 dev accounts skip the server entirely. Games and items
+    // stay empty here; the /devacc page explains how to point the app at a
+    // locally running platform when you need real data.
+    if (isDevModeActive()) {
+      const devUser = loadUserFromLocal();
+      if (devUser) set({ user: devUser, isLoggedIn: true });
+      return null;
+    }
+    // STEP 1: instant cache restore (same as refreshUser - no flash).
     const cachedUser = loadUserFromLocal();
     const savedToken = loadSessionToken();
     if (cachedUser) {
@@ -610,7 +735,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       set({ user: boot.user, isLoggedIn: true });
     } else if (boot.authenticated === false) {
       // Server definitively says: no session. Mirror refreshUser's
-      // ghost-login fix — log out cleanly so writes don't silently 401.
+      // ghost-login fix - log out cleanly so writes don't silently 401.
       clearLocalUser();
       clearSessionToken();
       set({ user: null, isLoggedIn: false });
@@ -626,7 +751,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         }).catch(() => {});
       }
     } else {
-      // boot.user is null AND authenticated isn't false — ambiguous
+      // boot.user is null AND authenticated isn't false - ambiguous
       // (network blip during the user fetch). Keep cached user, let
       // the heartbeat verify later.
       if (cachedUser) set({ user: cachedUser, isLoggedIn: true });
@@ -644,10 +769,10 @@ export const useAuth = create<AuthState>((set, get) => ({
           gamesLoading: false,
         });
       } else {
-        // Section failed on the server — fall back to the legacy call.
+        // Section failed on the server - fall back to the legacy call.
         void gamesState.fetchGames();
       }
-    } catch { /* useGames not initialised yet — skip; legacy effect will run */ }
+    } catch { /* useGames not initialised yet - skip; legacy effect will run */ }
 
     try {
       const itemsState = useItems.getState();
@@ -660,7 +785,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       } else {
         void itemsState.fetchItems();
       }
-    } catch { /* same — fall through to legacy effect */ }
+    } catch { /* same - fall through to legacy effect */ }
 
     try {
       const notifState = useNotifications.getState();
@@ -975,6 +1100,8 @@ export const useNotifications = create<NotificationsState>((set) => ({
   loading: false,
 
   fetchNotifications: async (username) => {
+    // v1.2.2: dev accounts have no inbox anywhere - skip the read.
+    if (isDevModeActive()) return;
     set({ loading: true });
     try {
       const result = await apiFetch(`/notifications?username=${username}`);

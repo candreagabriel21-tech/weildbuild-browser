@@ -1,8 +1,8 @@
 /**
- * rapier-esbuild-test.mjs — pass 27, Rapier phase 1: prove the SERVER
+ * rapier-esbuild-test.mjs - pass 27, Rapier phase 1: prove the SERVER
  * bundling path can inline @dimforge/rapier3d-compat exactly the way
  * server/scripts/build-world-runtime.mjs inlines cannon-es today
- * (bundle: true, platform: node, format: cjs, everything inline — the
+ * (bundle: true, platform: node, format: cjs, everything inline - the
  * gamehost worker then requires the single file).
  *
  * Bundles a mini world-sim (init + world + bodies + step + assert) and

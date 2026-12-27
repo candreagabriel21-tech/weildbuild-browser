@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { type UserData, type GameData, type View, useGames } from "@/lib/store";
+import { type UserData, type GameData, type View, useGames, apiFetch } from "@/lib/store";
+import { API_URL } from "@/lib/server-config";
 import { playClickSound } from "@/lib/sounds";
 import { moderateText, isTextClean } from "./shared";
 import { AvatarIcon } from "./AvatarComponents";
@@ -14,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   Gamepad2, Users, Star, Play, Eye,
   Search, Sparkles, Hammer, Info, Calendar, User as UserIcon, RefreshCw,
-  Lock,
+  Lock, Hash, Copy, Check,
 } from "lucide-react";
 import {
   TOWER_SWORD_FIGHT_ARENA,
@@ -130,7 +131,7 @@ function recordedPreAdded(game: PreAddedGame): PreAddedGame {
 }
 
 // ==================== LOBBY VIEW ====================
-export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate }: { user: UserData; games: GameData[]; onPlayGame: (game: GameData) => void; onCreateGame: (game: Partial<GameData>) => Promise<GameData | null>; onOpenCreate: () => void }) {
+export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate }: { user: UserData; games: GameData[]; onPlayGame: (game: GameData, opts?: { instanceId?: string; invitedBy?: string }) => void; onCreateGame: (game: Partial<GameData>) => Promise<GameData | null>; onOpenCreate: () => void }) {
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
@@ -150,6 +151,16 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   // can open here too (v7.1): the same popup, fed the GameData object
   // their Play button launches with.
   const [infoGame, setInfoGame] = useState<GameData | null>(null);
+  // v1.2.2: the info popup shows the game's id with a copy button, so
+  // "join by id" has a source of ids players can actually copy.
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyGameId = useCallback(async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1600);
+    } catch { /* clipboard blocked; the id text is still selectable */ }
+  }, []);
   const { toast } = useToast();
 
   // v7.1: build the GameData a pre-added game card launches. Shared by
@@ -203,6 +214,70 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
     // hold the spinner a beat so it never just flickers
     setTimeout(() => setRefreshing(false), 400);
   }, [fetchGames]);
+
+  // ─── v1.2.2: Join by ID ───
+  // One box that takes either kind of id:
+  //   • a GAME id (what the info pop-up and /play/<id> links show) launches
+  //     that game like clicking its card;
+  //   • a SESSION id (the instanceId a running room gets when it is placed
+  //     on a host) drops you straight into that exact room.
+  // Pasting a full /play/<id> or /game/<id> link also works: the id is the
+  // last path segment. The lookup is one GET /instances + at most one
+  // GET /games?id=, so a wrong id fails fast with a clear message.
+  const [joinId, setJoinId] = useState("");
+  const [joining, setJoining] = useState(false);
+
+  const handleJoinById = useCallback(async () => {
+    const raw = joinId.trim();
+    if (!raw || joining) return;
+    const value = raw.includes("/") ? raw.split("?")[0].split("/").filter(Boolean).pop() || "" : raw;
+    if (!value) {
+      toast({ title: "Nothing to join", description: "Paste a game id, a session id, or a share link." });
+      return;
+    }
+    setJoining(true);
+    try {
+      playClickSound();
+      // 1. Built-in games are not on the server; the id starts with "preadded-".
+      const pre = PRE_ADDED_GAMES.find((g) => g.id === value);
+      if (pre) {
+        onPlayGame(buildPreAddedGameData(pre));
+        setJoinId("");
+        return;
+      }
+      // 2. A game in the lobby list (already fetched) or by direct fetch.
+      const listed = games.find((g) => g.id === value);
+      if (listed) {
+        onPlayGame(listed);
+        setJoinId("");
+        return;
+      }
+      // 3. A live session: the public instance list maps session id -> game.
+      const instances = await apiFetch("/instances").catch(() => null);
+      const found = instances?.instances?.find?.((i: { id: string }) => i.id === value);
+      if (found?.gameId) {
+        const game = await apiFetch(`/games?id=${encodeURIComponent(found.gameId)}`).catch(() => null);
+        onPlayGame((game?.id ? game : { id: found.gameId, name: found.gameId } as GameData), { instanceId: value });
+        setJoinId("");
+        return;
+      }
+      // 4. Not listed but a real game on the server (fresh publish, another page).
+      const game = await apiFetch(`/games?id=${encodeURIComponent(value)}`).catch(() => null);
+      if (game?.id) {
+        onPlayGame(game as GameData);
+        setJoinId("");
+        return;
+      }
+      toast({
+        title: "Nothing found",
+        description: "No game or session matches that id. The session may have closed - ask for a fresh one.",
+      });
+    } catch (e: any) {
+      toast({ title: "Could not join", description: e?.message || "Check the id and try again.", variant: "destructive" });
+    } finally {
+      setJoining(false);
+    }
+  }, [joinId, joining, games, onPlayGame, toast]);
 
   // (1) fresh fetch every time Home is entered.
   useEffect(() => {
@@ -534,6 +609,30 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
             </SelectContent>
           </Select>
         </div>
+        {/* v1.2.2: Join by ID. One box for BOTH ids: a game id launches the
+            game, a session id (from a running room) joins that exact room.
+            Pasting a /play/<id> share link works too. */}
+        <div className="flex gap-2 mb-4 flex-wrap items-stretch">
+          <div className="relative flex-1 min-w-[220px]">
+            <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--wb-text-muted)]" />
+            <Input
+              placeholder="Join by game or session ID (or paste a share link)"
+              value={joinId}
+              onChange={(e) => setJoinId(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void handleJoinById(); }}
+              className="wb-input text-sm h-9 pl-9 font-mono"
+              data-testid="wb-join-id-input"
+            />
+          </div>
+          <Button
+            onClick={() => void handleJoinById()}
+            disabled={joining || !joinId.trim()}
+            className="wb-btn wb-btn-green h-9 px-5 gap-1.5 font-bold"
+            data-testid="wb-join-id-btn"
+          >
+            <Gamepad2 className="w-4 h-4" /> {joining ? "Joining..." : "Join"}
+          </Button>
+        </div>
         {featuredGames.length === 0 ? (
           <Card className="wb-card"><CardContent className="p-8 text-center">
             <Gamepad2 className="w-12 h-12 text-[#6f9fe8] mx-auto mb-3" />
@@ -639,6 +738,24 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                   <div className="flex items-center gap-2 text-xs text-[var(--wb-text-muted)] font-semibold">
                     <Eye className="w-3.5 h-3.5" /> {infoGame.plays || 0} plays
                   </div>
+                  {/* v1.2.2: the id a friend can paste into the lobby's
+                      "Join by ID" box (works for the game AND, when a
+                      room is live, as a shortcut to its session). */}
+                  <button
+                    onClick={() => void copyGameId(infoGame.id)}
+                    className="wb-card-2 p-2.5 flex items-center gap-2 w-full text-left hover:opacity-80 transition-opacity"
+                    title="Copy the game id"
+                    data-testid="wb-copy-game-id"
+                  >
+                    <Hash className="w-4 h-4 text-[#6f9fe8] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-extrabold truncate font-mono">{infoGame.id}</p>
+                      <p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">Game id - click to copy</p>
+                    </div>
+                    {copiedId === infoGame.id
+                      ? <Check className="w-4 h-4 text-[#28a745] shrink-0" />
+                      : <Copy className="w-4 h-4 text-[var(--wb-text-muted)] shrink-0" />}
+                  </button>
                   <div className="flex gap-2 pt-1">
                     <Button variant="outline" className="wb-btn wb-btn-ghost flex-1" onClick={() => setInfoGame(null)}>Close</Button>
                     <Button className="wb-btn wb-btn-green flex-1 gap-1.5" onClick={() => {

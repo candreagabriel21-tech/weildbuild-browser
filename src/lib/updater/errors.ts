@@ -1,7 +1,7 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════
-// WeildBuild — Updater error codes
+// WeildBuild - Updater error codes
 // ═══════════════════════════════════════════════════════════
 // Central registry of every error the auto-updater can surface to
 // the UI. Errors are thrown *while the action that failed is
@@ -21,7 +21,7 @@
 //   - phase   which install step it belongs to (so the progress
 //             bar in the card can be frozen at the right spot)
 //
-// Only the codes the updater actually throws are defined here —
+// Only the codes the updater actually throws are defined here -
 // the spec's full table is representative; we add the ones we
 // genuinely produce. See UPDATER.md for the full list and which
 // conditions raise each one.
@@ -262,6 +262,6 @@ export function formatBytes(bytes: number): string {
     i++;
   }
   // 0 decimals for the smallest unit, 1 otherwise (matches the
-  // spec's "(b/kb/mb/gb)" style — short and approximate).
+  // spec's "(b/kb/mb/gb)" style - short and approximate).
   return `${i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
