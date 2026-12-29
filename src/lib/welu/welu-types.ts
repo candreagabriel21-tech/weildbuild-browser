@@ -18,11 +18,11 @@ export function createWeluScript(name?: string): WeluScript {
     id: `welu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     name: name || 'Script',
     code: [
-      '-- WeLua script (Lua)',
+      '-- WeLua 2 script',
       '-- This runs when the game starts.',
       '',
-      'welu.onStart(function()',
-      '  welu.print("Hello from WeLua!")',
+      'wb.onStart(function()',
+      '  wb.message("Hello from WeLua 2!", 3)',
       'end)',
       '',
     ].join('\n'),
@@ -40,6 +40,15 @@ export interface WeluApiEntry {
 }
 
 export const WELU_API_REFERENCE: WeluApiEntry[] = [
+  { group: 'events', signature: 'wb.input.keys.w / .px / .py / .down', description: 'Keys held and mouse position, on the player’s own screen.' },
+  { group: 'util', signature: 'wb.save(name, value) / wb.load(name)', description: 'Remember text, numbers or true/false for this player in this game.' },
+  { group: 'world', signature: 'wb.* (everything welu.* does)', description: 'wb is the new name. Every part, player and event call below also works as wb.something.' },
+  { group: 'parts', signature: 'wb.box(parent, w, h, d, color, x, y, z)', description: 'Decoration: a box with no collision. Use wb.create for solid parts.' },
+  { group: 'parts', signature: 'wb.mesh(parent, wb.geo(kind, numbers), wb.mat(color), x, y, z)', description: 'Custom shapes: box, cyl, sphere, torus, dodeca, icosa, plane, lathe, extrude, tris.' },
+  { group: 'parts', signature: 'node:pos / :rot / :size / :show / :setParent / :remove', description: 'Move or change a decoration (rotation in radians).' },
+  { group: 'events', signature: 'wb.onUpdate(fn(dt, time))', description: 'Run fn every frame.' },
+  { group: 'world', signature: 'wb.hud.text / button / bar / panel / image(id, {..})', description: 'Screen UI. Listen with wb.on("click:id", fn).' },
+  { group: 'util', signature: 'use("name")', description: 'Load a library (character, nature, fx, clouds) or a game script with that name.' },
   // events
   { group: 'events', signature: 'welu.onStart(fn)', description: 'Run fn once when the game starts.' },
   { group: 'events', signature: 'welu.onTick(fn(dt))', description: 'Run fn every frame with the delta time (seconds).' },
@@ -118,6 +127,21 @@ export const WELU_API_REFERENCE: WeluApiEntry[] = [
 
 /** A ready-to-paste example shown in the editor's WeLua tab. */
 export const WELU_EXAMPLES: Array<{ title: string; code: string }> = [
+  {
+    title: 'Trees, rocks and a guard',
+    code: [
+      '-- A game script: decoration built with WeLua 2',
+      'local nature, character = use("nature"), use("character")',
+      'for i = 0, 7 do',
+      '  local a = i / 8 * math.pi * 2',
+      '  nature.tree(nil, math.cos(a) * 20, math.sin(a) * 20, i % 4, 1)',
+      '  nature.rock(nil, math.cos(a + 0.3) * 14, 0.5, math.sin(a + 0.3) * 14, 0.8)',
+      'end',
+      'local guard = character.new(nil)',
+      'guard.g:pos(6, 0.5, 0)',
+      'wb.onUpdate(function(dt, t) guard.head:rot(0, math.sin(t), 0) end)',
+    ].join('\n'),
+  },
   {
     title: 'Disappearing bridge',
     code: [

@@ -72,7 +72,7 @@ export default function RootLayout({
             settings key as visual-settings.ts. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var d=true;try{var s=JSON.parse(localStorage.getItem('wb-visual-settings-v2'));if(s&&typeof s.dark_mode==='boolean')d=s.dark_mode;try{document.documentElement.setAttribute('data-ui-style',s&&s.ui_style==='old'?'old':'new')}catch(e2){}if(!d)document.documentElement.setAttribute('data-theme','light');}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`,
+            __html: `(function(){try{var d=true;try{var s=JSON.parse(localStorage.getItem('wb-visual-settings-v2'));if(s&&typeof s.dark_mode==='boolean')d=s.dark_mode;try{document.documentElement.setAttribute('data-ui-style',s&&s.ui_style==='old'?'old':'new')}catch(e2){}if(!d)document.documentElement.setAttribute('data-theme','light');}catch(e){document.documentElement.setAttribute('data-theme','light');}}catch(e){}})();`,
           }}
         />
         {/* 1.0.3: detect the Capacitor mobile shell BEFORE first paint so the

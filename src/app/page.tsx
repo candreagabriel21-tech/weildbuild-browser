@@ -219,6 +219,12 @@ export default function WeildBuildApp() {
       // skipped. Stores stay as they are; the /devacc page explains how to
       // point the app at a locally running platform instead.
       if (isDevModeActive()) {
+        // The auth store always starts logged out and is normally restored
+        // by the bootstrap call below. Restore the cached dev profile here
+        // instead (refreshUser's dev path reads localStorage, no network),
+        // otherwise a reload would land on the login page even though the
+        // account is still saved in this browser.
+        void refreshUser();
         setVersionGate("ok");
         setLoading(false);
         return;

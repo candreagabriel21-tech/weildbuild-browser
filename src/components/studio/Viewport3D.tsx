@@ -24,6 +24,7 @@ import { SpawnMarker, GridLines } from '@/components/shared/SpawnMarker';
 import { SkySystem } from '@/components/studio/SkySystem';
 import { WeildBuildCharacter, DEFAULT_AVATAR, TOTAL_HEIGHT } from '@/components/shared/WeildBuildCharacter';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import WeLuaLayer from '@/components/welu2/WeLuaLayer';
 import { weluRuntime } from '@/lib/welu/welu-runtime';
 import { playerInventory } from '@/lib/player-inventory';
 import { playSound } from '@/lib/sounds';
@@ -5580,6 +5581,7 @@ export function Viewport3D() {
         }}
       >
         <Scene />
+        <WeLuaLayer />
       </Canvas>
       <ScreenMessageOverlay />
 

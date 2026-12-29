@@ -30,7 +30,7 @@ import { weildCodeEngine } from "@/lib/weildcode-engine";
 import { weluRuntime } from '@/lib/welu/welu-runtime';
 import { playerInventory } from '@/lib/player-inventory';
 import {
-  setStateSender, setClickSender, pushSnapshot, resetNetcodeBridge,
+  setStateSender, setClickSender, setKillSelfSender, pushSnapshot, resetNetcodeBridge,
 } from "@/lib/netcode-bridge";
 import { attachBtsSocket, detachBtsSocket } from "@/lib/bts-net";
 import { playSound, playClickSound } from "@/lib/sounds";
@@ -356,6 +356,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // preadded id and the gamehost runs the BTS room sim (phases, disasters,
   // zombies, hp, claims); this client connects exactly like a published
   // game and the BTS manager switches to network mode (see lib/bts-net).
+  useEffect(() => {
+    weluRuntime.setGameId(game.id);
+    return () => weluRuntime.setGameId('studio');
+  }, [game.id]);
+
   const isBtsMultiplayer = !isTestPlay && game.id === "preadded-build-to-survive";
   const isEmbeddedGame = (!!game.game_mode || (game.id || "").startsWith("preadded-")) && !isBtsMultiplayer;
   const isMultiplayerSession = !isTestPlay && !isEmbeddedGame;
@@ -1368,6 +1373,14 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     });
 
+    // Reset Character: only the server can kill a player in multiplayer.
+    // No player is named - the server uses whoever owns this connection.
+    setKillSelfSender(() => {
+      if (instanceRef.current) {
+        gameSocket.emit("kill.self", { instanceId: instanceRef.current.instanceId });
+      }
+    });
+
     // pass 27.2: the held item only exists on this screen - player-inventory
     // dispatches wb:item-used; relay it so the host's WeLua onItemUsed
     // scripts (magic sword etc.) run with real world authority.
@@ -1383,6 +1396,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       gameSocket.emit("game:leave", { instanceId, gameId: game.id });
       setStateSender(null);
       setClickSender(null);
+      setKillSelfSender(null);
       window.removeEventListener('wb:item-used', handleItemUsedEvent);
       detachBtsSocket();
       gameSocket.off("connect", doJoin);

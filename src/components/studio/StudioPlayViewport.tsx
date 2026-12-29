@@ -113,6 +113,7 @@ import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled, useRen
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
 import { playSound, preloadSounds } from '@/lib/sounds';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
+import WeLuaLayer from '@/components/welu2/WeLuaLayer';
 import { weluRuntime, WB_CAMERA_BRIDGE, WB_PLAYER_CONTROL_BRIDGE } from '@/lib/welu/welu-runtime';
 import { playerInventory, WB_INVENTORY_BRIDGE, WB_INVENTORY_ARM_OVERRIDE } from '@/lib/player-inventory';
 import { PlayerInventoryHotbar } from './PlayerInventoryHud';
@@ -141,7 +142,7 @@ import {
   CHAR_WALK_SPEED, CHAR_SPRINT_MULT, CHAR_JUMP_SPEED, JUMP_COOLDOWN_SECONDS,
   JUMP_HORIZONTAL_KEEP, AIR_MOVE_FACTOR, AIR_RELEASE_DECAY, createJumpLatch,
 } from '@/lib/game-engine/character-constants';
-import { reportPlayerState, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
+import { reportPlayerState, requestKillSelf, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
 
 // ─── 1.0.1 (user request: "jumping and walking won't shoot the character
 // forward") ───
@@ -1065,6 +1066,18 @@ function GamePlayerCharacter({
   // no-ops if a death is already playing.
   useEffect(() => {
     const onReset = () => {
+      // Multiplayer: the server owns life and death. Ask it to kill us; its
+      // dying flag then plays the death here and on everyone else's screen.
+      const serverLinked = useStudioStore.getState().netcode.mode === 'server'
+        && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
+      if (serverLinked && requestKillSelf()) return;
+      if (deathTimer.current > 0) return; // already dying
+      // Tower Sword Fight keeps its own life state (hook, death count).
+      const tsf = (window as any).__tsfManager;
+      if (tsf?.active) {
+        const fresh = tsf.externalDeath();
+        if (fresh) useStudioStore.getState().setPlayState({ spawnPointOverride: { x: fresh.x, y: fresh.y, z: fresh.z } });
+      }
       useStudioStore.getState().setPlayState({ characterHealth: 0 });
       startDeath();
       shakeAmount.current = animationsEnabled ? 0.9 : 0;
@@ -3287,6 +3300,7 @@ export function StudioPlayViewport({
           gameMode={gameMode}
           tsfManager={tsfManager ?? undefined}
         />
+        <WeLuaLayer />
       </Canvas>
       <ScreenMessageOverlay />
 

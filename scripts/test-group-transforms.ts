@@ -65,7 +65,10 @@ async function main() {
   // ── 3. Groups: recursive leaf collection + recursive clone + recursive delete ──
   useStudioStore.getState().loadProject({
     objects: [
-      part('g1a', 0, 0, 0), part('g1b', 3, 0, 0),
+      // Parts inside a model carry the model's id as parentId (that is how
+      // the studio saves them); a part with parentId null is a loose part.
+      { ...part('g1a', 0, 0, 0), parentId: 'inner' },
+      { ...part('g1b', 3, 0, 0), parentId: 'outer' },
       { id: 'inner', name: 'Inner', children: ['g1a'], parentId: 'outer' },
       { id: 'outer', name: 'Outer', children: ['inner', 'g1b'], parentId: null },
     ],
@@ -79,8 +82,11 @@ async function main() {
   useStudioStore.getState().selectObject('outer');
   useStudioStore.getState().duplicateSelected();
   const afterClone = useStudioStore.getState().objects;
-  // The clone suffix uses the running part counter - match by prefix.
-  const clonedModels = Array.from(afterClone.values()).filter((o: any) => o.name.startsWith('Outer ('));
+  // Copies are named "Outer 2" (nextObjectName: first free "base N" slot).
+  // Accept the old "Outer (2)" style too, so the test does not depend on it.
+  const clonedModels = Array.from(afterClone.values()).filter(
+    (o: any) => o.id !== 'outer' && /^Outer\s*(?:\d+|\(\d+\))$/.test(o.name),
+  );
   assert.equal(clonedModels.length, 1, 'nested group cloned as a new model');
   const clone = clonedModels[0] as any;
   assert.equal(clone.children.length, 2, 'clone has both children (nested model + part)');

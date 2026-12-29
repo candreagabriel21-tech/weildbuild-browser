@@ -211,7 +211,7 @@ export function WeluCodeEditor({
         </div>
         <div className="min-w-0">
           <p className="text-[13px] font-bold text-white leading-none">
-            WeLua Studio
+            WeLua 2 Studio
           </p>
           <p className="text-[9px] text-white/85 mt-0.5 truncate">
             {isObjectMode ? <>scripts on <span className="font-semibold">{selectedPart!.name}</span></> : <>game scripts</>}
@@ -222,7 +222,7 @@ export function WeluCodeEditor({
           onClick={() => setShowApi((v) => !v)}
           className="wb-btn"
           style={{ fontSize: 11, padding: '2px 8px', color: '#ffffff', background: showApi ? 'var(--wb-blue-border)' : 'rgba(255,255,255,0.16)', borderColor: 'rgba(255,255,255,0.4)' }}
-          title="WeLua API reference"
+          title="WeLua 2 API reference"
         >
           <BookOpen className="w-3 h-3" /> API
         </button>
