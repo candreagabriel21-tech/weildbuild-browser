@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // EditorCameraRig (pass 26, fixed in 26.1) - the camera is your head
-// ═══════════════════════════════════════════════════════════════════
 // Replaces OrbitControls. The camera IS the player's head (AvatarHead:
 // skin color + face decal) sitting at the camera position, rotated to
 // face wherever you look - invisible from your own viewpoint (you are
@@ -92,7 +90,7 @@ function groupCenter(objects: Map<string, StudioObject>, id: string): THREE.Vect
   return c.multiplyScalar(1 / n);
 }
 
-// ─── Session camera cache (pass 26.1) ───
+// Session camera cache (pass 26.1)
 // Test Play unmounts the editor canvas; without this, remounting reset
 // the view to the default "high above the baseplate, looking down" shot -
 // the "when you're looking up and enter first person, it looks down"
@@ -163,7 +161,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
   // during render - the react-hooks/refs rule).
   const stRef = useRef<RigState | null>(null);
 
-  // ── The controls object (OrbitControls-shaped surface) ──
+  // The controls object (OrbitControls-shaped surface)
   // minPolarAngle exists on purpose: drei's GizmoHelper treats controls
   // that have it as orbit-style and RESETS camera.up after its tween.
   const rig = useMemo(() => ({
@@ -202,8 +200,8 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     };
   }, [rig, set, controlsRef]);
 
-  // ── Keyboard: WASD moves, Space/Shift fly vertically, arrows yield to
-  //    the explorer's tree-reorder while a selection exists ──
+  // Keyboard: WASD moves, Space/Shift fly vertically, arrows yield to
+  // the explorer's tree-reorder while a selection exists
   useEffect(() => {
     if (!stRef.current) stRef.current = makeRigState();
     const st = stRef.current;
@@ -238,7 +236,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     };
   }, [camera]);
 
-  // ── Pointer: left drag looks, right drag pans ──
+  // Pointer: left drag looks, right drag pans
   useEffect(() => {
     if (!stRef.current) stRef.current = makeRigState();
     const st = stRef.current;
@@ -264,7 +262,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
         && (rect.bottom - e.clientY) < GIZMO_CORNER_PX;
     };
 
-    // ── Touch pointers on the canvas: one finger looks, two fingers
+    // Touch pointers on the canvas: one finger looks, two fingers
     //    pinch-zoom along the view (pass 27). Tracked by pointerId so
     //    the joystick / on-screen buttons (separate DOM elements) never
     //    end up in here.
@@ -382,7 +380,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
     };
   }, [gl, camera, rig]);
 
-  // ── Frame update ──
+  // Frame update
   const _fwd = useMemo(() => new THREE.Vector3(), []);
   const _right = useMemo(() => new THREE.Vector3(), []);
   const _worldUp = useMemo(() => new THREE.Vector3(0, 1, 0), []);
@@ -407,7 +405,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       }
     }
 
-    // ── Absorb external camera moves (the axis gizmo tweens the camera
+    // Absorb external camera moves (the axis gizmo tweens the camera
     //    directly). If someone else moved/rotated it since our last
     //    write, adopt the new transform AND STAND DOWN this frame -
     //    writing our own yaw/pitch projection mid-tween used to fight
@@ -425,7 +423,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       st.vel.set(0, 0, 0);
     }
 
-    // ── Focus requests (F on a selection) - pass 26.1: ONE-SHOT glide:
+    // Focus requests (F on a selection) - pass 26.1: ONE-SHOT glide:
     //    come close to the object and end up facing it, then free-fly.
     const req = useStudioStore.getState().cameraFocusRequest;
     if (req && req.nonce !== st.lastFocusNonce) {
@@ -488,7 +486,7 @@ export function EditorCameraRig({ controlsRef }: { controlsRef: React.MutableRef
       // An external animation owns the camera this frame - already
       // absorbed above; do not write anything back.
     } else {
-      // ── Axis-gizmo look turn (pass 27): animate yaw/pitch ONLY. The
+      // Axis-gizmo look turn (pass 27): animate yaw/pitch ONLY. The
       //    camera writes happen in the free-fly branch right below, so
       //    the position is untouched by construction.
       if (st.turnAnim) {

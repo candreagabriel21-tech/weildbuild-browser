@@ -19,8 +19,6 @@ import {
 } from "lucide-react";
 
 // ==================== FRIENDS VIEW ====================
-// WEBUILD MERGE: the DM/Chat tab is DELETED (user spec: "Delete DMs").
-// Friends, Requests, Find and Blocked remain.
 export function FriendsView({ user, socket, onUpdate }: {
   user: UserData;
   socket: Socket | null;
@@ -35,7 +33,7 @@ export function FriendsView({ user, socket, onUpdate }: {
   const { unblockUser } = useFriends();
   const { toast } = useToast();
 
-  // ─── Per-target pending action tracking ───
+  // Per-target pending action tracking
   // Tracks which target usernames have an in-flight async action. Buttons
   // for that target render a spinner + are disabled until the action
   // resolves, preventing spam-clicks from creating duplicate friend
@@ -78,7 +76,7 @@ export function FriendsView({ user, socket, onUpdate }: {
   const showActionError = (e: any, fallback: string) => {
     const msg = String(e?.message || "");
     if (msg.includes("Session expired") || msg.includes("Authentication required") || msg.includes("log in")) {
-      toast({ title: "Please log in again", description: "Your session expired - log out and back in, then retry.", variant: "destructive" });
+      toast({ title: "Please log in again", description: "Your session expired. Log out and back in, then retry.", variant: "destructive" });
     } else {
       toast({ title: msg || fallback, variant: "destructive" });
     }
@@ -238,7 +236,7 @@ export function FriendsView({ user, socket, onUpdate }: {
 
       {friendTab === "requests" && (
         <div className="space-y-4">
-          {/* ── Incoming: usernames in MY friend_requests ── */}
+          {/* Incoming: usernames in MY friend_requests */}
           <div className="space-y-2">
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Incoming</p>
             {(!user.friend_requests || user.friend_requests.length === 0) ? <p className="text-slate-500 text-center py-4 text-sm">No incoming requests</p> : user.friend_requests.map((f) => (
@@ -253,9 +251,9 @@ export function FriendsView({ user, socket, onUpdate }: {
               </Card>
             ))}
           </div>
-          {/* ── 1.0.1 Sent: requests I sent out (sent_requests from the
+          {/* 1.0.1 Sent: requests I sent out (sent_requests from the
                 server v1.4.5+). Before this, a request the OTHER person sent
-                me showed up as if I had sent it (the direction glitch). ── */}
+                 me showed up as if I had sent it (the direction glitch). */}
           <div className="space-y-2">
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Sent</p>
             {(() => {
@@ -325,8 +323,6 @@ export function FriendsView({ user, socket, onUpdate }: {
           </div>
         </div>
       )}
-
-      {/* WEBUILD MERGE: the DM Chat tab was removed entirely ("Delete DMs"). */}
 
       {/* Blocked Users Tab */}
       {friendTab === "blocked" && (

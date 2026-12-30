@@ -128,7 +128,7 @@ const PART_ORDER = ['head', 'face', 'torso', 'leftArm', 'rightArm', 'leftLeg', '
 // Zustand selector returns the SAME reference every time (avoids infinite loop).
 const EMPTY_ARRAY: string[] = [];
 
-// ─── Avatar override helpers ───
+// Avatar override helpers
 // Item color map (mirrors WeildBuildCharacter.tsx - kept here to avoid a circular import)
 const ITEM_COLORS: Record<string, string> = {
   'FACE-1': '#FFD700', 'FACE-2': '#87CEEB', 'FACE-3': '#FFD700', 'FACE-4': '#87CEEB',
@@ -234,7 +234,7 @@ export function CharacterPartsRenderer({
   const leftLegRef = useRef<THREE.Group>(null);
   const rightLegRef = useRef<THREE.Group>(null);
 
-  // ─── v13.8: world-space gizmo proxies (editor only) ───
+  // v13.8: world-space gizmo proxies (editor only)
   // Each character part gets an invisible Object3D at the SCENE ROOT whose
   // world transform mirrors the part's world transform. TransformControls
   // attaches to the proxy, so gizmo math is identical to regular parts

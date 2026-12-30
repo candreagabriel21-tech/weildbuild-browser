@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - SOCIAL page (user request)
-// ═══════════════════════════════════════════════════════════
 // One page holding the Profile and the Friends views as two
 // different categories (tabs). Both render the exact same
 // components the standalone Profile / Friends pages use.

@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Main Server connection diagnostics
-// ═══════════════════════════════════════════════════════════
 // Answers one question in plain English: "Why can't the app
 // talk to the Main Server right now?" The connection pop-up
 // (ServerConnectionPopup.tsx) shows the answer so players

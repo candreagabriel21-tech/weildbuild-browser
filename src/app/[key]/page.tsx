@@ -195,7 +195,7 @@ function UserProfilePage({ userKey }: { userKey: string }) {
   const { user: currentUser, isLoggedIn } = useAuth();
   const router = useRouter();
 
-  // ─── KEY-PROTOCOL: Fetch user by Object Key (USER-01gT476g, etc.) ───
+  // KEY-PROTOCOL: Fetch user by Object Key (USER-01gT476g, etc.)
   // The API looks up by user_key (random 8-char), not username.
   // This means the URL /USER-01gT476g will always find the right user
   // even if they rename their account.

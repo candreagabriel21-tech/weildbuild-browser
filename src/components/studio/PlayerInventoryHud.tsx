@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // Player item bar (hotbar) + backpack overlay + 3D item previews
-// ═══════════════════════════════════════════════════════════════════
 // Rendered OUTSIDE the play Canvas as DOM (same pattern as the Tower
 // Sword Fight / Build to Survive HUDs). 4 slots, each showing a live
 // 3D preview (offscreen render → cached PNG, like BtsToolPreview) and
@@ -18,7 +16,7 @@ import { useStudioStore, isPart, StudioObject, HOTBAR_SLOT_COUNT } from '@/lib/s
 import { playerInventory, InventorySnapshot } from '@/lib/player-inventory';
 import { createPartGeometry } from '@/lib/game-engine/parts';
 
-// ─── 3D preview (offscreen render, cached by content hash) ───
+// 3D preview (offscreen render, cached by content hash)
 
 const previewCache = new Map<string, string>();
 
@@ -106,7 +104,7 @@ function InventoryItemPreview({ objects, size = 48 }: { objects: StudioObject[] 
   return <img src={url} width={size} height={size} alt="" style={{ objectFit: 'contain' }} draggable={false} />;
 }
 
-// ─── snapshot polling hook ───
+// snapshot polling hook
 
 export function useInventorySnapshot(active: boolean): InventorySnapshot | null {
   const [snap, setSnap] = useState<InventorySnapshot | null>(null);
@@ -122,7 +120,7 @@ export function useInventorySnapshot(active: boolean): InventorySnapshot | null 
   return snap;
 }
 
-// ─── the hotbar ───
+// the hotbar
 
 export function PlayerInventoryHotbar({ active }: { active: boolean }) {
   const snap = useInventorySnapshot(active);
@@ -192,7 +190,7 @@ export function PlayerInventoryHotbar({ active }: { active: boolean }) {
   );
 }
 
-// ─── the backpack (drag & drop items into the bar, Roblox-style) ───
+// the backpack (drag & drop items into the bar, Roblox-style)
 
 function PlayerBackpackOverlay({ snap, barDragging, onBarDragging, onClose }: {
   snap: InventorySnapshot;

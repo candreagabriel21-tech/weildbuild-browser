@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════════
 // WeildBuild - Login / Register (WEBUILD MERGE)
-// ═══════════════════════════════════════════════════════════════════════
 // The marketing landing page is gone. What renders here instead is the
 // WeBuild HTML login screen, ported 1:1: the blue h-blue header bar and
 // the raised card with the Username / Password rows and the blue Login +
@@ -19,55 +17,6 @@ import { saveVisualSettings } from '@/lib/visual-settings';
 import { requestWebNotificationPermission } from '@/lib/notifications';
 import { playClickSound } from '@/lib/sounds';
 import { PasswordInput } from '@/components/shared/PasswordInput';
-import { X } from 'lucide-react';
-
-// The info pages (Terms / Rules / Privacy / Devlogs) open this Tk dialog
-// instead of navigating (owner spec: "opens a pop-up without sending you
-// to a new page"). The real page content arrives later.
-function SoonDialog({ topic, onClose }: { topic: string; onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.5)' }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div
-        style={{
-          minWidth: 300,
-          maxWidth: '92vw',
-          background: 'var(--wb-bg-app, #f0f0f0)',
-          border: '1px solid #4d4d4d',
-          boxShadow: '6px 6px 16px rgba(0,0,0,0.45)',
-        }}
-      >
-        {/* dialog title bar (Tk toplevel look) */}
-        <div
-          className="flex items-center"
-          style={{
-            height: 26,
-            background: 'var(--wb-bg-elevated, #dcdcdc)',
-            color: 'var(--wb-text-primary, #222)',
-            fontSize: 12,
-            fontWeight: 'bold',
-            padding: '0 8px',
-            borderBottom: '1px solid #b5b5b5',
-          }}
-        >
-          {topic}
-          <button onClick={onClose} className="ml-auto flex items-center justify-center"
-            style={{ width: 26, height: 20, color: 'var(--wb-text-secondary, #444)' }}
-            aria-label="Close"><X className="w-3.5 h-3.5" /></button>
-        </div>
-        <div style={{ padding: '18px 22px', textAlign: 'center', fontSize: 14, color: 'var(--wb-text-primary, #1a1a1a)' }}>
-          This page will be added soon!
-        </div>
-        <div style={{ textAlign: 'center', paddingBottom: 12 }}>
-          <button className="wb-btn wb-btn-blue" style={{ minWidth: 74 }} onClick={onClose}>OK</button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function LandingPage() {
   const { login, register, loginAsGuest } = useAuth();
@@ -80,21 +29,6 @@ export default function LandingPage() {
   const [guestLoading, setGuestLoading] = useState(false);
   // The Terms/Rules/Privacy agreement box (Register tab only).
   const [agreed, setAgreed] = useState(false);
-  // WEBUILD MERGE: the info-page popup (Terms / Rules / Privacy / Devlogs
-  // open a Tk dialog instead of navigating).
-  const [soonTopic, setSoonTopic] = useState<string | null>(null);
-
-  // The AgreementCheckbox asks for the same popups (its links dispatch
-  // this window event instead of navigating).
-  useEffect(() => {
-    const open = (e: Event) => {
-      const raw = String((e as CustomEvent<string>).detail || '');
-      const label = raw.replace(/^\//, '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) || 'Info';
-      setSoonTopic(label);
-    };
-    window.addEventListener('wb:open-info-page', open);
-    return () => window.removeEventListener('wb:open-info-page', open);
-  }, []);
 
   // v1.0 (r12): a guest clicked "Create Account" in the app's blue header.
   // That logs the guest out (their session is deleted by design) and lands
@@ -305,19 +239,6 @@ export default function LandingPage() {
         </div>
       </div>
 
-      {/* WEBUILD MERGE (owner spec): the info pages open a Tk popup instead
-          of navigating. The real page content arrives later. */}
-      <div style={{ textAlign: 'center', padding: '0 16px 12px', fontSize: 12, color: 'var(--wb-text-muted)' }}>
-        <button onClick={() => setSoonTopic('Rules')} style={{ color: 'var(--wb-text-accent)', fontSize: 12 }}>Rules</button>
-        {' · '}
-        <button onClick={() => setSoonTopic('Terms')} style={{ color: 'var(--wb-text-accent)', fontSize: 12 }}>Terms</button>
-        {' · '}
-        <button onClick={() => setSoonTopic('Privacy')} style={{ color: 'var(--wb-text-accent)', fontSize: 12 }}>Privacy</button>
-        {' · '}
-        <button onClick={() => setSoonTopic('Devlogs')} style={{ color: 'var(--wb-text-accent)', fontSize: 12 }}>Devlogs</button>
-      </div>
-
-      {soonTopic && <SoonDialog topic={soonTopic} onClose={() => setSoonTopic(null)} />}
     </div>
   );
 }

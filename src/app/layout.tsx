@@ -7,8 +7,6 @@ import { SessionExpiredPopup } from "@/components/app/SessionExpiredPopup";
 import { NotificationPopup } from "@/components/app/NotificationPopup";
 import { AnnouncementLetter } from "@/components/app/AnnouncementLetter";
 import { GlobalContextMenuGuard } from "@/components/app/GlobalContextMenuGuard";
-import { NativeLaunchSplash } from "@/components/app/NativeLaunchSplash";
-import { UpdatePopup } from "@/components/app/UpdatePopup";
 // v1.11.1 LATENCY FIX: preconnect to the API + Realtime servers so the
 // TLS handshake is already done by the time the first apiFetch() fires
 // on boot. Saves 150-300 ms on the first request (the TLS handshake
@@ -26,11 +24,10 @@ const PRECONNECT_REALTIME = REALTIME_URL.startsWith("https://") ? REALTIME_URL :
 // globals.css). No next/font needed.
 
 export const metadata: Metadata = {
-  title: "WeildBuild - Let's start building!",
+  title: "WeildBuild: Let's start building!",
   description: "Create, shape, edit. Your world, your rules... literally.",
   icons: { icon: "/logos/logo.png" },
-  // 1.0.2: PWA manifest - makes the app installable and lets PWABuilder
-  // package it for the Microsoft Store (see BUILD-AND-SHARE.md).
+  // PWA manifest - makes the web app installable from the browser.
   manifest: "/manifest.webmanifest",
 };
 
@@ -72,16 +69,7 @@ export default function RootLayout({
             settings key as visual-settings.ts. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var d=true;try{var s=JSON.parse(localStorage.getItem('wb-visual-settings-v2'));if(s&&typeof s.dark_mode==='boolean')d=s.dark_mode;try{document.documentElement.setAttribute('data-ui-style',s&&s.ui_style==='old'?'old':'new')}catch(e2){}if(!d)document.documentElement.setAttribute('data-theme','light');}catch(e){document.documentElement.setAttribute('data-theme','light');}}catch(e){}})();`,
-          }}
-        />
-        {/* 1.0.3: detect the Capacitor mobile shell BEFORE first paint so the
-            animated launch splash (NativeLaunchSplash below) is revealed with
-            zero flash on phones, and stays hidden everywhere else (desktop
-            browsers + the Electron exe, which has its own splash window). */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var n=false;try{var c=window.Capacitor;n=!!(c&&c.isNativePlatform&&c.isNativePlatform())}catch(e){}if(!n&&(location.protocol==='capacitor:'||location.protocol==='ionic:'||(location.protocol==='https:'&&location.hostname==='localhost')))n=true;if(n)document.documentElement.setAttribute('data-native-app','1')}catch(e){}})();`,
+            __html: `(function(){try{var d=false;try{var s=JSON.parse(localStorage.getItem('wb-visual-settings-v2'));if(s&&typeof s.dark_mode==='boolean')d=s.dark_mode;}catch(e){}if(!d)document.documentElement.setAttribute('data-theme','light');}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`,
           }}
         />
       </head>
@@ -89,11 +77,6 @@ export default function RootLayout({
         {/* 1.0: no right-click context menu anywhere in the app (game platform,
             not a web page - right-click is a camera control in-game) */}
         <GlobalContextMenuGuard />
-        {/* 1.0.3: animated cube launch splash for the mobile (Capacitor) build.
-            Rendered on every route but only visible when data-native-app is
-            set (see the head script) - the desktop exe keeps its own splash
-            window, so it never sees this one. */}
-        <NativeLaunchSplash />
         {children}
         <Toaster />
         {/* Connection pop-up: explains Main Server problems in plain English (lives here so it works on every page) */}
@@ -104,18 +87,13 @@ export default function RootLayout({
         {/* "You've been signed out" pop-up: the session heartbeat raises it
             the moment the server invalidates the session (ban handled above) */}
         <SessionExpiredPopup />
-        {/* Tiny notification cards (new messages / friend events): show
+        {/* Tiny notification cards (friend events and updates): show
             anywhere - including inside a running game - and fire the
             OS-level notification at the same time */}
         <NotificationPopup />
         {/* Announcement letters ("WeildBuild Updates"): opened by clicking a
             toast card or an inbox row; readable on every screen, mid-game too */}
         <AnnouncementLetter />
-        {/* Update wizard (wb-version.json checks): the update-available
-            prompt, install progress, success/error cards + the check
-            engine (calm/panic/delayed). While any update card is open it
-            BLOCKS and DELAYS every other in-app pop-up (popup-gate). */}
-        <UpdatePopup />
       </body>
     </html>
   );

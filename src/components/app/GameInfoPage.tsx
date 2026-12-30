@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - GAME INFO PAGE  /play/<game-id>  &  /game/<game-id>
-// ═══════════════════════════════════════════════════════════
 // (user request) a share link like <website>/play/<game-id> (or
 // /game/<game-id>) opens WeildBuild on this info page. On access
 // the visitor's account is checked:
@@ -62,8 +60,8 @@ export function GameInfoPage() {
 
   const guestAttempted = useRef(false);
 
-  // ── 1. Load the game (re-runs after a guest join, since the games API
-  //       prefers a session) ──
+  // 1. Load the game (re-runs after a guest join, since the games API
+  // prefers a session)
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -85,7 +83,7 @@ export function GameInfoPage() {
     return () => { cancelled = true; };
   }, [gameId, fetchGame, isLoggedIn]);
 
-  // ── 2. Account check on access (SAFE: never clobbers an existing session) ──
+  // 2. Account check on access (SAFE: never clobbers an existing session)
   useEffect(() => {
     if (guestAttempted.current) return;
     if (isLoggedIn) { guestAttempted.current = true; return; }
@@ -97,22 +95,22 @@ export function GameInfoPage() {
     void loginAsGuest();
   }, [isLoggedIn, loginAsGuest]);
 
-  // ── 3. The "You joined as Guest-<number>!" pop-up fires once the fresh
-  //       guest session exists. ──
+  // 3. The "You joined as Guest-<number>!" pop-up fires once the fresh
+  // guest session exists.
   useEffect(() => {
     if (isLoggedIn && user?.is_guest) {
       setGuestPopupName(user.username || "Guest");
     }
   }, [isLoggedIn, user]);
 
-  // ── 4. Play: hand the id to the main app and go there ──
+  // 4. Play: hand the id to the main app and go there
   const handlePlay = useCallback(() => {
     if (!gameId) return;
     try { sessionStorage.setItem("wb_play_game", gameId); } catch {}
     router.push("/");
   }, [gameId, router]);
 
-  // ── 5. The tiny in-page sign in / create account ──
+  // 5. The tiny in-page sign in / create account
   const handleAuthSubmit = useCallback(async () => {
     if (authBusy) return;
     const moderatedName = moderateText(authUsername);
@@ -237,7 +235,7 @@ export function GameInfoPage() {
         )}
       </div>
 
-      {/* ── The small "You joined as Guest-<number>!" pop-up ──
+      {/* The small "You joined as Guest-<number>!" pop-up
           Clicking ANYWHERE closes it. */}
       <AnimatePresence>
         {guestPopupName && (
@@ -287,8 +285,8 @@ export function GameInfoPage() {
         )}
       </AnimatePresence>
 
-      {/* ── The TINY sign-in / create-account pop-up (inside the page, no
-          navigation, NO guest button). The X keeps the current session. ── */}
+      {/* The TINY sign-in / create-account pop-up (inside the page, no
+           navigation, NO guest button). The X keeps the current session. */}
       <AnimatePresence>
         {authModal && (
           <motion.div

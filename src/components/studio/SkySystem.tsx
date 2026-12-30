@@ -7,11 +7,9 @@ import { useStudioStore } from '@/lib/studio-store';
 import { shadowMapSize } from '@/lib/mobile';
 import { loadShadows, VISUAL_SETTINGS_CHANGED } from '@/lib/visual-settings';
 
-// ═══════════════════════════════════════════════════════════
 //  SkySystem - classic 2D billboard sky for WeildBuild
-// ═══════════════════════════════════════════════════════════
 
-// ─── Helpers ───
+// Helpers
 
 function lerpColor(c1: string, c2: string, t: number): string {
   const a = new THREE.Color(c1);
@@ -34,7 +32,7 @@ function nightFactor(timeOfDay: number): number {
   return 1;
 }
 
-// ─── pass 26: continuous sun/moon lighting ───
+// pass 26: continuous sun/moon lighting
 //
 // The user's reports: "objects are pure black when the sun is gone, the
 // night are pitch black. Make the sun and moon slowly fade in/away, make
@@ -61,7 +59,7 @@ export interface SkyLighting {
   hemiIntensity: number;
 }
 
-// ─── v1.2.1 natural-light overhaul (owner's cube-lighting.html reference) ───
+// v1.2.1 natural-light overhaul (owner's cube-lighting.html reference)
 // Preset-inspired curve tuned from the reference script's Morning/Noon/
 // Sunset/Night values: warm low sun at dawn/dusk, bright neutral noon,
 // bluish reduced-intensity "moon" light at night, and a night floor that
@@ -94,7 +92,7 @@ export function horizonFade(elevation: number): number {
   return THREE.MathUtils.clamp((elevation + 0.06) / 0.12, 0, 1);
 }
 
-// ─── Sky dome - gradient sphere ───
+// Sky dome - gradient sphere
 
 function SkyDome() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
@@ -202,7 +200,7 @@ function SkyDome() {
   );
 }
 
-// ─── Billboard helper - always faces the camera ───
+// Billboard helper - always faces the camera
 
 function BillboardGroup({ position, children }: { position: [number, number, number]; children: React.ReactNode }) {
   const groupRef = useRef<THREE.Group>(null);
@@ -221,7 +219,7 @@ function BillboardGroup({ position, children }: { position: [number, number, num
   );
 }
 
-// ─── Sun - flat 2D billboard sprite ───
+// Sun - flat 2D billboard sprite
 
 function Sun() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
@@ -314,7 +312,7 @@ function Sun() {
   );
 }
 
-// ─── Moon - flat 2D billboard sprite using custom PNG texture ───
+// Moon - flat 2D billboard sprite using custom PNG texture
 
 function MoonInner() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
@@ -375,7 +373,7 @@ function Moon() {
   );
 }
 
-// ─── Stars ───
+// Stars
 
 function Stars() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
@@ -428,7 +426,7 @@ function Stars() {
   );
 }
 
-// ─── Clouds - Minecraft-style volumetric tile layer (v1.2 rework) ───
+// Clouds - Minecraft-style volumetric tile layer (v1.2 rework)
 //
 // The old system was 2D billboard sprites ("posters"). The owner replaced
 // it with Minecraft-style clouds: a greedy-meshed voxel layer built from
@@ -444,7 +442,7 @@ function Stars() {
 
 import { MinecraftClouds } from './MinecraftClouds';
 
-// ─── Weather particles (rain / snow) ───
+// Weather particles (rain / snow)
 
 function WeatherParticles() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
@@ -513,7 +511,7 @@ function WeatherParticles() {
   );
 }
 
-// ─── Adaptive lighting ───
+// Adaptive lighting
 
 function AdaptiveLighting() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
@@ -618,7 +616,7 @@ function AdaptiveLighting() {
   );
 }
 
-// ─── Day/Night cycle time updater ───
+// Day/Night cycle time updater
 
 function DayNightCycle() {
   const worldSettings = useStudioStore((s) => s.worldSettings);
@@ -643,7 +641,7 @@ function DayNightCycle() {
   return null;
 }
 
-// ─── Scene background ───
+// Scene background
 
 function SceneBackgroundUpdater() {
   const { scene } = useThree();
@@ -656,7 +654,7 @@ function SceneBackgroundUpdater() {
   return null;
 }
 
-// ─── Main SkySystem export ───
+// Main SkySystem export
 
 /**
  * v13.6: wraps the whole sky (dome, sun, moon, stars, clouds, weather,

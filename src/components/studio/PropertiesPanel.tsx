@@ -20,7 +20,7 @@ import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { CodeEditorDialog } from './CodeEditor';
 
-// ─── Deferred Color Picker ───
+// Deferred Color Picker
 // Stores pending color in local state while the user drags the picker.
 // Only commits to the store when "Apply" is clicked, preventing lag.
 
@@ -82,7 +82,7 @@ function handleNumberInput(val: string): number | undefined {
   return isNaN(parsed) ? undefined : parsed;
 }
 
-// ─── v13.5: Vector3Input with commit-on-blur/Enter + per-field rules ───
+// v13.5: Vector3Input with commit-on-blur/Enter + per-field rules
 //
 // Typing is FREE (any text can be entered, including "-" mid-number). The
 // value is validated once, when the user commits it (blur or Enter):
@@ -159,7 +159,7 @@ function Vector3Input({ label, value, onChange, rules, readOnly }: {
   );
 }
 
-// ─── v13.5 field rules (used by Vector3Input) ───
+// v13.5 field rules (used by Vector3Input)
 // Size: clamped into [PART_MIN_SIZE (0.05), PART_MAX_SIZE (2048)] - typing
 //   -5 or 99999 lands on a safe value, never negative/zero/NaN.
 const sizeFieldRules = (_axis: AxisKey, v: number): number | null => clampPartSizeValue(v);
@@ -170,7 +170,7 @@ const sizeFieldRules = (_axis: AxisKey, v: number): number | null => clampPartSi
 const rotationFieldRules = (_axis: AxisKey, v: number): number | null =>
   Number.isFinite(v) ? normalizeRotationValue(v) : null;
 
-// ─── BodyMover Editor ───
+// BodyMover Editor
 
 function BodyMoverEditor({ partId, mover }: { partId: string; mover: BodyMover }) {
   const { updateBodyMover, removeBodyMover } = useStudioStore();
@@ -322,7 +322,7 @@ function BodyMoverEditor({ partId, mover }: { partId: string; mover: BodyMover }
   );
 }
 
-// ─── Effect Editor ───
+// Effect Editor
 
 function EffectEditor({ partId, effect }: { partId: string; effect: PartEffect }) {
   const { updateEffect, removeEffect } = useStudioStore();
@@ -446,7 +446,7 @@ function EffectEditor({ partId, effect }: { partId: string; effect: PartEffect }
   );
 }
 
-// ─── World Settings Panel ───
+// World Settings Panel
 
 function WorldSettingsPanel() {
   const { worldSettings, setWorldSettings } = useStudioStore();
@@ -482,7 +482,7 @@ function WorldSettingsPanel() {
 
       <Separator className="bg-white/5" />
 
-      {/* ─── Sky Colors ─── */}
+      {/* Sky Colors */}
       <div>
         <button
           className="flex items-center gap-2 w-full text-left"
@@ -606,7 +606,7 @@ function WorldSettingsPanel() {
 
       <Separator className="bg-white/5" />
 
-      {/* ─── Celestial section (Sun / Moon / Stars / Day-Night) ─── */}
+      {/* Celestial section (Sun / Moon / Stars / Day-Night) */}
       <div>
         <button
           className="flex items-center gap-2 w-full text-left"
@@ -779,7 +779,7 @@ function WorldSettingsPanel() {
 
       <Separator className="bg-white/5" />
 
-      {/* ─── Weather section ─── */}
+      {/* Weather section */}
       <div>
         <button
           className="flex items-center gap-2 w-full text-left"
@@ -851,7 +851,7 @@ function WorldSettingsPanel() {
   );
 }
 
-// ─── Main Properties Panel ───
+// Main Properties Panel
 
 export function PropertiesPanel() {
   const { selectedIds, objects, updateObject, addBodyMover, addConsoleMessage, ungroupSelected, deleteSelected, setGroupPosition, setGroupSize, setGroupRotation } = useStudioStore();
@@ -1247,7 +1247,7 @@ export function PropertiesPanel() {
 
         {isScreenUiPart ? (
           <>
-            {/* ─── Screen UI: position IS the position on the screen ─── */}
+            {/* Screen UI: position IS the position on the screen */}
             <div className="space-y-1">
               <Label className="text-[10px] text-sky-400/70 uppercase font-semibold tracking-wider">Screen UI</Label>
               <div className="grid grid-cols-2 gap-2">
@@ -1428,7 +1428,7 @@ export function PropertiesPanel() {
 
         <Separator className="bg-white/5" style={isScreenUiPart ? { display: 'none' } : undefined} />
 
-        {/* ─── Physics Properties (3D parts only - screen UI is never physical) ─── */}
+        {/* Physics Properties (3D parts only - screen UI is never physical) */}
         {!isScreenUiPart && (<>
 
         <div className="space-y-1">
@@ -1559,7 +1559,7 @@ export function PropertiesPanel() {
 
         </>)}
 
-        {/* ─── Avatar Modification (character parts only) ─── */}
+        {/* Avatar Modification (character parts only) */}
         {selectedPart.isCharacterPart && (
           <>
             <Separator className="bg-white/5" />
@@ -1614,7 +1614,7 @@ export function PropertiesPanel() {
 
         <Separator className="bg-white/5" />
 
-        {/* ─── Effects ─── */}
+        {/* Effects */}
 
         <div className="space-y-1">
           <Label className="text-[10px] text-orange-400/60 uppercase font-semibold tracking-wider">Effects</Label>
@@ -1626,7 +1626,7 @@ export function PropertiesPanel() {
 
         <Separator className="bg-white/5" />
 
-        {/* ─── BodyMovers ─── */}
+        {/* BodyMovers */}
 
         <div className="space-y-1">
           <Label className="text-[10px] text-blue-400/60 uppercase font-semibold tracking-wider">BodyMovers</Label>

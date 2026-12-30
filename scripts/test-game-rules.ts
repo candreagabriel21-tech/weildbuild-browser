@@ -39,7 +39,7 @@ async function main() {
   ({ weildCodeEngine } = await import("../src/lib/weildcode-engine"));
   ({ createBlankRule } = await import("../src/lib/weildcode-types"));
 
-  // ── Setup: one part + game rules ──
+  // Setup: one part + game rules
   useStudioStore.getState().loadProject({
     objects: [
       { id: 'brick', name: 'Brick', type: 'Block',
@@ -72,7 +72,7 @@ async function main() {
   // Clear when_created noise (screenMessages from other triggers if any).
   useStudioStore.getState().clearScreenMessages();
 
-  // ── 1. Player join: unfiltered rule fires, filtered rule only for Alice ──
+  // 1. Player join: unfiltered rule fires, filtered rule only for Alice
   weildCodeEngine.handlePlayerJoined('Bob');
   let msgs = useStudioStore.getState().screenMessages.map((m: any) => m.message);
   assert.ok(msgs.includes('WELCOME'), `unfiltered join rule fired (got ${msgs})`);
@@ -84,7 +84,7 @@ async function main() {
   assert.ok(msgs.includes('WELCOME') && msgs.includes('ALICE IS HERE'), `both rules fired for Alice (got ${msgs})`);
   console.log('✓ on_player_join: unfiltered + username filter');
 
-  // ── 2. Chat: contains filter ──
+  // 2. Chat: contains filter
   useStudioStore.getState().clearScreenMessages();
   weildCodeEngine.handleChatMessage('Bob', 'well hello there');
   msgs = useStudioStore.getState().screenMessages.map((m: any) => m.message);
@@ -96,14 +96,14 @@ async function main() {
   assert.ok(!msgs.includes('SOMEONE SAID HI'), `contains filter rejected non-match (got ${msgs})`);
   console.log('✓ on_chat_message: contains filter (match + reject)');
 
-  // ── 3. Player leave ──
+  // 3. Player leave
   useStudioStore.getState().clearScreenMessages();
   weildCodeEngine.handlePlayerLeft('Alice');
   msgs = useStudioStore.getState().screenMessages.map((m: any) => m.message);
   assert.ok(msgs.includes('BYE'), `leave rule fired (got ${msgs})`);
   console.log('✓ on_player_leave');
 
-  // ── 4. New part actions: negate / de-negate / separate / body movers ──
+  // 4. New part actions: negate / de-negate / separate / body movers
   const part = () => useStudioStore.getState().objects.get('brick') as any;
 
   weildCodeEngine.fireTrigger('brick', 'when_clicked'); // no rules on the part yet - no-op
@@ -148,16 +148,16 @@ async function main() {
   assert.equal((bricks[0] as any).type, 'Block', 'shape preserved');
   console.log('✓ separate_part');
 
-  // ── 5. set_health (part + game paths) ──
+  // 5. set_health (part + game paths)
   useStudioStore.getState().updateObject('brick', {
     rules: [ruleWith({ type: 'when_clicked', params: {} }, [blankAction('set_health', { health: 42 })])] } as any);
   weildCodeEngine.handleClick('brick');
   assert.equal(useStudioStore.getState().playState.characterHealth, 42, 'set_health ran');
   console.log('✓ set_health');
 
-  // ── 6. Game-rule wait: fires after the delay (engine rAF polyfill not
+  // 6. Game-rule wait: fires after the delay (engine rAF polyfill not
   //    present here - the engine self-drives via rAF; Node lacks it, so
-  //    this test verifies the pendingWait registration only). ──
+  // this test verifies the pendingWait registration only).
   useStudioStore.getState().clearScreenMessages();
   useStudioStore.setState({
     gameRules: [ruleWith({ type: 'on_player_join', params: {} }, [
@@ -173,7 +173,7 @@ async function main() {
   assert.ok(msgs.includes('DELAYED'), `wait resumed and printed (got ${msgs})`);
   console.log('✓ game-rule wait + resume');
 
-  // ── 9. v1.6 set_variable VALUE resolution (block editor) ──
+  // 9. v1.6 set_variable VALUE resolution (block editor)
   // A value can be a number, a VARIABLE NAME reference, or a block-built
   // math expression. Plain text stays text.
   weildCodeEngine.stop();
@@ -208,7 +208,7 @@ async function main() {
 
   weildCodeEngine.stop();
 
-  // ── 10. v1.7 value-block params on ANY action (tagged objects) ──
+  // 10. v1.7 value-block params on ANY action (tagged objects)
   // Compiled block values: {__wb_var} references, {__wb_expr} expressions.
   // Object variables on the acting part win over globals of the same name.
   useStudioStore.setState({ globalVariables: { score: 10, speed: 3 } as any });
@@ -247,7 +247,7 @@ async function main() {
   assert.ok(g.sum === 12 && g.mirror === 10, `tagged set_variable values (got ${JSON.stringify(g)})`);
   console.log('✓ set_variable: tagged {__wb_expr} + {__wb_var} values');
 
-  // ── 11. v1.7 performance guards ──
+  // 11. v1.7 performance guards
   // a) repeat is capped (1..1000): a 1e9 count completes instantly.
   useStudioStore.setState({ gameRules: [] });
   useStudioStore.getState().updateObject('brick', {

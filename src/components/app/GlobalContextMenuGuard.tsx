@@ -2,7 +2,6 @@
 
 import { useEffect } from 'react';
 
-// ═══════════════════════════════════════════════════════════════════
 // GlobalContextMenuGuard (1.0)
 //
 // The desktop app is a game platform, not a web page: right-click is a
@@ -13,7 +12,6 @@ import { useEffect } from 'react';
 // studio, settings, auth, everywhere) by preventing the default on every
 // contextmenu event, on the capture phase, before anything else can show
 // a menu.
-// ═══════════════════════════════════════════════════════════════════
 export function GlobalContextMenuGuard() {
   useEffect(() => {
     const block = (e: MouseEvent) => {

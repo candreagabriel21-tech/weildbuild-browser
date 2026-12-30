@@ -1,21 +1,15 @@
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - official server configuration
-// ═══════════════════════════════════════════════════════════
 // The client always talks to the OFFICIAL WeildBuild platform
 // servers - users cannot change this in-app (by design).
 //
-// The URLs are baked in at build time from NEXT_PUBLIC_* env
-// vars (see .env.example). For local development against
-// locally-running servers, set:
-//   NEXT_PUBLIC_API_URL=http://localhost:8000
-//   NEXT_PUBLIC_REALTIME_URL=http://localhost:3003
+// The URLs are baked in at build time from the NEXT_PUBLIC_* environment
+// variables. For local development against a local stack
+// (`npm run local` in the server repository), set:
+//   NEXT_PUBLIC_API_URL=http://localhost:8765
+//   NEXT_PUBLIC_REALTIME_URL=http://localhost:8766
 //
-// v13.3: the version now lives in ONE place, package.json
-// "version". APP_VERSION below reads it directly, and
-// scripts/sync-version.mjs stamps the same number into the
-// splash screen, tauri.conf.json and Cargo.toml automatically
-// (runs before dev/build). To bump the version, change
-// package.json ONLY.
+// The version lives in ONE place: package.json "version". APP_VERSION
+// below reads it directly. To bump the version, change package.json ONLY.
 
 import pkg from "../../package.json";
 
@@ -29,7 +23,7 @@ export const API_URL = (
     : "https://weildbuild-server.onrender.com"
 ).replace(/\/$/, "");
 
-/** The Realtime server - presence, friend events, DM push.
+/** The Realtime server - presence and friend events.
  *  Same "set-but-empty = same origin" rule as API_URL above; the sandbox
  *  preview points this at the gateway query (/?XTransformPort=3003). */
 export const REALTIME_URL = (
@@ -42,23 +36,12 @@ export const REALTIME_URL = (
  * Client version - compared against the Main Server's
  * /version endpoint on boot (minimum = forced update,
  * latest = "update available" nudge). Single source of truth:
- * package.json "version" (synced everywhere by sync-version.mjs).
+ * package.json "version".
  */
 export const APP_VERSION = pkg.version;
 
-/**
- * The version shown to USERS. There is no separate "display" version
- * anymore (older trials left a hard-coded string here - artifact
- * removed): the display version IS the app version from package.json,
- * and the LIVE one (applied updates included) comes from
- * useWbLiveVersion() / getInstalledVersion() in lib/updater.
- */
+/** The version shown to users: the app version from package.json. */
 export const APP_VERSION_DISPLAY = APP_VERSION;
-
-/** Asset URL through the Main Server's B2 proxy (faces etc.). */
-export function assetUrl(b2Key: string): string {
-  return `${API_URL}/storage/download?key=${encodeURIComponent(b2Key)}`;
-}
 
 /**
  * WB preview helper (sandbox web preview): the preview gateway exposes

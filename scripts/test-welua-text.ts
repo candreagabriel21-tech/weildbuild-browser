@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════════
 // WeLua round-trip test (WEBUILD MERGE)
-// ═══════════════════════════════════════════════════════════════════════
 // The WeLua text editor serializes WeildCodeRule[] to text and parses the
 // text back. This test pins the round-trip: serialize → parse must
 // reproduce the trigger, the actions (including nested repeat/if children)

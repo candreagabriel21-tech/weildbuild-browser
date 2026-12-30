@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // WeluCodeEditor - the WeLua tab of the Code dialog (v7.5 restyle)
-// ═══════════════════════════════════════════════════════════════════
 // A real code editor for WeLua (Lua): a script list per object (or game
 // scripts when nothing is selected), syntax HIGHLIGHTED editing with
 // line numbers, live syntax checking (the actual WeLua parser), a
@@ -18,7 +16,7 @@ import { useStudioStore, isPart, StudioPart } from '@/lib/studio-store';
 import { WeluScript, createWeluScript, WELU_API_REFERENCE, WELU_EXAMPLES } from '@/lib/welu/welu-types';
 import { checkLuaSyntax } from '@/lib/welu/lua-parser';
 
-// ─── Lua syntax highlighting (WeildBuild palette) ───
+// Lua syntax highlighting (WeildBuild palette)
 // One tokenizer pass: comments → strings → numbers → keywords → the
 // welu world API + stdlib. Everything is HTML-escaped before wrapping.
 const LUA_TOKEN_RE =
@@ -75,7 +73,7 @@ export function WeluCodeEditor({
     [isObjectMode, selectedPart, gameScripts],
   );
 
-  // ── working copy (written back on close / play start) ──
+  // working copy (written back on close / play start)
   const [draft, setDraft] = useState<WeluScript[]>(() => JSON.parse(JSON.stringify(storeScripts)));
   const [activeId, setActiveId] = useState<string | null>(storeScripts[0]?.id ?? null);
   const [showApi, setShowApi] = useState(false);
@@ -204,7 +202,7 @@ export function WeluCodeEditor({
 
   return (
     <div className="absolute inset-0 z-10 flex flex-col" style={{ background: 'var(--wb-bg-app)' }}>
-      {/* ── fun gradient header: identity + the big EXIT ── */}
+      {/* fun gradient header: identity + the big EXIT */}
       <div className="wb-panel-head flex items-center gap-2.5 px-3 py-2 shrink-0">
         <div className="w-7 h-7 flex items-center justify-center shrink-0" style={{ background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.35)' }}>
           <Braces className="w-4 h-4 text-white" strokeWidth={2.75} />
@@ -246,7 +244,7 @@ export function WeluCodeEditor({
       </div>
 
       <div className="flex-1 min-h-0 flex">
-        {/* ── script list ── */}
+        {/* script list */}
         <div className="w-48 shrink-0 overflow-y-auto studio-panel" style={{ background: 'var(--wb-bg-card-2)', borderRight: '1px solid var(--wb-border-subtle)' }}>
           <div className="px-2 pt-2 pb-1 flex items-center gap-1">
             <p className="text-[9px] uppercase tracking-wider font-bold flex-1" style={{ color: 'var(--wb-text-muted)' }}>
@@ -306,7 +304,7 @@ export function WeluCodeEditor({
           </div>
         </div>
 
-        {/* ── editor ── */}
+        {/* editor */}
         <div className="flex-1 min-w-0 flex flex-col">
           {active ? (
             <>

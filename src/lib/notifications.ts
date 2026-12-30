@@ -1,36 +1,27 @@
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - In-app notifications (messages, friends, updates)
-// ═══════════════════════════════════════════════════════════
-// "Get notifications when someone messages you":
+// "Get notifications when something happens":
 //   • A TINY pop-up appears anywhere in the app - including inside a
-//     running game - when a DM, friend request, friend acceptance or a
+//     running game - when a friend request, a friend acceptance or a
 //     WeildBuild Update (announcement letter) arrives
 //     (NotificationPopup.tsx renders it).
-//   • A REAL system notification (Windows/macOS/Android toast) fires at
-//     the same time via the web Notification API. In the desktop exe
-//     (Electron) and on the website this shows a native OS notification
-//     even when the window is minimized. Permission is requested from
-//     Settings (one tap) - or from the tiny pop-up itself the first
-//     time a message arrives.
+//   • A REAL system notification fires at the same time via the web
+//     Notification API, even when the window is minimized. Permission is
+//     requested from Settings (one tap) - or from the tiny pop-up itself
+//     the first time a notification arrives.
 //
 // Everything is driven by window events so any part of the app (socket
 // handlers, the session heartbeat, future features) can raise a
 // notification without React context.
 //
-// v1.0 (this build) adds:
-//   • announcement letters (click a card/row -> the full message opens
-//     as a letter, AnnouncementLetter.tsx listens for WB_LETTER_EVENT)
-//   • working navigation: clicking a card (or the OS notification) now
-//     really takes you there - including opening the exact DM chat
-//     (NAVIGATE_EVENT carries an optional chatWith target)
-//   • active-chat tracking: while you are reading a conversation, new
-//     DMs from that person refresh the chat silently instead of
-//     popping up (setActiveDmChat / getActiveDmChat)
+// Also in this file:
+//   • announcement letters: clicking a card/row opens the full message
+//     as a letter (AnnouncementLetter.tsx listens for WB_LETTER_EVENT)
+//   • navigation: clicking a card (or the OS notification) takes you
+//     to the view it names (NAVIGATE_EVENT carries a NavigateTarget)
 
-// ─── Tiny pop-up event ───
+// Tiny pop-up event
 
 export type NotifyKind =
-  | "dm"
   | "friend_request"
   | "friend_accepted"
   | "info"
@@ -47,8 +38,6 @@ export interface AppNotification {
   from?: string;
   /** Where to go when the pop-up is clicked. */
   view?: "friends" | "notifications";
-  /** Open this DM conversation when clicked (view should be "friends"). */
-  chatWith?: string;
   /** When set, clicking opens this letter instead of navigating. */
   letter?: LetterPayload;
   /** (user request) game invite: clicking the pop-up JOINS this game. */
@@ -76,7 +65,7 @@ export function dispatchAppNotification(n: AppNotification): void {
   window.dispatchEvent(new CustomEvent<AppNotification>(WB_NOTIFY_EVENT, { detail: n }));
 }
 
-// ─── Letter event (announcement pop-up) ───
+// Letter event (announcement pop-up)
 
 /** Window event carrying an announcement letter to AnnouncementLetter.tsx. */
 export const WB_LETTER_EVENT = "wb:letter";
@@ -87,17 +76,15 @@ export function openLetter(letter: LetterPayload): void {
   window.dispatchEvent(new CustomEvent<LetterPayload>(WB_LETTER_EVENT, { detail: letter }));
 }
 
-// ─── Navigation event ───
+// Navigation event
 
 /**
  * Where a notification click wants to go.
  *  - view: the app view to switch to ("friends", "notifications", ...)
- *  - chatWith: also open this friend's DM conversation (FriendsView)
  *  - letter: open this announcement letter instead of navigating
  */
 export interface NavigateTarget {
   view: string;
-  chatWith?: string;
   letter?: LetterPayload;
   /** (user request) join this game (game invite click). */
   joinGame?: { id: string; name?: string; instanceId?: string; invitedBy?: string };
@@ -114,25 +101,7 @@ export function requestNavigation(target: NavigateTarget | string): void {
   );
 }
 
-// ─── Active DM chat tracking ───
-// While the user is actively reading a conversation, incoming DMs from
-// that person must NOT pop up (the chat already refreshes in place).
-// FriendsView keeps this little module-level value up to date.
-
-let activeDmChat: string | null = null;
-
-/** Record which DM conversation is currently open on screen (null = none). */
-export function setActiveDmChat(username: string | null): void {
-  activeDmChat = username;
-}
-
-/** Is the user actively reading this person's chat right now? */
-export function isDmChatActive(username: string | null | undefined): boolean {
-  if (!username || !activeDmChat) return false;
-  return activeDmChat.toLowerCase() === username.toLowerCase();
-}
-
-// ─── System (web) notifications ───
+// System (web) notifications
 
 export function webNotificationsSupported(): boolean {
   return typeof window !== "undefined" && "Notification" in window;
@@ -155,7 +124,7 @@ export function requestWebNotificationPermission(): Promise<NotificationPermissi
   return Notification.requestPermission().catch(() => Notification.permission as NotificationPermission);
 }
 
-// ─── v1.1: device-level desktop-notifications user preference ───
+// v1.1: device-level desktop-notifications user preference
 //
 // The Web Notification API has NO way to revoke permission from JS - once
 // the user grants it, only the browser's site-settings page can take it

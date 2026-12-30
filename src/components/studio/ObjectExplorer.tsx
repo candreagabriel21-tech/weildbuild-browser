@@ -91,7 +91,7 @@ const TreeNode = memo(function TreeNode({ obj, depth, isSelected }: { obj: Studi
   const handleClick = useCallback((e: React.MouseEvent) => { e.stopPropagation(); useStudioStore.getState().selectObject(obj.id, e.shiftKey || e.ctrlKey || e.metaKey); }, [obj.id]);
   const handleContextMenu = useCallback((e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); setShowContext(true); }, []);
 
-  // ── pass 26.1: drag-and-drop ──
+  // pass 26.1: drag-and-drop
   const isGroup = !isPart(obj) && 'children' in obj;
   const hasChildren = isGroup && obj.children.length > 0;
   const children = hasChildren ? objects : [];
@@ -394,7 +394,7 @@ export function ObjectExplorer() {
   const selectCharacterPart = (partId: string, additive: boolean) => { const store = useStudioStore.getState(); if (!additive) store.clearSelection(); store.selectObject(partId, true); };
   const isCharacterPartSelected = (partId: string) => selectedIds.includes(partId);
 
-  // ─── Folder-level batch actions ───
+  // Folder-level batch actions
   // Toggle showInWorld for all parts in a list
   const toggleVisibilityForParts = (parts: StudioPart[]) => {
     const store = useStudioStore.getState();

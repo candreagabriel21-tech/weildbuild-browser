@@ -1,8 +1,6 @@
 "use client";
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Sign out confirmation (v1.9.3 / v2.0 retro)
-// ═══════════════════════════════════════════════════════════
 // Clicking Sign Out used to end the session INSTANTLY, and one
 // accidental tap was enough to log yourself out (and for guests,
 // to delete the whole session). Both sign out buttons (the big

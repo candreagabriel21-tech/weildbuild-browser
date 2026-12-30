@@ -1,6 +1,5 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild v13.9, Admin View (player moderation)
 // Visible in the sidebar ONLY when the signed-in user is an admin
 // (admin_role = "admin" or "top_admin"). Lets the admin:
@@ -10,7 +9,6 @@
 //   • UNBAN a player (restores access + notifies them)
 // Warnings are counted server-side from the player's notification
 // history, so the count survives restarts.
-// ═══════════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, type UserData } from "@/lib/store";
@@ -53,7 +51,7 @@ export function AdminView({ user }: { user: UserData }) {
 
   const isTopAdmin = user.admin_role === "top_admin";
 
-  // ─── v1.0: Announcements - TOP ADMIN ONLY ───
+  // v1.0: Announcements - TOP ADMIN ONLY
   // Write a message, pick who receives it (one, several or ALL players),
   // pick the TYPE of announcement (v1.9.3: WeildBuild Update, Announcement,
   // Notice, Admin Message, Important Message, or a custom label), then
@@ -179,7 +177,7 @@ export function AdminView({ user }: { user: UserData }) {
   };
 
   // 1.0.1: permanently delete an account (server v1.4.4+ cascades away
-  // every trace: sessions, games, DMs, notifications, friend lists…).
+  // every trace: sessions, games, notifications, friend lists…).
   // The server requires confirm = the exact username, and this UI enforces
   // the same so the button only arms when you typed the name correctly.
   const deleteUser = async (username: string) => {
@@ -231,7 +229,7 @@ export function AdminView({ user }: { user: UserData }) {
         immediately and block future logins with the reason shown to the player.
       </p>
 
-      {/* ─── v1.0: Announcements card (WeildBuild Updates) - top admin only ───
+      {/* v1.0: Announcements card (WeildBuild Updates) - top admin only
           Write a letter to one, several, or all players. Online players get a
           small toast they can click to read the whole letter; everyone gets a
           copy in their notification inbox (clickable there too). */}
@@ -581,7 +579,7 @@ export function AdminView({ user }: { user: UserData }) {
                                 {busy === `delete:${row.username}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1" />} Delete
                               </Button>
                             </div>
-                            <p className="text-[10px] text-slate-600">Removes the account, their games, DMs, notifications and their name from everyone's friend lists. This cannot be undone.</p>
+                            <p className="text-[10px] text-slate-600">Removes the account, their games, notifications and their name from everyone's friend lists. This cannot be undone.</p>
                           </div>
                         </>
                       )}

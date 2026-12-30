@@ -1,14 +1,13 @@
 # Dependencies
 node_modules/
 
-# Environment variables (NEVER commit secrets — keep them in your hosting dashboard)
+# Environment variables (NEVER commit secrets, keep them in your hosting dashboard)
 .env
 .env.local
 .env.*.local
 
 # Next.js build output
 .next/
-out/
 
 # Production
 build/
@@ -16,6 +15,9 @@ build/
 # Misc
 .DS_Store
 *.pem
+
+# TypeScript incremental build info
+*.tsbuildinfo
 
 # Debug logs
 npm-debug.log*

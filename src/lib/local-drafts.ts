@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild, on-device private drafts (v2.0, IndexedDB)
-// ═══════════════════════════════════════════════════════════════════
 // PRIVATE work-in-progress games live ONLY on the player's device.
 // Nothing here ever touches a WeildBuild server: no fetch, no socket,
 // no upload. v2.0 (user decision): drafts are stored as PLAIN JSON,
@@ -54,7 +52,7 @@ interface DraftRecord extends DraftMeta {
   world_b64?: string;
 }
 
-// ─── IndexedDB plumbing ───
+// IndexedDB plumbing
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -95,7 +93,7 @@ function newDraftId(): string {
   return `draft_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-// ─── Public API ───
+// Public API
 
 /** All drafts on this device, newest first. Empty array on any failure. */
 export async function listLocalDrafts(): Promise<DraftMeta[]> {
@@ -222,7 +220,7 @@ export async function renameLocalDraft(id: string, name: string): Promise<DraftM
   return meta;
 }
 
-// ─── Auto-Saves (pass 26: 5 rotating device slots) ───
+// Auto-Saves (pass 26: 5 rotating device slots)
 //
 // The user's spec: "Auto-Saves are saves that happen every 5 minutes.
 // Maximum is 5 auto-saves before they start to over-write each other.
@@ -278,7 +276,7 @@ export async function saveAutoDraft(): Promise<DraftMeta | null> {
   return meta;
 }
 
-// ─── The studio session's current draft (localStorage pointer) ───
+// The studio session's current draft (localStorage pointer)
 
 /** Which draft the studio currently has open (null = none / unpublished). */
 export function getCurrentDraftId(): string | null {

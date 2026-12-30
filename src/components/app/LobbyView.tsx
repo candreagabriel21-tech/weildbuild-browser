@@ -35,9 +35,7 @@ import {
   BUILD_TO_SURVIVE_THUMB,
 } from "@/data/buildToSurviveArena";
 
-// ═══════════════════════════════════════════════════════════
 // v7.1: PRE-ADDED GAMES
-// ═══════════════════════════════════════════════════════════
 // 4 official games hard-coded into the platform so people can
 // quickly play something even if they don't want to build. The
 // user will provide the actual game definitions (studio state,
@@ -104,7 +102,7 @@ const PRE_ADDED_GAMES: PreAddedGame[] = [
   // are removed - only real, playable pre-added games are shown now.
 ];
 
-// ─── Pass 6: LIVE pre-added play counters ───
+// Pass 6: LIVE pre-added play counters
 // The owner's spec: the card starts at 189 plays AND actually changes.
 // User games get their count from the server (recordPlay increments it
 // there); pre-added games have no server record, so their count lives
@@ -189,8 +187,8 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
     game_mode: game.gameMode,
   } as GameData);
 
-  // ─── v6.4 FRESH HOME TAB (user report: "when you delete a game or edit
-  // it, it doesn't update in the home tab unless you refresh") ───
+  // v6.4 FRESH HOME TAB (user report: "when you delete a game or edit
+  // it, it doesn't update in the home tab unless you refresh")
   // The Home tab now refetches the list by itself, three ways:
   //   1. ON MOUNT: this component unmounts whenever you leave Home (the
   //      studio, a game, another tab), so every return to Home is a fresh
@@ -215,7 +213,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
     setTimeout(() => setRefreshing(false), 400);
   }, [fetchGames]);
 
-  // ─── v1.2.2: Join by ID ───
+  // v1.2.2: Join by ID
   // One box that takes either kind of id:
   //   • a GAME id (what the info pop-up and /play/<id> links show) launches
   //     that game like clicking its card;
@@ -270,7 +268,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
       }
       toast({
         title: "Nothing found",
-        description: "No game or session matches that id. The session may have closed - ask for a fresh one.",
+        description: "No game or session matches that id. The session may have closed. Ask for a fresh one.",
       });
     } catch (e: any) {
       toast({ title: "Could not join", description: e?.message || "Check the id and try again.", variant: "destructive" });
@@ -750,7 +748,7 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
                     <Hash className="w-4 h-4 text-[#6f9fe8] shrink-0" />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-extrabold truncate font-mono">{infoGame.id}</p>
-                      <p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">Game id - click to copy</p>
+                      <p className="text-[10px] text-[var(--wb-text-muted)] font-bold uppercase">Game id: click to copy</p>
                     </div>
                     {copiedId === infoGame.id
                       ? <Check className="w-4 h-4 text-[#28a745] shrink-0" />

@@ -1,6 +1,4 @@
-// ════════════════════════════════════════════════════════════════════
 // WeildBuild - Tower Sword Fight (embedded game mode, v7.1 pass 4)
-// ════════════════════════════════════════════════════════════════════
 // Self-contained combat / NPC / inventory system that activates inside
 // StudioPlayViewport when gameMode === 'tower-sword-fight'. It does NOT
 // touch how the platform treats normal user-built games: the whole
@@ -39,13 +37,12 @@
 // for rendering. All positions are FEET-origin world space, matching
 // the platform convention (the visible avatar's group origin is at its
 // feet).
-// ════════════════════════════════════════════════════════════════════
 
 import * as THREE from 'three';
 import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
 export { TSF_ROCKET_PART, TSF_HOOK_PARTS } from '@/data/towerSwordFightItems';
 
-// ─── Spawns (no teams) ───
+// Spawns (no teams)
 
 /** The arena's four Spawn parts (by name). Used as the RANDOM respawn
  *  pool for both the player and the NPCs, and as the AI waypoint seeds. */
@@ -56,7 +53,7 @@ export const TSF_SPAWN_NAMES = [
   'Green_Spawn_Location',
 ] as const;
 
-// ─── Combat constants ───
+// Combat constants
 
 export const TSF_MAX_HP = 100;
 export const TSF_SPAWN_INVINCIBLE = 5;       // seconds after (re)spawn
@@ -109,7 +106,7 @@ export const TSF_STAFF_REGEN = 10;            // HP/sec while held
 export const TSF_STAFF_COOLDOWN = 5;          // spec: 5s
 export const TSF_STAFF_RADIUS = 2;            // 4x4x4
 
-// ─── Grappling hook (pass 4, the owner's spec) ───
+// Grappling hook (pass 4, the owner's spec)
 // On use the hook fires along the view direction (bazooka-style). It has
 // a 10 SECOND LIFETIME; the tool an 11 SECOND cooldown (1s longer so a
 // fresh hook is always ready before the tool recharges). Once ATTACHED,
@@ -142,7 +139,7 @@ export const TSF_NPC_HITBOX = { ...DEFAULT_CHARACTER_HITBOX_SIZE };
 // and NPC<->player pass through (per spec) while NPC<->world collides.
 const CHARACTER_GROUP = 4;
 
-// ─── Player bridge ───
+// Player bridge
 // The player's LIVE transform, written EVERY FRAME by GamePlayerCharacter
 // (position, body yaw, camera view direction via getWorldDirection) and
 // read by the manager + the held-tool renderer.
@@ -161,7 +158,7 @@ export const TSF_PLAYER_BRIDGE: TSFPlayerBridge = {
   x: 0, y: 0, z: 0, bodyYaw: 0, camX: 0, camY: 0, camZ: 1, camYaw: 0, grounded: true,
 };
 
-// ─── Aim bridge (v7.1 pass 7, owner's spec) ───
+// Aim bridge (v7.1 pass 7, owner's spec)
 // The bazooka + grappling hook no longer fire along the camera's view
 // direction (the center-screen crosshair). They fire toward the WORLD
 // POINT UNDER THE CURSOR: click a tower, the rocket/hook goes there.
@@ -186,7 +183,7 @@ export function setTsfAimCamera(camera: THREE.Camera | null, dom: HTMLCanvasElem
  *  (NPCs via their own local refs). */
 export const TSF_ARM_OVERRIDE: { current: number | null } = { current: null };
 
-// ─── Tools (inventory) ───
+// Tools (inventory)
 
 export type TSFToolId = 'sword' | 'bomb' | 'bazooka' | 'staff' | 'hook';
 
@@ -217,7 +214,7 @@ export const TSF_TOOLS: TSFToolDef[] = [
  *  returns; the symbol stays imported everywhere it was before. */
 export const TSF_CROSSHAIR_TOOLS: ReadonlySet<TSFToolId> = new Set();
 
-// ─── NPC entity ───
+// NPC entity
 
 export type TSFNpcMode = 'chase' | 'flee' | 'attack' | 'flee-bomb' | 'ranged' | 'hook-flight' | 'circle';
 
@@ -280,7 +277,7 @@ export interface TSFNpc {
   hook?: TSFHook | null;
 }
 
-// ─── Tool entities ───
+// Tool entities
 
 export interface TSFBomb {
   id: string;
@@ -347,7 +344,7 @@ export interface TSFDeathBit {
   life: number;
 }
 
-// ─── Snapshot exposed to React for rendering ───
+// Snapshot exposed to React for rendering
 
 export interface TSFPlayerState {
   hp: number;
@@ -371,7 +368,7 @@ export interface TSFSnapshot {
   rev: number;
 }
 
-// ─── Avatar randomization (matches the player's catalog format) ───
+// Avatar randomization (matches the player's catalog format)
 
 const SKIN_TONES = ['#f5f0e6', '#f8ff6d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#a1664e'];
 const SHIRTS = ['SHIRT-4', 'SHIRT-9', 'SHIRT-2', 'SHIRT-7', 'SHIRT-12'];
@@ -389,7 +386,7 @@ function randomAvatar() {
   };
 }
 
-// ─── Pathfinding: the arena waypoint graph ───
+// Pathfinding: the arena waypoint graph
 //
 // A hand-free graph is impossible to hard-code for a user-built arena,
 // so the host calls setWalkGraph with nodes sampled from the arena's
@@ -449,7 +446,7 @@ class WalkGraph {
   }
 }
 
-// ─── The manager ───
+// The manager
 
 export class TowerSwordFightManager {
   active = false;
@@ -500,7 +497,7 @@ export class TowerSwordFightManager {
   private onPlayerDieCb: (() => void) | null = null;
   private playSoundCb: ((name: string, volume: number) => void) | null = null;
 
-  // ─── Lifecycle ───
+  // Lifecycle
 
   /**
    * Try to start the match. The host calls this every frame until it
@@ -548,7 +545,7 @@ export class TowerSwordFightManager {
     this.rev++;
   }
 
-  // ─── Physics (NPC pill bodies) ───
+  // Physics (NPC pill bodies)
 
   attachPhysics(world: any) {
     if (!world || this.physics === world) return;
@@ -584,7 +581,7 @@ export class TowerSwordFightManager {
     npc.body = null;
   }
 
-  // ─── Host-provided probes ───
+  // Host-provided probes
 
   /** Coarse world-collision test (rocket flight + hook attachment). */
   setWorldHitTest(fn: ((p: THREE.Vector3) => boolean) | null) { this.worldHitTest = fn; }
@@ -622,13 +619,13 @@ export class TowerSwordFightManager {
     this.rev++;
   }
 
-  // ─── Callbacks the host wires up ───
+  // Callbacks the host wires up
 
   onPlayerHurt(cb: (hp: number, max: number) => void) { this.onPlayerHurtCb = cb; }
   onPlayerDie(cb: () => void) { this.onPlayerDieCb = cb; }
   setPlaySound(cb: (name: string, volume: number) => void) { this.playSoundCb = cb; }
 
-  // ─── Inputs the host pushes in ───
+  // Inputs the host pushes in
 
   updatePlayerTransform() {
     this.playerPos.set(TSF_PLAYER_BRIDGE.x, TSF_PLAYER_BRIDGE.y, TSF_PLAYER_BRIDGE.z);
@@ -788,7 +785,7 @@ export class TowerSwordFightManager {
     return true;
   }
 
-  // ─── Hooks ───
+  // Hooks
 
   /** Shared hook firing (player + NPCs). */
   private fireHook(ownerId: string, fromPos: THREE.Vector3, dir: THREE.Vector3): TSFHook | null {
@@ -921,7 +918,7 @@ export class TowerSwordFightManager {
   private onPlayerDragCb: ((x: number, y: number, z: number) => void) | null = null;
   onPlayerDrag(cb: (x: number, y: number, z: number) => void) { this.onPlayerDragCb = cb; }
 
-  // ─── Damage ───
+  // Damage
 
   /** Apply damage to the player. */
   damagePlayer(amount: number) {
@@ -1108,7 +1105,7 @@ export class TowerSwordFightManager {
     }
   }
 
-  // ─── Accessors ───
+  // Accessors
 
   /** A RANDOM spawn point (used for the player AND NPC respawns). */
   randomSpawn(): { x: number; y: number; z: number } {
@@ -1183,7 +1180,7 @@ export class TowerSwordFightManager {
     };
   }
 
-  // ─── Per-frame tick (call from useFrame) ───
+  // Per-frame tick (call from useFrame)
 
   tick(dt: number) {
     if (!this.active) return;
@@ -1352,7 +1349,7 @@ export class TowerSwordFightManager {
     this.rev++;
   }
 
-  // ─── NPC AI ───
+  // NPC AI
 
   private tickNpcAi(npc: TSFNpc, dt: number) {
     const targetPos = this.player.alive ? this.playerPos : null;
@@ -1425,7 +1422,7 @@ export class TowerSwordFightManager {
     // The body faces the target when standing, the move dir when walking.
     npc.yaw = this.lerpAngle(npc.yaw, desiredYaw, Math.min(1, dt * 8));
 
-    // ─── Pass-6 behaviors ───
+    // Pass-6 behaviors
 
     // DROPPED THE HOOK (owner's spec): an NPC that switches away from
     // the grappling hook (or holsters it to flee) loses its live hook
@@ -1475,7 +1472,7 @@ export class TowerSwordFightManager {
       npc.circleAround = null;   // the swing is over - back to normal
     }
 
-    // ─── RANGED: fire on the move, keep closing in (pass 5) ───
+    // RANGED: fire on the move, keep closing in (pass 5)
     // The bazooka is the FAVORED tool: it's used from 10..70 studs out,
     // at any height. The hook is the specialist tool: only when the
     // player is far away AND there's a clear anchor cast - a wall, a
@@ -1519,7 +1516,7 @@ export class TowerSwordFightManager {
       this.advanceWalk(npc, dt);
       this.applyNpcVelocity(npc);
 
-      // ── Tool choice: BAZOOKA first (favored), hook as the specialist ──
+      // Tool choice: BAZOOKA first (favored), hook as the specialist
       // Pro aim: lead the target's motion (the player keeps moving
       // while the rocket flies).
       const leadT = flatDist / TSF_ROCKET_SPEED;

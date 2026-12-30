@@ -1,19 +1,17 @@
 "use client";
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Tiny notification pop-up (messages & friends)
-// ═══════════════════════════════════════════════════════════
 // A SMALL pop-up (deliberately not a full-screen one and not a
 // toast) that appears for a few seconds whenever a notification
-// arrives - new DMs, friend requests, friend acceptances,
+// arrives - friend requests, friend acceptances,
 // WeildBuild Update letters - no matter where you are, INCLUDING
 // inside a running game. It:
 //
 //   • stacks up to 3 cards in the top-right corner
 //   • auto-dismisses after 5 seconds (each card on its own timer)
 //   • closes instantly on click (and REALLY takes you there now:
-//     DM cards open that exact conversation - even leaving a
-//     running game - and announcement cards open the letter)
+//     friend cards open the Friends page, even leaving a running
+//     game, and announcement cards open the letter)
 //   • fires the matching SYSTEM notification (OS-level toast) at
 //     the same time, so minimized/unfocused windows still notify;
 //     clicking the OS notification goes there too
@@ -27,7 +25,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bell, BellRing, MessageCircle, UserPlus, Heart, Info, X, Mail, Gamepad2 } from "lucide-react";
+import { Bell, BellRing, UserPlus, Heart, Info, X, Mail, Gamepad2 } from "lucide-react";
 import {
   WB_NOTIFY_EVENT,
   type AppNotification,
@@ -37,13 +35,11 @@ import {
   requestWebNotificationPermission,
 } from "@/lib/notifications";
 import { playCue } from "@/lib/sounds";
-import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 const VISIBLE_MS = 5000;
 const MAX_STACK = 3;
 
 const KIND_ICON = {
-  dm: MessageCircle,
   friend_request: UserPlus,
   friend_accepted: Heart,
   info: Info,
@@ -52,7 +48,6 @@ const KIND_ICON = {
 } as const;
 
 const KIND_COLOR = {
-  dm: "bg-indigo-500/15 text-indigo-300",
   friend_request: "bg-violet-500/15 text-violet-300",
   friend_accepted: "bg-pink-500/15 text-pink-300",
   info: "bg-slate-500/15 text-slate-300",
@@ -112,7 +107,7 @@ export function NotificationPopup() {
             : n.joinGame
               ? { view: "lobby", joinGame: n.joinGame }
               : n.view
-                ? { view: n.view, chatWith: n.chatWith }
+                ? { view: n.view }
                 : undefined,
         );
         if (webNotificationsSupported()) setPermission(Notification.permission);
@@ -120,7 +115,6 @@ export function NotificationPopup() {
         // 3. A soft chime - the game already has a synthesized cue system
         try { playCue("chime", 0.2); } catch {}
       };
-      if (holdWhileUpdating(showCard)) return;
       showCard();
     };
     window.addEventListener(WB_NOTIFY_EVENT, onNotify);
@@ -141,7 +135,7 @@ export function NotificationPopup() {
       // (user request) clicking an invite joins the invited game.
       requestNavigation({ view: "lobby", joinGame: card.joinGame });
     } else if (card.view) {
-      requestNavigation({ view: card.view, chatWith: card.chatWith });
+      requestNavigation({ view: card.view });
     }
     dismiss(card.key);
   }, [dismiss]);

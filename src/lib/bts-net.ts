@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild - Build to Survive client net bridge (v7.1 pass 12, fix 3)
-// ═══════════════════════════════════════════════════════════════════
 // The thin channel between GamePlayer's gamehost Socket.IO connection
 // and the BuildToSurviveManager, for pre-added-game multiplayer:
 //

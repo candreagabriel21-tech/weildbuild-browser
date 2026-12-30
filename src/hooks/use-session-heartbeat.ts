@@ -1,8 +1,6 @@
 "use client";
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Session heartbeat
-// ═══════════════════════════════════════════════════════════
 // WHY: warnings, bans and kicked sessions used to surface only
 // when the app happened to make its next API call - an idle
 // player (or someone mid-game, where traffic is websocket-only)
@@ -24,7 +22,7 @@
 //     full-screen one - this is the old-server fallback path;
 //     v1.4.7+ servers ALSO push it in realtime)
 //   • new BANNED notification           -> ban pop-up + logout
-//   • new unbanned / friend / DM etc.   -> tiny notification
+//   • new friend event / unbanned etc.  -> tiny notification
 //     pop-up + OS notification (NotificationPopup)
 //
 // The very first tick only LEARNS the existing notifications
@@ -45,7 +43,7 @@
 //     never double-pop (socket + heartbeat) again.
 
 import { useEffect, useRef } from "react";
-import { apiFetch, loadSessionToken, isDevModeActive, useAuth, useNotifications, type NotificationData, type UserData } from "@/lib/store";
+import { apiFetch, loadSessionToken, useAuth, useNotifications, type NotificationData, type UserData } from "@/lib/store";
 import { dispatchModeration, dispatchForceHome, checkBanStatus } from "@/lib/moderation";
 import { dispatchSessionExpired } from "@/components/app/SessionExpiredPopup";
 import { dispatchAppNotification } from "@/lib/notifications";
@@ -67,7 +65,7 @@ function notifySettingsOf(user: UserData | null | undefined): NotifySettings {
   };
 }
 
-// ─── Module-level refresh hook (one dispatch path for pop-ups) ───
+// Module-level refresh hook (one dispatch path for pop-ups)
 // The heartbeat effect owns the "seen notifications" set; the socket
 // handlers in page.tsx need to feed fresh notifications through THE
 // SAME path (or friend events would double-pop). The active effect
@@ -98,16 +96,13 @@ export function useSessionHeartbeat(
 ) {
   const seenIds = useRef<Set<string> | null>(null);
   const busy = useRef(false);
+  // A refresh that was asked for while a tick was already running. It runs
+  // right after that tick instead of being dropped (dropping it delayed a
+  // friend request pop-up by up to one whole interval).
+  const rerun = useRef(false);
   const dead = useRef(false);
 
   useEffect(() => {
-    // v1.2.2: local dev accounts (/devacc) have no server session to
-    // verify and no inbox to poll, so the heartbeat stays silent for them.
-    if (isDevModeActive()) {
-      seenIds.current = null;
-      activeTick = null;
-      return;
-    }
     if (!isLoggedIn || !username) {
       seenIds.current = null;
       activeTick = null;
@@ -151,7 +146,7 @@ export function useSessionHeartbeat(
           dispatchAppNotification({
             kind: "info",
             title: "Welcome back!",
-            body: "Your ban was lifted - you can play again.",
+            body: "Your ban was lifted. You can play again.",
             view: "notifications",
           });
           break;
@@ -227,10 +222,11 @@ export function useSessionHeartbeat(
     };
 
     const tick = async () => {
-      if (busy.current || dead.current) return;
+      if (dead.current) return;
+      if (busy.current) { rerun.current = true; return; }
       busy.current = true;
       try {
-        // ─── 1. Session verification ───
+        // 1. Session verification
         const authHeaders: Record<string, string> = {};
         const st = loadSessionToken();
         if (st) authHeaders["X-Session-Token"] = st;
@@ -253,10 +249,11 @@ export function useSessionHeartbeat(
           }
           dispatchForceHome();
           await logout();
+          rerun.current = false; // nothing left to refresh
           return; // heartbeat effect tears down with isLoggedIn=false
         }
 
-        // ─── 2. Notification refresh (also feeds the bell badge) ───
+        // 2. Notification refresh (also feeds the bell badge)
         if (sessionData && sessionData.authenticated) {
           try {
             const notifs: NotificationData[] = await apiFetch(
@@ -280,6 +277,10 @@ export function useSessionHeartbeat(
         }
       } finally {
         busy.current = false;
+        if (rerun.current && !dead.current) {
+          rerun.current = false;
+          void tick();
+        }
       }
     };
 

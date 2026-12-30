@@ -150,7 +150,7 @@
   --font-display: Arial, Helvetica, sans-serif;
   --font-body: Arial, Helvetica, sans-serif;
 
-  /* ── Night Tk (dark) ── */
+  /* Night Tk (dark) */
   --wb-bg-app: #3c3f41;
   --wb-bg-app-via: #3c3f41;
   --wb-bg-app-to: #3c3f41;
@@ -228,7 +228,7 @@
   --wb-ink-inset: rgba(0, 0, 0, 0.12);
 }
 
-/* ── Base body font (Arial) + Tk blue text selection ── */
+/* Base body font (Arial) + Tk blue text selection */
 body {
   font-family: var(--font-body);
 }
@@ -255,13 +255,13 @@ body {
   color: var(--wb-text-primary);
 }
 
-/* ── App background: flat #f0f0f0 (exactly like the HTML) ── */
+/* App background: flat #f0f0f0 (exactly like the HTML) */
 .wb-app-bg {
   background-color: var(--wb-bg-app);
   background-image: none;
 }
 
-/* ── Nav chrome: flat app background strip (the HTML nav row) ── */
+/* Nav chrome: flat app background strip (the HTML nav row) */
 .wb-chrome {
   background-color: var(--wb-bg-app);
   background-image: none;
@@ -319,7 +319,7 @@ body {
   transform: translateY(1px);
 }
 
-/* ── Tk buttons (tkbtn) ── */
+/* Tk buttons (tkbtn) */
 .wb-btn {
   font-family: var(--font-display);
   font-size: 13px;
@@ -421,7 +421,7 @@ body {
   filter: none;
 }
 
-/* ── Raised Tk cards (.raised in the HTML) ── */
+/* Raised Tk cards (.raised in the HTML) */
 .wb-card {
   background: var(--wb-card-bg);
   color: var(--wb-text-primary);
@@ -461,7 +461,7 @@ body {
   text-shadow: none;
 }
 
-/* ── Sunken Tk entries ── */
+/* Sunken Tk entries */
 .wb-input {
   background: var(--wb-input-bg);
   color: var(--wb-text-primary);
@@ -487,7 +487,7 @@ body {
   box-shadow: none;
 }
 
-/* ── ttk notebook tabs ── */
+/* ttk notebook tabs */
 .wb-tabs {
   background: transparent;
   border: none;
@@ -522,7 +522,7 @@ body {
   padding-top: calc(0.5rem + 2px);
 }
 
-/* ── Tk checkbutton-ish toggles (square) ── */
+/* Tk checkbutton-ish toggles (square) */
 .wb-toggle {
   border: 1px solid var(--wb-ink);
   border-radius: 0;
@@ -535,7 +535,7 @@ body {
   background: var(--wb-bg-toggle-off);
 }
 
-/* ── Tk dialogs / popovers (message-box look) ── */
+/* Tk dialogs / popovers (message-box look) */
 .wb-pop {
   background: var(--wb-bg-app);
   color: var(--wb-text-primary);
@@ -547,7 +547,7 @@ body {
   background: var(--wb-bg-hover);
 }
 
-/* ── Tk tags (small flat rectangle chips) ── */
+/* Tk tags (small flat rectangle chips) */
 .wb-tag {
   display: inline-flex;
   align-items: center;
@@ -601,7 +601,7 @@ body {
   clip-path: none;
 }
 
-/* ── Flat muted thumbnails for game cards (the HTML's gray preview box) ── */
+/* Flat muted thumbnails for game cards (the HTML's gray preview box) */
 .wb-thumb-1 { background: #e0e0e0; }
 .wb-thumb-2 { background: #dce4ee; }
 .wb-thumb-3 { background: #dfe8dc; }
@@ -614,7 +614,7 @@ body {
   image-rendering: pixelated;
 }
 
-/* ── Marquee strip (kept for compatibility) ── */
+/* Marquee strip (kept for compatibility) */
 .wb-marquee {
   overflow: hidden;
 }
@@ -630,7 +630,7 @@ body {
   to { transform: translateX(-50%); }
 }
 
-/* ── Tk scrollbars (square, gray - exactly like the HTML .scroll) ── */
+/* Tk scrollbars (square, gray - exactly like the HTML .scroll) */
 .wb-scroll {
   scrollbar-width: auto;
 }
@@ -847,7 +847,7 @@ body {
    1.0.1: the game loading screen (.wb-gls) is EXEMPT - the spinning cube
    is a functional "still loading" indicator, not decoration.
    1.0.2: loading spinners ([class*="animate-spin"]) are EXEMPT too. */
-[data-animations="false"] *:not(:is(.wb-gls, .wb-gls *, [class*="animate-spin"], .wb-native-splash, .wb-native-splash *)) {
+[data-animations="false"] *:not(:is(.wb-gls, .wb-gls *, [class*="animate-spin"])) {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
@@ -941,11 +941,6 @@ input[type="range"].game-zoom-slider::-moz-range-thumb {
   .wb-chrome-pad.wb-pad-bottom { padding-bottom: var(--wb-nav-h, 56px); }
 }
 
-/* ==================== NATIVE LAUNCH SPLASH (1.0.3) ==================== */
-html:not([data-native-app]) .wb-native-splash {
-  display: none;
-}
-
 /* ==================== LANDING PAGE ENTRANCES (kept, harmless) ==================== */
 @keyframes wb-swoosh-in {
   0% {
@@ -1021,67 +1016,4 @@ html:not([data-native-app]) .wb-native-splash {
 }
 .studio-panel::-webkit-scrollbar-thumb:hover {
   background: #a9a9a9;
-}
-
-
-/* ==================== "OLD" UI STYLE (dormant) ====================
-   The new/old style switch is HIDDEN for now (owner spec) - the setting
-   plumbing exists (visual-settings ui_style + data-ui-style on <html>),
-   flip UI_STYLE_SWITCH_VISIBLE in SettingsView to expose it. The "old"
-   flavor is the pre-merge candy look: lavender dot-grid paper, ink
-   borders, rounded corners, gradient blue headers. */
-[data-ui-style="old"] {
-  --wb-bg-app: #f7f5ff;
-  --wb-bg-app-via: #f3effe;
-  --wb-bg-app-to: #efe9fd;
-  --wb-bg-card: #ffffff;
-  --wb-bg-card-solid: #ffffff;
-  --wb-bg-input: #ffffff;
-  --wb-bg-input-border: #241e63;
-  --wb-bg-elevated: #efe9fd;
-  --wb-bg-toggle-off: #d9d2f5;
-  --wb-bg-hover: rgba(36, 30, 99, 0.08);
-  --wb-border: #d5cef2;
-  --wb-border-subtle: #e4defa;
-  --wb-text-primary: #241e63;
-  --wb-text-secondary: #4b48e8;
-  --wb-text-muted: #8b94ff;
-  --wb-text-placeholder: #a5aaff;
-  --wb-text-accent: #4b48e8;
-  --wb-avatar-bg: #e4defa;
-  --wb-ink: #241e63;
-  --wb-ink-shadow: rgba(36, 30, 99, 0.35);
-  --wb-card-bg: #ffffff;
-  --wb-card-2: #f3effe;
-  --wb-input-bg: #ffffff;
-  --wb-blue: #5865f2;
-  --wb-blue-border: #413cd6;
-  --radius: 0.625rem;
-}
-[data-ui-style="old"] .wb-app-bg {
-  background-image: radial-gradient(rgba(36, 30, 99, 0.08) 1px, transparent 1.5px);
-  background-size: 22px 22px;
-}
-[data-ui-style="old"] .wb-card {
-  border: 2.5px solid var(--wb-ink);
-  border-radius: 1rem;
-  box-shadow: 0 4px 0 var(--wb-ink);
-}
-[data-ui-style="old"] .wb-btn { border-radius: 0.75rem; font-weight: bold; }
-[data-ui-style="old"] .wb-input { border-radius: 0.75rem; border: 2px solid var(--wb-ink); }
-[data-ui-style="old"] .wb-nav-btn { border-radius: 0.625rem; font-weight: bold; }
-[data-ui-style="old"] .wb-panel-head,
-[data-ui-style="old"] .wb-hblue,
-[data-ui-style="old"] .wb-studio-head {
-  background: linear-gradient(135deg, #5865f2, #4b48e8);
-  border-radius: 0.75rem 0.75rem 0 0;
-}
-
-/* Update wizard progress bar (XP-inspired, single solid blue line).
-   Determinate: width driven inline by the engine's ratio. Indeterminate
-   (steps with no measurable progress): the line slides back and forth. */
-@keyframes wb-update-indeterminate {
-  0% { width: 8%; margin-left: 0%; }
-  50% { width: 45%; margin-left: 40%; }
-  100% { width: 8%; margin-left: 92%; }
 }

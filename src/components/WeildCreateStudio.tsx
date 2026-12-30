@@ -363,7 +363,7 @@ export default function WeildCreateStudio({
     if (initializedRef.current) return;
     initializedRef.current = true;
 
-    // ─── Returning from Test Play ───
+    // Returning from Test Play
     // When the user clicks "Back" from Test Play, the global studio store
     // ALREADY has their work-in-progress state (the GamePlayer never
     // overwrote it for test play - it only called startTestPlayMode which
@@ -416,7 +416,7 @@ export default function WeildCreateStudio({
     }
   }, [savedState]);
 
-  // ─── v1.4: on-device private drafts ───
+  // v1.4: on-device private drafts
   // RESTORE: a fresh studio session with an empty store reopens the draft
   // that was last open on this device (private builds survive restarts,
   // never having touched a server). Skipped for edit sessions and when a
@@ -452,7 +452,7 @@ export default function WeildCreateStudio({
   // owned by AutoSaveManager inside StudioLayout, so they run on every
   // route that mounts the studio. Manual saves are never auto-overwritten.
 
-  // ─── v13.9: Edit session for an ALREADY-PUBLISHED game ───
+  // v13.9: Edit session for an ALREADY-PUBLISHED game
   // Inventory ▸ Edit mounts the studio with editGameId set. We fetch the
   // published game from the server, restore its full studio state 1:1, and
   // record the session in the studio store (editingPublishedGame) so the
@@ -505,7 +505,7 @@ export default function WeildCreateStudio({
     return () => { cancelled = true; };
   }, [editGameId, user.username]);
 
-  // ─── Save / publish in-flight tracking ───
+  // Save / publish in-flight tracking
   // Prevents spam-clicking the floating Save button (or Ctrl+S) from
   // creating duplicate published games. Both the keyboard shortcut and
   // the button check this flag.
@@ -595,7 +595,7 @@ export default function WeildCreateStudio({
     }
   }, [onTestPlay, user.username]);
 
-  // ─── Publish in-flight tracking ───
+  // Publish in-flight tracking
   // Prevents spam-clicking Publish from creating duplicate games. The
   // PublishDialog dispatches a 'weildcreate-publish' custom event which
   // handlePublishEvent picks up. We gate on this flag and also broadcast

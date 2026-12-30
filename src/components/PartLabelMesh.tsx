@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // PartLabelMesh - text labels on parts (UI parts: Button / Sign / Panel)
-// ═══════════════════════════════════════════════════════════════════
 // Renders the part's label as a canvas texture on TWO planes (front and
 // back) along the part's thinnest axis, so a rotated part still reads.
 // Self-contained: the text is rasterized with the browser's own font

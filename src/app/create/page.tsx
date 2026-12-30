@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/lib/store';
-import { reportWbAppContext } from '@/lib/updater/wb-updater';
 
 const CreateStandalone = dynamic(
   () => import('@/components/CreateStandalone').then((mod) => mod.CreateStandalone),
@@ -13,7 +12,6 @@ const CreateStandalone = dynamic(
   }
 );
 
-// ═══════════════════════════════════════════════════════════════════
 // /create - the new studio route (v1.1, user request)
 //
 // Mirrors /studio: auto-creates a guest session if the visitor isn't
@@ -21,7 +19,6 @@ const CreateStandalone = dynamic(
 // CreateStandalone wrapper that adds the floating action bar (Test Play,
 // Save, Exit) which /studio was missing. The Exit button sends the user
 // to the root route (https://www.weildbuild.app/).
-// ═══════════════════════════════════════════════════════════════════
 
 function CreateBootSplash() {
   return (
@@ -41,13 +38,6 @@ function CreateBootSplash() {
 export default function CreatePage() {
   const { isLoggedIn, refreshUser, loginAsGuest, user } = useAuth();
   const [phase, setPhase] = useState<'checking' | 'ready' | 'offline'>('checking');
-
-  // Update engine context: this whole route IS the studio editor, so the
-  // updater delays its install prompt until the player leaves.
-  useEffect(() => {
-    reportWbAppContext({ inStudio: true, inGame: false });
-    return () => reportWbAppContext({ inStudio: false, inGame: false });
-  }, []);
 
   useEffect(() => {
     let cancelled = false;

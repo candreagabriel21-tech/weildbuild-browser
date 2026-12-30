@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════════
 // Physics mover test (WEBUILD MERGE - the "bugged physics" pass)
-// ═══════════════════════════════════════════════════════════════════════
 // Verifies the four servo BodyMovers actually drive the Rapier world:
 //   • BodyVelocity          - the body reaches and holds the target velocity
 //   • BodyAngularVelocity   - the body spins at the target rate
@@ -40,7 +38,7 @@ async function main() {
 
   console.log('\n=== Physics mover rebuild ===\n');
 
-  // ── 1. BodyVelocity holds a target velocity against gravity ──
+  // 1. BodyVelocity holds a target velocity against gravity
   {
     const world = new PhysicsWorld({ gravity: -35 } as any);
     const part = makePart({
@@ -56,7 +54,7 @@ async function main() {
     void RAPIER; // keep the import meaningful in the type sense
   }
 
-  // ── 2. BodyAngularVelocity spins the body ──
+  // 2. BodyAngularVelocity spins the body
   {
     const world = new PhysicsWorld({ gravity: -35 } as any);
     const part = makePart({
@@ -72,7 +70,7 @@ async function main() {
     check('BodyAngularVelocity: actually turned', Math.abs(turned) > 5, `yaw=${turned.toFixed(1)}deg`);
   }
 
-  // ── 3. BodyPosition converges to the target spot ──
+  // 3. BodyPosition converges to the target spot
   {
     const world = new PhysicsWorld({ gravity: -35 } as any);
     const target = { x: 6, y: 10, z: -4 };
@@ -86,7 +84,7 @@ async function main() {
     check('BodyPosition: converged (within 0.6 studs)', d < 0.6, `dist=${d.toFixed(3)}`);
   }
 
-  // ── 4. BodyGyro converges to the target yaw ──
+  // 4. BodyGyro converges to the target yaw
   {
     const world = new PhysicsWorld({ gravity: -35 } as any);
     const part = makePart({

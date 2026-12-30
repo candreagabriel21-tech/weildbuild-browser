@@ -95,7 +95,7 @@ export function InventoryView({
         </TabsList>
       </Tabs>
 
-      {/* ─── GAMES TAB ─── */}
+      {/* GAMES TAB */}
       {tab === "games" ? (
         myGames.length === 0 ? (
           <Card className="bg-slate-800/50 border-slate-700/50">
@@ -212,7 +212,7 @@ export function InventoryView({
           </div>
         )
       ) : (
-        /* ─── ITEMS TABS (all / face / shirt / pants) ─── */
+        /* ITEMS TABS (all / face / shirt / pants) */
         ownedItems.length === 0 ? (
           <Card className="bg-slate-800/50 border-slate-700/50">
             <CardContent className="py-16 flex flex-col items-center justify-center text-center">

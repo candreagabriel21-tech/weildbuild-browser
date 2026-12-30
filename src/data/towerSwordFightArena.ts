@@ -1,6 +1,4 @@
-// ════════════════════════════════════════════════════════════════════
 // WeildBuild - Tower Sword Fight arena (embedded studio state)
-// ════════════════════════════════════════════════════════════════════
 // Auto-generated from arena_map.wbworld. This is the full published
 // world payload (objects, joints, worldSettings, ...) - the same shape
 // buildPublishStudioState produces and restoreStudioState consumes.

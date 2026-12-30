@@ -316,7 +316,7 @@ export function MobileControls() {
 
   return (
     <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 20 }}>
-      {/* ── Movement: joystick (default) or d-pad ── */}
+      {/* Movement: joystick (default) or d-pad */}
       {style === "joystick" ? (
         <TouchJoystick />
       ) : (
@@ -398,7 +398,7 @@ export function MobileControls() {
         </div>
       )}
 
-      {/* ── Action buttons (both styles): SPRINT (hold) + JUMP ── */}
+      {/* Action buttons (both styles): SPRINT (hold) + JUMP */}
       <MobileActionButton
         testId="wb-mobile-sprint"
         label="SPRINT"
@@ -1623,7 +1623,7 @@ export function resolvePlayerPhysics(
   let cz = oldPos[2] + moveZ;
   let grounded = false;
 
-  // ─── SINGLE PASS: Collect all collision data ───
+  // SINGLE PASS: Collect all collision data
   let groundSurface: number | null = null;   // Highest surface under player CENTER
   let groundIsSlope = false;                  // Whether highest surface comes from a slope shape
   let ceilHit: number | null = null;          // Lowest ceiling above player
@@ -1648,7 +1648,7 @@ export function resolvePlayerPhysics(
     const hd = p.size[2] / 2;
     const isSlope = p.shape_type === "wedge" || p.shape_type === "ramp" || p.shape_type === "corner_wedge";
 
-    // ─── Ground surface: CENTER-ONLY XZ (no padding) ───
+    // Ground surface: CENTER-ONLY XZ (no padding)
     // Only consider surfaces that the player could realistically be standing on:
     // - For ALL shapes: surfaces at or below the player's feet (landing/falling)
     // - For SLOPES ONLY: surfaces slightly above the player's feet when grounded
@@ -1687,7 +1687,7 @@ export function resolvePlayerPhysics(
       }
     }
 
-    // ─── Ceiling check (center only XZ) ───
+    // Ceiling check (center only XZ)
     // v1.9.4 FAIRER HEAD BONK: the old padded footprint (player radius
     // added) killed the jump of anyone standing merely NEAR an overhead
     // block edge, even with their head fully clear of it ("I jumped and it
@@ -1703,7 +1703,7 @@ export function resolvePlayerPhysics(
       }
     }
 
-    // ─── X wall check (padded XZ, using old Z) ───
+    // X wall check (padded XZ, using old Z)
     // v13.12: DIRECTION-AWARE - movement that takes the player AWAY from
     // this block never blocks. Without this, a player caught on a block
     // corner (hitbox overlapping the side, feet below the top) had their
@@ -1739,7 +1739,7 @@ export function resolvePlayerPhysics(
       }
     }
 
-    // ─── Z wall check (padded XZ, using resolved X) ───
+    // Z wall check (padded XZ, using resolved X)
     if (!blockedZ) {
       const testX = blockedX ? oldPos[0] : cx;
       // v13.12: direction-aware, same as the X check (see above).
@@ -1761,7 +1761,7 @@ export function resolvePlayerPhysics(
     }
   }
 
-  // ─── Y resolution: ground snap ───
+  // Y resolution: ground snap
   if (groundSurface !== null && velY <= 0) {
     if (cy <= groundSurface) {
       // Player fell to or below the surface → land on it
@@ -1789,11 +1789,11 @@ export function resolvePlayerPhysics(
     velY = 0;
   }
 
-  // ─── XZ resolution ───
+  // XZ resolution
   if (blockedX) cx = oldPos[0];
   if (blockedZ) cz = oldPos[2];
 
-  // ─── Edge detection after wall resolution ───
+  // Edge detection after wall resolution
   // Re-check ground at the final XZ position (walls may have changed cx/cz)
   if (grounded) {
     let finalSurface: number | null = null;
@@ -1854,8 +1854,8 @@ export function resolvePlayerPhysics(
 }
 
 // ==================== GAME WORLD ====================
-// ─── v7: rule-driven player state (shared with the studio play viewport
-// through playState) ───
+// v7: rule-driven player state (shared with the studio play viewport
+// through playState)
 // set_player_speed rules (relayed by the gamehost via the snapshot's spd
 // field) scale this client's movement too. CHAR_WALK_SPEED (10.8) is the
 // base the studio sim uses; MOVE_SPEED here is the legacy per-frame unit.
@@ -2618,7 +2618,7 @@ export function GameWorld({ game, avatar, remotePlayers, chatBubbles, onPosition
       playerVel.current[1] = Math.min(playerVel.current[1], 0.04);
     }
 
-    // ─── Unified physics resolution ───
+    // Unified physics resolution
     const oldPos = playerPos.current;
     const result = resolvePlayerPhysics(
       oldPos, moveX, moveZ, playerVel.current[1],

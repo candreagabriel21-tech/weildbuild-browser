@@ -1,8 +1,6 @@
 "use client";
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Announcement letter ("WeildBuild Update")
-// ═══════════════════════════════════════════════════════════
 // The full-screen reading view for announcements. A top-admin
 // announcement arrives as a small toast card first; clicking it
 // (or clicking the row in the notification inbox) opens THIS
@@ -21,7 +19,6 @@ import { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, X, Inbox } from "lucide-react";
 import { WB_LETTER_EVENT, type LetterPayload, requestNavigation } from "@/lib/notifications";
-import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 export function AnnouncementLetter() {
   const [letter, setLetter] = useState<LetterPayload | null>(null);
@@ -30,10 +27,7 @@ export function AnnouncementLetter() {
     const onLetter = (e: Event) => {
       const l = (e as CustomEvent<LetterPayload>).detail;
       if (!l) return;
-      const show = () => setLetter(l);
-      // An update pop-up on screen? Hold the letter until it closes.
-      if (holdWhileUpdating(show)) return;
-      show();
+      setLetter(l);
     };
     window.addEventListener(WB_LETTER_EVENT, onLetter);
     return () => window.removeEventListener(WB_LETTER_EVENT, onLetter);

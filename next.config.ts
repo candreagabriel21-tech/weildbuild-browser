@@ -1,15 +1,9 @@
 import type { NextConfig } from "next";
 
-// When building the desktop (Tauri) production bundle we export a static
-// site into ./out - see scripts/build-desktop.mjs. The client is a pure
-// static app: every API call goes to the official WeildBuild Main Server
-// over HTTPS (src/lib/server-config.ts), so the export needs no tricks.
-const isDesktopExport = process.env.NEXT_DESKTOP_EXPORT === "1";
+// The production build type-checks (typescript.ignoreBuildErrors is left at
+// its default false) and scripts/ci.sh runs tsc + eslint + the test suites.
 
 const nextConfig: NextConfig = {
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   reactStrictMode: false,
   // 1.0.1: `next dev` only accepts dev resources from localhost by default -
   // opening the dev server via http://127.0.0.1:<port> made Next block its
@@ -29,19 +23,12 @@ const nextConfig: NextConfig = {
           return [
             // REST API (apiFetch → ${API_URL}/api/…, API_URL="" = same origin)
             { source: "/api/:path*", destination: "http://localhost:8000/api/:path*" },
-            // health / version checks + the B2 asset proxy
+            // health / version checks + the asset proxy
             { source: "/health", destination: "http://localhost:8000/health" },
             { source: "/version", destination: "http://localhost:8000/version" },
             { source: "/storage/:path*", destination: "http://localhost:8000/storage/:path*" },
           ];
         },
-      }
-    : {}),
-  ...(isDesktopExport
-    ? {
-        output: "export" as const,
-        trailingSlash: true,
-        images: { unoptimized: true },
       }
     : {}),
 };

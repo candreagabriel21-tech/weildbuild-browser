@@ -33,7 +33,7 @@ async function main() {
   ({ useStudioStore, isPart, computePartsBoundsCenter, collectLeafPartIds } = await import("../src/lib/studio-store"));
   const store = useStudioStore.getState();
 
-  // ── 1. computePartsBoundsCenter: AABB center, NOT average of centers ──
+  // 1. computePartsBoundsCenter: AABB center, NOT average of centers
   // A 2x2x2 part at (0,0,0) spans [-1,1]; a 2x2x2 part at (10,0,0) spans [9,11].
   // Bounds: [-1,11] on X -> center 5. (Average of centers would also be 5 here,
   // so add an asymmetric size to tell them apart.)
@@ -45,7 +45,7 @@ async function main() {
   assert.deepEqual(computePartsBoundsCenter([]), { x: 0, y: 0, z: 0 }, 'empty -> origin');
   console.log('✓ computePartsBoundsCenter (AABB convention, not average)');
 
-  // ── 2. transformPartsBulk: atomic, sanitized writes ──
+  // 2. transformPartsBulk: atomic, sanitized writes
   useStudioStore.getState().loadProject({ objects: [part('p1', 0, 0, 0), part('p2', 5, 0, 0)] });
   useStudioStore.getState().transformPartsBulk([
     { id: 'p1', position: { x: 1, y: 2, z: 3 }, rotation: { x: -90, y: 0, z: 0 }, size: { x: 4, y: 4, z: 4 } },
@@ -62,7 +62,7 @@ async function main() {
   assert.ok(!objects.has('missing'), 'unknown id ignored');
   console.log('✓ transformPartsBulk (atomic writes, rotation wrap, NaN guard)');
 
-  // ── 3. Groups: recursive leaf collection + recursive clone + recursive delete ──
+  // 3. Groups: recursive leaf collection + recursive clone + recursive delete
   useStudioStore.getState().loadProject({
     objects: [
       // Parts inside a model carry the model's id as parentId (that is how

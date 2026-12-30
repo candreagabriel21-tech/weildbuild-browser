@@ -1,8 +1,6 @@
 'use client';
 
-// ════════════════════════════════════════════════════════════════════
 // WeildBuild - Build to Survive: background music player (v7.1 pass 11)
-// ════════════════════════════════════════════════════════════════════
 // Mirrors TowerSwordFightMusic exactly: plays the 9 owner-supplied arena
 // tracks with a 5-second silent gap between songs, drawing the playlist
 // WITHOUT replacement so a track can't repeat until every other track has
@@ -12,7 +10,6 @@
 // Browsers block autoplay until a user gesture, so this only mounts AFTER
 // the player clicks "Play" on the pre-added game card (the click unlocks
 // the AudioContext). Inert when `active` is false (returns null).
-// ════════════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isMusicMuted, onMusicMuteChange } from '@/lib/music-mute';

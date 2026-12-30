@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // HeldInventoryItem + InventoryAimSync (in-Canvas, play mode)
-// ═══════════════════════════════════════════════════════════════════
 // Renders the SELECTED inventory item in the player's hand (the same
 // fist math Tower Sword Fight uses), drives the arm swing through
 // WB_INVENTORY_ARM_OVERRIDE, and ticks the inventory manager's timers.

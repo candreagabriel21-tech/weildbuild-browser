@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // v6.4 (user request): PASSWORD FIELD WITH A "SHOW PASSWORD" EYE BUTTON
-// ═══════════════════════════════════════════════════════════════════
 // One tap toggles between the masked dots and the plain text, so a typo can
 // be spotted before submitting (Caps Lock accidents, saved autofills for a
 // different account...). Used by the landing page's login/signup cards and

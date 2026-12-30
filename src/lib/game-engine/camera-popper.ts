@@ -3,7 +3,7 @@
  * ("Prevents your camera from clipping through walls"), rewritten for the
  * WeildBuild play camera.
  *
- * ─── Why the pass-21..24 sphere-sweep machinery was replaced ───
+ *  Why the pass-21..24 sphere-sweep machinery was replaced
  *
  * The old system swept a single 0.35-radius sphere along the torso→camera
  * CENTER LINE with a pile of special cases (initial-overlap rules, from-anchor
@@ -38,7 +38,7 @@
  *     the anti-jitter machinery: transient pokes (walking past a corner,
  *     cresting a wedge) do NOT yank the camera.
  *
- * ─── Part states honored (the "objects have states" requirement) ───
+ *  Part states honored (the "objects have states" requirement)
  *
  * Every occluder is raycast EXACTLY against its real shape, size, and FULL
  * Euler rotation (the renderer applies rotation.x/y/z; the old code ignored
@@ -55,7 +55,7 @@
  * (per-part checkbox; character parts default to it), and transparent parts
  * (transparency >= 0.2 - glass you are meant to see through).
  *
- * ─── Port notes (semantics kept 1:1 with popper.lua) ───
+ *  Port notes (semantics kept 1:1 with popper.lua)
  *
  * - popper.lua's `camera.NearPlaneZ` behaved as a POSITIVE near-plane buffer
  *   in the era the script shipped: the corner rays extend to
@@ -165,7 +165,7 @@ export function lastRayHit(): { enter: number; exit: number } {
   return { enter: _hitEnter, exit: _hitExit };
 }
 
-// ─── Exact ray-vs-part t-interval ────────────────────────────────────
+// Exact ray-vs-part t-interval
 //
 // Fills _hitEnter/_hitExit with the ray's parameter interval inside the
 // part's solid (world-scaled t; _hitEnter < 0 means the origin starts
@@ -326,7 +326,7 @@ export function pointInPart(part: PopperPart, x: number, y: number, z: number): 
   return false;
 }
 
-// ─── Piercing collision point (popper.lua getCollisionPoint) ─────────
+// Piercing collision point (popper.lua getCollisionPoint)
 //
 // Casts a SHORT, non-normalized offset ray (the body sample probes) and
 // returns where it lands: the first surface it runs into, the origin itself
@@ -372,7 +372,7 @@ export function getCollisionPoint(
   return _cpResult;
 }
 
-// ─── Soft→hard promotion (popper.lua's dual whitelist rays) ──────────
+// Soft→hard promotion (popper.lua's dual whitelist rays)
 //
 // Popper promotes a soft limit when the obstruction lies between the
 // CURRENT camera position (its near-plane corner for this viewport corner)
@@ -424,7 +424,7 @@ function segmentPromotes(
   return false;
 }
 
-// ─── queryPoint (popper.lua queryPoint) ──────────────────────────────
+// queryPoint (popper.lua queryPoint)
 //
 // One corner ray: casts origin → target (target = origin + dir*(dist+N)),
 // and for every occluder whose solid overlaps the ray computes
@@ -482,7 +482,7 @@ export function queryPoint(
   return _limits;
 }
 
-// ─── CameraPopper ────────────────────────────────────────────────────
+// CameraPopper
 //
 // Stateful per-camera instance: remembers the previous frame's camera
 // transform (for soft→hard promotion) and the smoothed look rates (for the
@@ -583,7 +583,7 @@ export class CameraPopper {
     bodyScale: BodyScale,
     parts: PopperPart[],
   ): boolean {
-    // ── Dead reckoning the camera rotation and focus ──
+    // Dead reckoning the camera rotation and focus
     const speed = Math.hypot(velX, velY, velZ);
     if (speed > 1e-4) {
       const cp = getCollisionPoint(ax, ay, az, velX * SAMPLE_MAX_T, velY * SAMPLE_MAX_T, velZ * SAMPLE_MAX_T, parts);
@@ -601,7 +601,7 @@ export class CameraPopper {
       }
     }
 
-    // ── Screen-space offset probes around the subject ──
+    // Screen-space offset probes around the subject
     const sx = bodyScale.x, sy = bodyScale.y, sz = bodyScale.z;
     const sampleScaleX = Math.sqrt(sx * sx + sz * sz);
     const sampleScaleY = sy;

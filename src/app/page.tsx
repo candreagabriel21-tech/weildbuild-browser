@@ -5,8 +5,8 @@ import { io, Socket } from "socket.io-client";
 import { motion, AnimatePresence } from "framer-motion";
 import type { UserData, ItemData, GameData, AvatarData, PrimitiveData, NotificationData } from "@/lib/store";
 import type { View } from "@/lib/store";
-import { useAuth, useItems, useGames, useNotifications, apiFetch, saveSessionToken, loadSessionToken, isDevModeActive } from "@/lib/store";
-import { REALTIME_URL, API_URL, APP_VERSION, mapSocketUrl } from "@/lib/server-config";
+import { useAuth, useItems, useGames, useNotifications, apiFetch, saveSessionToken, loadSessionToken } from "@/lib/store";
+import { REALTIME_URL, API_URL, APP_VERSION } from "@/lib/server-config";
 import { loadVisualSettings, applyVisualSettings, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { classifyConnectionError, notifyConnectionFailure, checkMainServer } from "@/lib/connection";
 import { dispatchModeration, dispatchForceHome, FORCE_HOME_EVENT } from "@/lib/moderation";
@@ -29,7 +29,7 @@ import {
   CircleDot, Diamond, Hexagon, Zap, Pencil,
   Copy, Lock, Unlock, EyeOff, Layers, Scissors, Maximize2, FlipHorizontal, Square,
   Skull, Flag, TrendingUp, DoorOpen, Flame, Waves, Clock, Hand, Keyboard, Wifi, GitBranch,
-  Snowflake, CloudRain, CloudFog, Swords, MapPin, Smartphone, ChevronDown, Download, Rocket
+  Snowflake, CloudRain, CloudFog, Swords, MapPin, Smartphone, ChevronDown, Rocket
 } from "lucide-react";
 
 // ==================== EXTRACTED COMPONENTS ====================
@@ -46,9 +46,6 @@ import { InventoryView } from "@/components/app/InventoryView";
 import { SettingsView } from "@/components/app/SettingsView";
 import { GamePlayer } from "@/components/app/GamePlayer";
 import { WelcomePopup } from "@/components/app/WelcomePopup";
-import { reportWbAppContext } from "@/lib/updater/wb-updater";
-import { holdWhileUpdating } from "@/lib/updater/popup-gate";
-import { useWbLiveVersion } from "@/lib/updater/wb-live-version";
 import { LogoutConfirmButton } from "@/components/app/LogoutConfirmButton";
 
 // ==================== MAIN APP ====================
@@ -70,7 +67,6 @@ export default function WeildBuildApp() {
   }, [logout]);
   const { items, fetchItems } = useItems();
   // Live version (wb-version.json / applied updates) for every display.
-  const liveVersion = useWbLiveVersion();
   const { games, fetchGames, fetchGame, createGame, updateGame, deleteGame } = useGames();
   const { fetchNotifications, markRead, notifications, unreadCount } = useNotifications();
   const [view, setView] = useState<View>("lobby");
@@ -84,11 +80,8 @@ export default function WeildBuildApp() {
   // they get feedback within ~1 frame, then the GameLoadingScreen takes
   // over once the data arrives.
   const [gameStarting, setGameStarting] = useState<GameData | null>(null);
-  // WEBUILD MERGE: the DM system is deleted ("Delete DMs") - the DM
-  // notification plumbing, the pending-chat state and the FriendsView
-  // chat tab are gone. Friend requests / announcements still navigate.
 
-  // ─── v13.11-style full-screen Test Play ───
+  // v13.11-style full-screen Test Play
   // 1.0.1: Test Play is a FULL-SCREEN game session again (the user asked for
   // "the old one (the full screen one)" back). testPlayEditorState saves the
   // studio's work-in-progress, isTestPlay marks the GamePlayer session, and
@@ -103,7 +96,7 @@ export default function WeildBuildApp() {
   // v1.9.3: the one time welcome popup for brand new accounts (shown
   // right after signup, then never again on this device).
   const [welcomeOpen, setWelcomeOpen] = useState(false);
-  // ─── v13.9: published-game editing session ───
+  // v13.9: published-game editing session
   // editGameId holds the id of the published game being edited in the studio
   // (set by Inventory ▸ Edit). While set, the studio loads that game and its
   // Publish/Save flows UPDATE it instead of creating a new game.
@@ -159,7 +152,7 @@ export default function WeildBuildApp() {
     setGameStarting(null);
   }, [fetchGame]);
 
-  // ─── (user request) /play/<id> + /game/<id> hand-off ───
+  // (user request) /play/<id> + /game/<id> hand-off
   // The info page stores the shared game's id in sessionStorage and
   // redirects here; as soon as the session is signed in, we start the game.
   useEffect(() => {
@@ -181,14 +174,13 @@ export default function WeildBuildApp() {
   const socketInstanceRef = useRef<Socket | null>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
 
-  // ─── Roadmap 2.5: client version gate ───
+  // Roadmap 2.5: client version gate
   // The Main Server's /version endpoint reports the latest + minimum
   // client versions. Below minimum = forced update screen; below
   // latest = dismissible banner. If the check can't reach the server
   // we FAIL OPEN - a version-check outage must never brick the client.
   const [versionGate, setVersionGate] = useState<"checking" | "ok" | "available" | "required" | "unreachable">("checking");
   const [latestVersion, setLatestVersion] = useState("");
-  const [downloadUrl, setDownloadUrl] = useState("https://weildbuild.vercel.app");
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   // v1.11.1 LATENCY FIX: ONE /api/bootstrap round-trip replaces the
@@ -214,21 +206,6 @@ export default function WeildBuildApp() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      // v1.2.2: LOCAL DEV ACCOUNT. A dev session must not touch the server
-      // at all, so the whole boot round-trip (bootstrap + version gate) is
-      // skipped. Stores stay as they are; the /devacc page explains how to
-      // point the app at a locally running platform instead.
-      if (isDevModeActive()) {
-        // The auth store always starts logged out and is normally restored
-        // by the bootstrap call below. Restore the cached dev profile here
-        // instead (refreshUser's dev path reads localStorage, no network),
-        // otherwise a reload would land on the login page even though the
-        // account is still saved in this browser.
-        void refreshUser();
-        setVersionGate("ok");
-        setLoading(false);
-        return;
-      }
       // Fire the bootstrap call. It hydrates user + games + items +
       // notifications in the relevant stores, and returns the raw
       // response (with versionGate inside) so we don't need a second
@@ -252,9 +229,8 @@ export default function WeildBuildApp() {
       // bootstrap call fell back to refreshUser() (returned null), or
       // the versionGate slice is missing, fall back to GET /version.
       const vg = boot?.versionGate;
-      if (vg && (vg.latest || vg.minimum || vg.downloadUrl)) {
+      if (vg && (vg.latest || vg.minimum)) {
         setLatestVersion(vg.latest || "");
-        if (vg.downloadUrl) setDownloadUrl(vg.downloadUrl);
         const cmp = (a: string, b: string) => {
           const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
           for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -276,7 +252,6 @@ export default function WeildBuildApp() {
           const data = await res.json();
           if (cancelled) return;
           setLatestVersion(data.latest || "");
-          if (data.downloadUrl) setDownloadUrl(data.downloadUrl);
           const cmp = (a: string, b: string) => {
             const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
             for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -338,22 +313,9 @@ export default function WeildBuildApp() {
       const seenKey = `wb_welcomed_${user.username}`;
       if (localStorage.getItem(seenKey) === "1") return;
       localStorage.setItem(seenKey, "1");
-      // Update pop-up on screen? Hold the welcome pop-up (popup-gate):
-      // it opens the moment the update card closes.
-      if (holdWhileUpdating(() => setWelcomeOpen(true))) return;
       setWelcomeOpen(true); // eslint-disable-line react-hooks/set-state-in-effect
     } catch {}
   }, [isLoggedIn, user?.username]);
-
-  // Update engine context: report WHERE the player is (game / studio /
-  // anywhere else) so the updater can delay the install prompt until it
-  // would not bother a running game or an open studio editor.
-  useEffect(() => {
-    reportWbAppContext({
-      inGame: playingGame !== null || gameStarting !== null,
-      inStudio: playingGame === null && view === "create",
-    });
-  }, [view, playingGame, gameStarting]);
 
   // Fetch games & items only after login.
   // v1.11.1: bootstrap() already hydrated games/items/notifications on
@@ -384,9 +346,6 @@ export default function WeildBuildApp() {
 
   useEffect(() => {
     if (!isLoggedIn || !user) return;
-    // v1.2.2: dev accounts have no inbox on any server, so this read stays
-    // local (it would only ever answer 401).
-    if (isDevModeActive()) return;
     // v1.11.1: same bootstrap fallback as the games/items effect above.
     // If bootstrap already populated notifications, skip the redundant
     // fetch. If bootstrap failed or didn't reach this section, the
@@ -398,7 +357,7 @@ export default function WeildBuildApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoggedIn, user?.username]);
 
-  // ─── Session heartbeat: instant warnings / bans / sign-outs ───
+  // Session heartbeat: instant warnings / bans / sign-outs
   // Verifies the session and refreshes notifications every 20s, so a ban,
   // an admin session clear or a password change elsewhere lands on screen
   // WITHIN SECONDS - no app refresh needed (works even on pre-v1.4.7
@@ -411,7 +370,7 @@ export default function WeildBuildApp() {
   //   • while playing -> leave the game first (Test Play returns to the
   //     studio, a published game exits to the lobby), THEN switch views.
   // Before this fix, clicking a notification mid-game did NOTHING - now it
-  // really brings you there. (WEBUILD MERGE: the chatWith DM target is gone.)
+  // really brings you there.
   useEffect(() => {
     const onNavigate = (e: Event) => {
       const detail = (e as CustomEvent<NavigateTarget | string>).detail;
@@ -437,7 +396,7 @@ export default function WeildBuildApp() {
 
   useEffect(() => {
     if (isLoggedIn && !socketInstanceRef.current) {
-      // ─── Connect to the official WeildBuild Realtime server ───
+      // Connect to the official WeildBuild Realtime server
       // (server-config.ts - the URL is fixed, users cannot change it.)
       // Our session ticket (JWT) rides along in the handshake so the
       // server verifies who we are BEFORE accepting any events -
@@ -483,7 +442,6 @@ export default function WeildBuildApp() {
     //     the heartbeat's refresh (refreshNotificationsNow) so there is ONE
     //     settings-aware dispatch path - before, the socket handler AND the
     //     heartbeat BOTH popped the same friend request (double pop-up).
-    //   • WEBUILD MERGE: the DM pop-up handler is deleted ("Delete DMs").
     //   • announcement:new is the instant WeildBuild Update push (server
     //     v1.9+): small toast + clickable letter, gated by the user's
     //     WeildBuild Updates + Toast Messages settings. The inbox copy
@@ -515,7 +473,6 @@ export default function WeildBuildApp() {
         joinGame: { id: gameId, name: gameName, instanceId: instanceId || undefined, invitedBy: from },
       });
     });
-    // WEBUILD MERGE: no dm:new listener - DMs are removed.
     // WeildBuild Update letter (instant push; the inbox row arrives with
     // the same content). Muting here only hides the pop-up - the letter is
     // still in the inbox.
@@ -554,7 +511,7 @@ export default function WeildBuildApp() {
     };
   }, [socket, user, refreshUser, fetchNotifications]);
 
-  // ─── Moderation: instant warning & ban pop-ups (v1.4.7 servers) ───
+  // Moderation: instant warning & ban pop-ups (v1.4.7 servers)
   // The server pushes these the MOMENT an admin acts. The pop-up itself
   // lives in the root layout (works on every screen); this handler feeds
   // it and performs the kick-out-of-any-game for bans.
@@ -584,7 +541,7 @@ export default function WeildBuildApp() {
     return () => { socket.off("moderation:warning"); socket.off("moderation:banned"); };
   }, [socket, user, logout, fetchNotifications]);
 
-  // ─── Kick out of any game and go home ───
+  // Kick out of any game and go home
   // Fired by the ban pop-up AND the no-internet pop-up. Test Play exits
   // back into the studio (the work-in-progress survives); a real game
   // kicks all the way out to the home page.
@@ -604,7 +561,7 @@ export default function WeildBuildApp() {
     return () => window.removeEventListener(FORCE_HOME_EVENT, onForceHome);
   }, [playingGame, isTestPlay]);
 
-  // ─── Instant "no internet" while playing ───
+  // Instant "no internet" while playing
   // In-game traffic is websocket-only, so a dead connection used to show
   // nothing until the next HTTP call. When the realtime socket drops we
   // check the Main Server once (debounced): a real outage opens the
@@ -646,12 +603,12 @@ export default function WeildBuildApp() {
             <Rocket className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-2xl font-bold mb-2" style={{ color: "var(--wb-text-primary)" }}>Update Required</h1>
-          <p className="text-sm mb-1" style={{ color: "var(--wb-text-muted)" }}>You're on <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>{liveVersion}</span>, but WeildBuild now requires <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>v{latestVersion || "a newer version"}</span> or newer.</p>
+          <p className="text-sm mb-1" style={{ color: "var(--wb-text-muted)" }}>You're on <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>{APP_VERSION}</span>, but WeildBuild now requires <span className="font-mono" style={{ color: "var(--wb-text-secondary)" }}>v{latestVersion || "a newer version"}</span> or newer.</p>
           <p className="text-xs mb-6" style={{ color: "var(--wb-text-muted)" }}>This update keeps everyone playing together on the same platform.</p>
-          <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
+          <button type="button" onClick={() => window.location.reload()}
             className="wb-btn wb-btn-blue inline-flex items-center gap-2 px-6 py-3">
-            <Download className="w-4 h-4" /> Download the latest WeildBuild
-          </a>
+            <Rocket className="w-4 h-4" /> Reload WeildBuild
+          </button>
         </div>
       </div>
     );
@@ -790,11 +747,11 @@ export default function WeildBuildApp() {
         <div className="w-full text-xs sm:text-sm px-4 py-2 flex items-center justify-center gap-3 z-40"
           style={{ background: "#f0ad4e", color: "#1a1a1a", borderBottom: "1px solid #c7811f" }}>
           <Sparkles className="w-4 h-4 shrink-0" />
-          <span className="truncate font-bold">Update available - v{latestVersion} is out (you have {liveVersion})!</span>
-          <a href={downloadUrl} target="_blank" rel="noopener noreferrer"
+          <span className="truncate font-bold">Update available: v{latestVersion} is out (you have {APP_VERSION})!</span>
+          <button type="button" onClick={() => window.location.reload()}
             className="wb-btn wb-btn-blue inline-flex items-center gap-1 px-3 py-1 shrink-0">
-            <Download className="w-3.5 h-3.5" /> Get it
-          </a>
+            <Rocket className="w-3.5 h-3.5" /> Reload
+          </button>
           <button onClick={() => setBannerDismissed(true)} className="p-1 shrink-0" style={{ color: "#1a1a1a" }} aria-label="Dismiss">
             <X className="w-3.5 h-3.5" />
           </button>

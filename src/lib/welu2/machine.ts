@@ -72,7 +72,7 @@ export function createMachine(files: Record<string, string>) {
     if (queue.length) { queue = []; log('frame overloaded - some tasks were skipped'); }
   }
 
-  // ── the whole kernel: five functions. Everything else is written in Lua. ──
+  // the whole kernel: five functions. Everything else is written in Lua.
   const host = new LuaTable();
   const def = (name: string, native: (args: LuaValue[]) => LuaValue | void) =>
     host.set(name, { native: (_ip: LuaInterpreter, args: LuaValue[]) => native(args) ?? null });

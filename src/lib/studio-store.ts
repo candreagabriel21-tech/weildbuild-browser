@@ -52,7 +52,7 @@ export function isUiPartType(type: string): boolean {
   return type === 'Button' || type === 'Sign' || type === 'Panel' || type === 'Text';
 }
 
-// ─── v13.5: hard value limits (single source of truth) ───
+// v13.5: hard value limits (single source of truth)
 //
 // Every write path - the resize handles, the gizmos, the properties panel,
 // WeildCode rules - funnels through updateObject, which clamps these values.
@@ -100,7 +100,7 @@ export type {
 } from './terrain-v2';
 
 
-// ─── Clipboard ───
+// Clipboard
 
 export interface ClipboardEntry {
   objects: StudioObject[];  // Can include both StudioPart and StudioModel (groups)
@@ -122,7 +122,7 @@ export type MaterialType =
   | 'RockyGround' | 'Dirt' | 'Snow' | 'Tiles' | 'GeometricTiles'
   | 'Cardboard' | 'Leather' | 'Lava' | 'Magma' | 'Neon' | 'Wireframe' | 'Studs';
 
-// ─── BodyMovers (WeildBuild force appliers) ───
+// BodyMovers (WeildBuild force appliers)
 
 export type BodyMoverType =
   | 'BodyForce'
@@ -152,7 +152,7 @@ export interface BodyMover {
   _elapsed?: number;
 }
 
-// ─── Joints (WeildBuild connections) ───
+// Joints (WeildBuild connections)
 
 export type JointType = 'Weld' | 'Motor' | 'Snap' | 'Glue' | 'Rotate' | 'Hinge' | 'Rope';
 
@@ -177,7 +177,7 @@ export interface Joint {
   length?: number;
 }
 
-// ─── Effects (Fire, Smoke, Light) ───
+// Effects (Fire, Smoke, Light)
 
 export interface PartEffect {
   id: string;
@@ -190,7 +190,7 @@ export interface PartEffect {
   opacity?: number;
 }
 
-// ─── Global Variables & Timers (accessible by all objects in Logic) ───
+// Global Variables & Timers (accessible by all objects in Logic)
 
 export interface GlobalTimer {
   id: string;
@@ -200,7 +200,7 @@ export interface GlobalTimer {
   enabled: boolean;
 }
 
-// ─── StudioPart (enhanced with physics properties) ───
+// StudioPart (enhanced with physics properties)
 
 export interface StudioPart {
   id: string;
@@ -289,7 +289,7 @@ export interface StudioPart {
    * false so the character doesn't appear until the player spawns.
    */
   showInWorld?: boolean;
-  // ─── Avatar Modification (character parts only) ───
+  // Avatar Modification (character parts only)
   // When true, the corresponding property is overridden by the joining
   // player's avatar at runtime. Lets creators make one character rig that
   // adapts to each player's skin/face/shirt/pants.
@@ -327,7 +327,7 @@ export function isPart(obj: StudioObject): obj is StudioPart {
   return 'type' in obj && (['Block', 'Sphere', 'Wedge', 'Cylinder', 'Spawn'] as string[]).concat(UI_PART_TYPES as unknown as string[]).includes(obj.type);
 }
 
-// ─── Player Inventory (project-level items) ───
+// Player Inventory (project-level items)
 // A player-inventory item is a serialized part / group subtree ("template")
 // that lives OUTSIDE the world. Items are shown in the Explorer's Player ▸
 // Inventory folder, given to players in play mode (hotbar + backpack), and
@@ -399,19 +399,19 @@ export interface PlayState {
   characterVelocity: Vector3;
   isGrounded: boolean;
   characterRotation: number; // Y-axis rotation in radians
-  // ─── Player Health ───
+  // Player Health
   // Read/written by WeildCode rules (modify_player_health, kill_player, heal_player).
   // The GamePlayer / PlayCharacter UI can read this to display a health bar.
   characterHealth: number;
   characterMaxHealth: number;
-  // ─── Teleport Request ───
+  // Teleport Request
   // When set to a non-null Vector3, PlayCharacter moves the character controller
   // to this position on the next frame, then clears it. This is how WeildCode
   // teleport_player / teleport_player_to_part actions move the player - they
   // can't touch the controller directly (it lives inside PlayCharacter), so
   // they write to this field and PlayCharacter picks it up.
   teleportPosition: Vector3 | null;
-  // ─── v7: rule-driven player state ───
+  // v7: rule-driven player state
   /** Walk speed in studs/second. 0 = the default CHAR_WALK_SPEED. */
   characterSpeed: number;
   /** A custom respawn position set by set_spawn_point rules (null = world spawn). */
@@ -420,13 +420,13 @@ export interface PlayState {
   pendingRespawn: number;
 }
 
-// ─── Simulation State (inline physics, no character) ───
+// Simulation State (inline physics, no character)
 
 export interface SimulationState {
   isSimulating: boolean;
 }
 
-// ─── v1.1: Netcode mode ───
+// v1.1: Netcode mode
 // 'local'  - singleplayer / Test Play: physics + WeildCode rules run 100%
 //            on this machine (the classic behavior).
 // 'server' - multiplayer on a gamehost: the SERVER runs physics + rules for
@@ -437,7 +437,7 @@ export interface NetcodeState {
   mode: 'local' | 'server';
 }
 
-// ─── Physics World Settings ───
+// Physics World Settings
 
 export interface PhysicsSettings {
   gravity: number;
@@ -447,7 +447,7 @@ export interface PhysicsSettings {
   experimentalSolver: boolean;
 }
 
-// ─── World Settings (shown in Properties when nothing selected) ───
+// World Settings (shown in Properties when nothing selected)
 
 export interface WorldSettings {
   skyColorTop: string;
@@ -476,7 +476,7 @@ export interface WorldSettings {
   dayLength: number;         // real-time seconds for a full day/night cycle
   weatherType: 'clear' | 'rain' | 'snow'; // v1.2.1: cloudy removed (user request)
   weatherIntensity: number;  // 0-1
-  // ─── pass 21 (camera rebuild): play-camera behaviour flags ───
+  // pass 21 (camera rebuild): play-camera behaviour flags
   // The owner's cutscene-ready camera controls. All four default to the
   // classic behaviour (follow + look at character + orbit enabled +
   // occlusion on), so existing worlds are unchanged until a creator
@@ -497,7 +497,7 @@ export interface WorldSettings {
   cameraCanLookThroughObjects: boolean;
 }
 
-// ─── Universes (multiple scenes within a project) ───
+// Universes (multiple scenes within a project)
 
 export interface UniverseData {
   id: string;
@@ -534,7 +534,7 @@ export interface StudioStore {
   terrainSettings: TerrainSettings;
   showTerrain: boolean;
 
-  // ─── Terrain v2 (rebuilt terrain system) ───
+  // Terrain v2 (rebuilt terrain system)
   /** Live heightmap - null until the user generates terrain. Brushedits modify this in place (immutable update). */
   terrainHeightmap: TerrainHeightmapV2 | null;
   /** Terrain generator config - seed, dimensions, amplitude, etc. */
@@ -613,7 +613,7 @@ export interface StudioStore {
   // Explosion visuals (for Viewport3D to render)
   explosionVisuals: Array<{ id: string; position: Vector3; radius: number; startTime: number }>;
 
-  // ─── v13.9: published-game editing session ───
+  // v13.9: published-game editing session
   // When the studio is opened to EDIT an already-published game (Inventory ▸
   // Edit), this holds that game's identity. While set, the Publish and Save
   // flows UPDATE that game (PUT /games) instead of creating a new one (POST).
@@ -640,7 +640,7 @@ export interface StudioStore {
   _weatherAtPlayStart: string | null;
   _gravityAtPlayStart: number | null;
 
-  // ─── Atomic Play/Simulate Mode Functions ───
+  // Atomic Play/Simulate Mode Functions
   // These handle the complete start/stop lifecycle, including snapshot save/restore.
   // CRITICAL: stopPlayMode() sets isPlaying=false BEFORE restoring the snapshot,
   // so that useFrame loops bail out immediately and don't overwrite restored state.
@@ -656,7 +656,7 @@ export interface StudioStore {
   updateObject: (id: string, updates: Partial<StudioObject>) => void;
   selectObject: (id: string | null, multi?: boolean) => void;
   clearSelection: () => void;
-  // ─── v13.6 additions ───
+  // v13.6 additions
   /** Monotonic version of the objects map STRUCTURE (add/remove/rename/group).
    *  Position/rotation/size-only writes do NOT bump it, so the explorer tree
    *  doesn't re-render while you drag parts (v13.6 editor lag fix). */
@@ -728,7 +728,7 @@ export interface StudioStore {
   setSimulationState: (updates: Partial<SimulationState>) => void;
   setTerrainSettings: (updates: Partial<TerrainSettings>) => void;
   setShowTerrain: (show: boolean) => void;
-  // ─── Terrain v2 actions ───
+  // Terrain v2 actions
   /** Update the terrain generator config (does NOT auto-regenerate - call generateTerrain to apply). */
   setTerrainConfig: (updates: Partial<TerrainGeneratorConfig>) => void;
   /** Generate a fresh heightmap from the current terrainConfig. */
@@ -783,7 +783,7 @@ export interface StudioStore {
   getGroupLeafPartIds: (groupId: string) => string[];
   getGroupCenter: (groupId: string) => Vector3;
   loadProject: (data: { objects: StudioObject[] }) => void;
-  // ─── Progressive part reveal (v13.4 loading performance) ───
+  // Progressive part reveal (v13.4 loading performance)
   /** How many parts the 3D scene is currently allowed to render. Infinity = all. */
   partRevealLimit: number;
   /** Loading overlay state: { active, total, mounted, physicsPending } - drives the loading screen. */
@@ -868,7 +868,7 @@ export interface StudioStore {
   addRule: (partId: string, rule: WeildCodeRule) => void;
   removeRule: (partId: string, ruleId: string) => void;
   updateRule: (partId: string, ruleId: string, updates: Partial<WeildCodeRule>) => void;
-  // ─── v1.5: GAME-level rules (player join/leave, chat...) ───
+  // v1.5: GAME-level rules (player join/leave, chat...)
   /** Rules attached to the GAME itself (not a part). Fired by the engine's
    *  player/chat hooks - on the gamehost worker in multiplayer, locally in
    *  singleplayer. Persisted inside studioState like everything else. */
@@ -877,7 +877,7 @@ export interface StudioStore {
   removeGameRule: (ruleId: string) => void;
   updateGameRule: (ruleId: string, updates: Partial<WeildCodeRule>) => void;
 
-  // ─── WeLua (real Lua scripting; runs beside WeildCode in play mode) ───
+  // WeLua (real Lua scripting; runs beside WeildCode in play mode)
   /** Game-level WeLua scripts (run for the whole game, no part context). */
   gameWeluScripts: WeluScript[];
   addGameWeluScript: (script: WeluScript) => void;
@@ -887,7 +887,7 @@ export interface StudioStore {
   updateWeluScript: (partId: string, scriptId: string, updates: Partial<WeluScript>) => void;
   removeWeluScript: (partId: string, scriptId: string) => void;
 
-  // ─── Player Inventory (project items given to players in play mode) ───
+  // Player Inventory (project items given to players in play mode)
   /** Items in the project's player inventory (serialized part/group templates). */
   inventory: InventoryItemData[];
   /** Which project inventory item occupies each hotbar slot (1-4). */
@@ -1163,7 +1163,7 @@ export const PART_DEFAULTS: Record<string, { color: string; size: { x: number; y
   Text:      { color: '#ffffff', size: { x: 6, y: 1.5, z: 0.1 } },  // v7.7: plain white text
 };
 
-// ─── Undo/Redo helpers ───
+// Undo/Redo helpers
 
 function snapshotState(
   objects: Map<string, StudioObject>,
@@ -1198,7 +1198,7 @@ function restoreSnapshot(snapshot: string): {
 
 const MAX_UNDO_STACK = 50;
 
-// ─── Undo performance guards (v13.4) ───
+// Undo performance guards (v13.4)
 // Two rules that make undo SAFE instead of catastrophic on big maps:
 //
 // 1. NO undo snapshots during Play / Simulation mode. Physics writes object
@@ -1289,7 +1289,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     mode: 'local',
   },
   setNetcodeMode: (mode) => set({ netcode: { mode } }),
-  // ─── Progressive part reveal (v13.4) ───
+  // Progressive part reveal (v13.4)
   // partRevealLimit caps how many parts the 3D scene renders, so huge maps
   // (like the 5,801-part city) mount in smooth batches instead of one giant
   // multi-second freeze. Infinity = everything mounted (the normal case).
@@ -1318,7 +1318,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     seed: 42,
   },
   showTerrain: false,
-  // ─── Terrain v2 initial state ───
+  // Terrain v2 initial state
   terrainHeightmap: null,
   terrainConfig: { ...DEFAULT_TERRAIN_CONFIG },
   waterBodies: [],
@@ -1483,7 +1483,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
           });
         }
 
-        // ── v13.5: sanitize hard-limited values for PARTS ──
+        // v13.5: sanitize hard-limited values for PARTS
         // Applies to every caller: the resize face handles, gizmos, the
         // properties panel, WeildCode rules. A part can never end up with a
         // zero/negative/NaN/oversized size; rotation always lands in [0, 360);
@@ -2208,7 +2208,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
 
   setShowTerrain: (show) => set({ showTerrain: show }),
 
-  // ─── Terrain v2 action implementations ───
+  // Terrain v2 action implementations
 
   setTerrainConfig: (updates) =>
     set((state) => ({
@@ -2368,7 +2368,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     return s.snapToGrid !== s.snapInvert;
   },
 
-  // ─── v13.6: transform gestures (editor drag lag fix) ───
+  // v13.6: transform gestures (editor drag lag fix)
   beginTransformGesture: () => {
     const state = get();
     if (state._transformGesture) return;
@@ -2385,7 +2385,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     // position/rotation/size, which the explorer tree doesn't display.
   },
 
-  // ─── v1.1: bulk part transforms (group gizmo drag path) ───
+  // v1.1: bulk part transforms (group gizmo drag path)
   transformPartsBulk: (updates) => {
     if (updates.length === 0) return;
     set((state) => {
@@ -2423,7 +2423,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     });
   },
 
-  // ─── v1.2 (user request): editable group transforms ───
+  // v1.2 (user request): editable group transforms
   // The Properties panel for a group shows Position (AABB center), Size
   // (AABB extents), Rotation (first child). When the user types into those
   // fields, these helpers compute per-leaf updates and apply them via
@@ -2567,7 +2567,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }
   },
 
-  // ─── v13.6: click-to-place spawning ───
+  // v13.6: click-to-place spawning
   beginPlacement: (type) => {
     set({ pendingPlacement: type, selectedIds: [] });
   },
@@ -2576,7 +2576,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     if (get().pendingPlacement !== null) set({ pendingPlacement: null });
   },
 
-  // ─── v13.6: camera focus requests (F key) ───
+  // v13.6: camera focus requests (F key)
   requestCameraFocus: (id) => {
     set({ cameraFocusRequest: { id, nonce: ++_focusNonce } });
   },
@@ -3054,7 +3054,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     currentState.addConsoleMessage('info', `Created Baseplate`);
   },
 
-  // ─── Character body parts ───
+  // Character body parts
   // Creates 7 StudioParts representing the character's body. These are REAL
   // parts - they can be selected, colored, resized, have effects/rules, and
   // even deleted (delete the head → no head in-game). The game player reads
@@ -3112,7 +3112,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       // pass 21 (camera rebuild): character parts never occlude the camera
       // (it orbits its own character - the body must not retract it).
       cameraCanLookThrough: true,
-      // ─── Avatar Modification defaults ───
+      // Avatar Modification defaults
       // Enable "Modify Color to Player's Avatar" by default for all body parts
       // so the joining player's equipped skin/shirt/pants override the part's
       // own color in play mode. Without this, the checkboxes are all unchecked
@@ -3159,7 +3159,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   setGroupModeIds: (ids) => set({ groupModeIds: ids }),
   setUnionModeIds: (ids) => set({ unionModeIds: ids }),
 
-  // ─── Per-object variables ───
+  // Per-object variables
   // Stored on the part itself so they are scoped to that part only (vs globalVariables).
   setObjectVariable: (partId, name, value) => {
     set((s) => {
@@ -3185,7 +3185,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     });
   },
 
-  // ─── Typed joint removal (e.g. only Ropes) ───
+  // Typed joint removal (e.g. only Ropes)
   removeJointsOfType: (partId, type) => {
     const state = get();
     const matching = state.joints.filter(
@@ -3199,7 +3199,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     return matching.length;
   },
 
-  // ─── Universes actions ───
+  // Universes actions
 
   addUniverse: (name: string) => {
     const state = get();
@@ -3467,9 +3467,9 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     state.addConsoleMessage('info', 'Redo');
   },
 
-  // ─── WeildCode Rule Management ───
+  // WeildCode Rule Management
 
-  // ─── v1.5: game-level rules ───
+  // v1.5: game-level rules
   gameRules: [],
   addGameRule: (rule: WeildCodeRule) => {
     set((state) => ({ gameRules: [...state.gameRules, rule] }));
@@ -3516,7 +3516,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set({ objects: newObjects, objectsVersion: state.objectsVersion + 1 });
   },
 
-  // ─── WeLua script management (same shape as the rule management) ───
+  // WeLua script management (same shape as the rule management)
 
   addWeluScript: (partId, script) => {
     const state = get();
@@ -3567,7 +3567,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     }));
   },
 
-  // ─── Player Inventory ───
+  // Player Inventory
   // Moving an object into the inventory serializes its whole subtree
   // (parts + groups + their rules/weluScripts) and REMOVES it from the
   // world - "grab and move objects and groups to inventory and back".
@@ -3718,7 +3718,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     });
   },
 
-  // ─── Atomic Play/Simulate Mode Functions ───
+  // Atomic Play/Simulate Mode Functions
   // These handle the complete start/stop lifecycle atomically.
   // CRITICAL DESIGN: On stop, we set isPlaying/isSimulating=false FIRST,
   // so that useFrame loops (PhysicsSimulation, PlayCharacter, SimulationOnly)

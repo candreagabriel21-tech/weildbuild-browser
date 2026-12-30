@@ -12,7 +12,7 @@
  * in/out, camera-relative movement) but adds a bunch of game-feel
  * improvements:
  *
- *   ── Camera ──
+ *  Camera
  *   • Spring-damper follow (buttery smooth, no jitter, frame-rate independent)
  *   • Camera collision (raycasts against parts so it never clips through walls)
  *   • FOV kick on sprint (50° → 65° for a sense of speed)
@@ -20,7 +20,7 @@
  *   • First-person toggle (press V) - camera zooms to head, character hidden
  *   • Subtle head bob while walking in first person
  *
- *   ── Movement ──
+ *  Movement
  *   • Velocity-based horizontal movement with momentum (not instant stop)
  *   • Air control at FULL ground speed with ground like acceleration
  *     (v1.9.4 user request: "make the walking speed when jumping the
@@ -33,7 +33,7 @@
  *   • Jump buffering (120ms - press jump early, it queues)
  *   • Squash & stretch on the character (stretch up on jump, squash on land)
  *
- *   ── Physics ──
+ *  Physics
  *   • Custom AABB resolver with shape-aware surfaces (block/sphere/cylinder/wedge)
  *   • Slope detection + sliding (steep slopes make you slide downhill)
  *   • Smooth step-up (ledges under 0.6 units are walked up, not blocked)
@@ -129,7 +129,7 @@ import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
 import { CameraPopper, makePopperPart } from '@/lib/game-engine/camera-popper';
 import type { PopperPart, PopperShape } from '@/lib/game-engine/camera-popper';
 
-// ─── v13.7: CharacterRoot movement tuning (per SECOND, not per frame) ───
+// v13.7: CharacterRoot movement tuning (per SECOND, not per frame)
 // Gravity is -35 now (v13.7 - the old -9.81 was "moon-like"), so the jump
 // speed is retuned to match - snappy, game-like.
 // v13.9: jump raised 8.6 → 9.4 (user request "jump a little bit higher"):
@@ -144,8 +144,8 @@ import {
 } from '@/lib/game-engine/character-constants';
 import { reportPlayerState, requestKillSelf, getSelfCorrection, sampleInterp, serverSnapshotAgeMs, REMOTE_INTERP_DELAY_MS, INTERP_GAP_CAP_MS, INTERP_TELEPORT_STUDS } from '@/lib/netcode-bridge';
 
-// ─── 1.0.1 (user request: "jumping and walking won't shoot the character
-// forward") ───
+// 1.0.1 (user request: "jumping and walking won't shoot the character
+// forward")
 // The old code kept FULL ground walk speed through the whole jump: with
 // walk 10.8 u/s, jump speed 11.5 and gravity 35, a running jump covered
 // ~7 studs (~3.5 body heights!) - it felt like being launched. Now:
@@ -178,7 +178,7 @@ import { reportPlayerState, requestKillSelf, getSelfCorrection, sampleInterp, se
 // (PlayerAnimState - the broadcast walk/jump/dying/sprint flags - lives in
 // components/app/shared.ts next to RemotePlayerData)
 
-// ─── 1.0: keep the character's physics hitbox ROTATED WITH the character ───
+// 1.0: keep the character's physics hitbox ROTATED WITH the character
 // The visible rig turns toward the movement direction (playerRot), but the
 // cannon body's orientation was only set ONCE at spawn. With the default
 // arm-span-wide, torso-thin hitbox, walking SIDEWAYS into a cube left a
@@ -194,9 +194,7 @@ function syncHitboxYaw(body: { setRotationFromEuler: (x: number, y: number, z: n
   body.setRotationFromEuler(0, yaw, 0);
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // Round 7: character hitbox debug view ("/show char-hitbox" command)
-// ═══════════════════════════════════════════════════════════════════
 // Draws the REAL physics collider around every character, the same PILL
 // (capsule) body physics.ts addCharacterBody() builds: the feet sphere
 // extended all the way to the head at the same radius (internally a stack
@@ -233,7 +231,7 @@ function removeHitboxDebugGroup(scene: THREE.Scene, holder: { current: THREE.Gro
   holder.current = null;
 }
 
-// ─── v13.8: death = EXPLOSION into bits ───
+// v13.8: death = EXPLOSION into bits
 // The old tip-over animation is gone (the user found it unsatisfying):
 // when the player dies, the body instantly vanishes in a burst of body-part
 // debris (real body parts flying apart + a few extra gibs), the scream
@@ -252,7 +250,7 @@ const _tsfCamDir = new THREE.Vector3();
 // direction read (same one-allocation pattern).
 const _btsCamDir = new THREE.Vector3();
 
-// ─── v6.2.6: ROBLOX-STYLE NETWORK OWNERSHIP for your own character ───
+// v6.2.6: ROBLOX-STYLE NETWORK OWNERSHIP for your own character
 // The server-side character simulation is DISABLED (saved at
 // world-runtime.legacy-player-sim.v625.ts.bak). Instead, exactly like
 // Roblox's network ownership:
@@ -281,9 +279,7 @@ interface DeathBit {
   baseScale: THREE.Vector3; // original proportions (body parts aren't cubes)
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // PHYSICS - Custom AABB resolver with slope detection + rotation support
-// ═══════════════════════════════════════════════════════════════════
 
 /** A part prepared for collision detection (precomputed for performance). */
 interface CollisionPart {
@@ -299,7 +295,7 @@ interface CollisionPart {
   cameraSeeThrough?: boolean;
 }
 
-// ─── v13.4 PERF: cached collision world ───
+// v13.4 PERF: cached collision world
 //
 // The old buildCollisionParts() rebuilt a 5,801-entry array (one object per
 // part) EVERY FRAME - ~6,000 allocations per frame just for collision, before
@@ -528,9 +524,7 @@ const NON_SOLID = new Set([
 ]);
 
 
-// ═══════════════════════════════════════════════════════════════════
 // Build collision parts from the studio store + physics world
-// ═══════════════════════════════════════════════════════════════════
 //
 // This gathers ALL collidable parts each frame:
 //   - Anchored parts: read directly from the studio store (position, size, rotation)
@@ -552,9 +546,7 @@ const STUDIO_TYPE_TO_SHAPE: Record<string, string> = {
 // (v13.4) buildCollisionParts was replaced by the CollisionCache class above -
 // it rebuilt a full 5,801-part collision array every single frame.
 
-// ═══════════════════════════════════════════════════════════════════
 // Local player character + camera (the polished controller)
-// ═══════════════════════════════════════════════════════════════════
 
 function GamePlayerCharacter({
   onPositionUpdate,
@@ -591,7 +583,7 @@ function GamePlayerCharacter({
     return () => { delete (window as any).__wbPlayCamera; };
   }, [camera]);
 
-  // ─── Player state ───
+  // Player state
   const playerPos = useRef<[number, number, number]>([...spawnPosition]);
   const playerVelX = useRef(0);  // horizontal velocity X (momentum-based)
   const playerVelZ = useRef(0);  // horizontal velocity Z
@@ -605,7 +597,7 @@ function GamePlayerCharacter({
   const prevVelYRef = useRef(0);
   const lastFootstepTime = useRef(0);
 
-  // ─── Coyote time + jump buffer ───
+  // Coyote time + jump buffer
   const coyoteTimer = useRef(0);       // counts down from 0.1 when leaving ground
   const jumpBufferTimer = useRef(0);   // counts down from 0.12 when jump pressed
   // 1.0.1: jump cooldown - a second jump can't start until 0.5s after the
@@ -613,12 +605,12 @@ function GamePlayerCharacter({
   // bunny-hop spam, keyboard AND mobile).
   const jumpCooldownTimer = useRef(0);
 
-  // ─── v13.4: physics world handle + when_touched tracking ───
+  // v13.4: physics world handle + when_touched tracking
   // Refreshed each frame from window.__weildPhysicsWorld (set by PhysicsSimulation)
   const physicsWorldRef = useRef<any>(null);
   const touchedPartsRef = useRef<Set<string>>(new Set());
 
-  // ─── v13.6: CharacterRoot - the character's REAL physics body ───
+  // v13.6: CharacterRoot - the character's REAL physics body
   // An invisible box matching the CharacterRoot PART's size (torso-wide,
   // full character height, cylinder sled at the feet), living in the same
   // cannon-es world as every part. The visible body (groupRef) follows it
@@ -643,7 +635,7 @@ function GamePlayerCharacter({
   const debrisRef = useRef<DeathBit[]>([]);
   const debrisGeoRef = useRef<THREE.BoxGeometry | null>(null);
 
-  // ─── Camera state ───
+  // Camera state
   const cameraYaw = useRef(0);
   const cameraPitch = useRef(0.5);
   const cameraDist = useRef(12);
@@ -663,20 +655,20 @@ function GamePlayerCharacter({
   // mid-session change applies instantly. 1.0 = default feel.
   const lookSensRef = useRef(1);
 
-  // ─── Camera smoothing (spring-damper) ───
+  // Camera smoothing (spring-damper)
   const camPosRef = useRef(new THREE.Vector3(spawnPosition[0] + 10, spawnPosition[1] + 8, spawnPosition[2] + 12));
   const camLookRef = useRef(new THREE.Vector3(...spawnPosition));
 
-  // ─── Camera shake ───
+  // Camera shake
   const shakeAmount = useRef(0);
 
-  // ─── Squash & stretch ───
+  // Squash & stretch
   const squashRef = useRef(1);  // 1 = normal, >1 = stretched tall, <1 = squashed
 
-  // ─── FOV kick ───
+  // FOV kick
   const currentFOVRef = useRef(50);
 
-  // ─── Reusable vectors (avoid GC pressure) ───
+  // Reusable vectors (avoid GC pressure)
   const _forward = useRef(new THREE.Vector3());
   const _right = useRef(new THREE.Vector3());
   const _popperFwd = useRef(new THREE.Vector3()); // pass 25: final camera forward for the popper
@@ -692,7 +684,7 @@ function GamePlayerCharacter({
   const lastServerSpdRef = useRef(-1);
   const lastPendingRespawnRef = useRef(0);
 
-  // ─── v1.1 + v6.2.6: multiplayer support ───
+  // v1.1 + v6.2.6: multiplayer support
   // ROBLOX-STYLE NETWORK OWNERSHIP: this client IS the simulation of its
   // own character (the exact singleplayer path - local body, instant
   // input, local walls and jumps). The server only owns the LIFE state:
@@ -722,7 +714,7 @@ function GamePlayerCharacter({
   // they now come from the spawnPosition prop + the default hitbox size).
   const rootResolvedRef = useRef(false);
 
-  // ─── Round 7: hitbox debug view (/show char-hitbox) ───
+  // Round 7: hitbox debug view (/show char-hitbox)
   // Mirrored to a ref so the frame loop can create/remove the debug group
   // without re-subscribing; the group itself lives directly in the scene
   // (NOT inside groupRef, the visible body squashes/stretches, the collider
@@ -754,7 +746,7 @@ function GamePlayerCharacter({
     return () => window.removeEventListener(VISUAL_SETTINGS_CHANGED, onChanged);
   }, []);
 
-  // ─── Input handlers ───
+  // Input handlers
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement as HTMLElement | null;
@@ -820,7 +812,7 @@ function GamePlayerCharacter({
       // the GAME CANVAS itself. The listener lives on window, so without
       // this gate it swallowed (preventDefault) EVERY wheel event on the
       // page, including the ones meant to scroll pop-ups (the player
-      // profile modal, in-game settings, the DM card...), which made those
+      // profile modal, in-game settings...), which made those
       // unscrollable while a game was running.
       if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target))) return;
       e.preventDefault();
@@ -987,7 +979,7 @@ function GamePlayerCharacter({
     };
   }, [gl, onCameraZoomChange]);
 
-  // ─── v13.8: death explosion ───
+  // v13.8: death explosion
   // Spawns the body-part debris burst at the character's current position
   // and hides the (soon-invisible) body. Called from the death triggers
   // in the frame loop (void fall / health 0 / the server's dying flag).
@@ -1098,7 +1090,7 @@ function GamePlayerCharacter({
     };
   }, [scene]);
 
-  // ─── v6.2.6: apply a server-forced position to the local body ───
+  // v6.2.6: apply a server-forced position to the local body
   // Spawn slots, respawns and teleport_player rules arrive as one-shot tp
   // flags in the self entry. The local body teleports there (no glide), the
   // camera snaps (no cross-map swoop), and the jump latch resets so the
@@ -1131,7 +1123,7 @@ function GamePlayerCharacter({
     });
   }, []);
 
-  // ─── Main frame loop ───
+  // Main frame loop
   useFrame((state, delta) => {
     const dt = Math.min(delta, 1 / 30);
     const keys = keysDown.current;
@@ -1152,7 +1144,7 @@ function GamePlayerCharacter({
     jumpCooldownTimer.current -= dt;
     if (isGrounded.current) coyoteTimer.current = 0.1;
 
-    // ─── v6.2.6: is the SERVER LINKED? ───
+    // v6.2.6: is the SERVER LINKED?
     // The local character simulation ALWAYS runs (this client owns its
     // body, Roblox-style). "Linked" only decides who owns the LIFE state
     // (death, respawn, hp, teleports): while the gamehost's snapshots are
@@ -1162,7 +1154,7 @@ function GamePlayerCharacter({
     const serverModeActive = useStudioStore.getState().netcode.mode === 'server';
     const serverLinked = serverModeActive && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
 
-    // ─── Movement input (camera-relative) ───
+    // Movement input (camera-relative)
     const forward = _forward.current.set(-Math.sin(cameraYaw.current), 0, -Math.cos(cameraYaw.current));
     const right = _right.current.set(-forward.z, 0, forward.x);
 
@@ -1192,7 +1184,7 @@ function GamePlayerCharacter({
     const len = Math.sqrt(inputX * inputX + inputZ * inputZ);
     const isWalking = len > 0.01;
 
-    // ─── v6.2.6: the 0.25 s STATE REPORT (the whole player channel) ───
+    // v6.2.6: the 0.25 s STATE REPORT (the whole player channel)
     // The local character IS the simulation; this just tells the server
     // where it is (the bridge throttles to PLAYER_REPORT_HZ) so it can run
     // its light checks and relay us to everyone else. The jump flag comes
@@ -1229,7 +1221,7 @@ function GamePlayerCharacter({
       inputZ = (inputZ / len) * walkSpeed * speedMult;
     }
 
-    // ─── Velocity-based movement with momentum + air control ───
+    // Velocity-based movement with momentum + air control
     // v13.8: STOPPING is now ~12x snappier than accelerating on the ground.
     // The old symmetric 0.28 ramp made you glide ~2.5 studs after releasing
     // the keys - deadly on obby platforms ("you slip off!"). Acceleration
@@ -1261,7 +1253,7 @@ function GamePlayerCharacter({
       else walkPhase.current *= 0.5; // fast decay so limbs settle quickly
     }
 
-    // ─── v13.6: the character's REAL physics body ───
+    // v13.6: the character's REAL physics body
     // The character is a REAL body in the cannon-es world (an invisible
     // pill hitbox - see physics.ts addCharacterBody). Gravity, walls,
     // ceilings, ramps, collisions with rotated/resized parts, being pushed by
@@ -1327,7 +1319,7 @@ function GamePlayerCharacter({
     let landedHard = false;
     let impactSpeed = 0;
 
-    // ─── v13.7: death animation ───
+    // v13.7: death animation
     // While dying: no input control, the hitbox freezes, the visible body
     // tips over, and at the end the player respawns at the spawn point.
     const dying = deathTimer.current > 0;
@@ -1377,7 +1369,7 @@ function GamePlayerCharacter({
       }
     }
 
-    // ─── v7: respawn_player rules (no death - just send us home) ───
+    // v7: respawn_player rules (no death - just send us home)
     // The engine bumps playState.pendingRespawn (solo) or the authority
     // respawns us (server, via respawn()). This is the SOLO path: teleport
     // to our (possibly rule-moved) spawn at full health.
@@ -1520,7 +1512,7 @@ function GamePlayerCharacter({
       isJumping.current = false;
     }
 
-    // ─── v6.2.6: apply the server's LIFE state for the local player ───
+    // v6.2.6: apply the server's LIFE state for the local player
     // The server owns hp, death and forced positions (spawn slot, respawn,
     // teleport rules) - it never drives the movement itself. Events fire
     // exactly once per change; there is no reconciliation because the
@@ -1555,7 +1547,7 @@ function GamePlayerCharacter({
         squashRef.current = 1;
       }
 
-      // ── authority-driven EVENTS (fire exactly once per change) ──
+      // authority-driven EVENTS (fire exactly once per change)
       // A FRESH self entry in hand IS proof the authority is alive (this
       // frame's serverLinked const was captured BEFORE s.has was set, so
       // it would miss the very first entry - and its spawn-slot tp).
@@ -1670,7 +1662,7 @@ function GamePlayerCharacter({
     // collides with it like any other part. The old custom "snap to the
     // terrain height" code was part of the fake-ground problem.)
 
-    // ─── Fire WeildCode when_touched on the parts the PLAYER is touching ───
+    // Fire WeildCode when_touched on the parts the PLAYER is touching
     // v13.4 FIX: the old code looped over ALL objects every frame to find the
     // character's own body parts and fired when_touched on THOSE - so rules
     // like "when the player steps on this block" (placed on world parts)
@@ -1715,7 +1707,7 @@ function GamePlayerCharacter({
       touchedPartsRef.current = stillTouched;
     }
 
-    // ─── Landing feedback ───
+    // Landing feedback
     // (Local prediction path only - the authority-driven landing squash +
     // shake fires from the server's jump-latch falling edge in the selfCorr
     // block above.)
@@ -1731,7 +1723,7 @@ function GamePlayerCharacter({
     // (v13.6: slope sliding is real physics now - the frictionless sled at
     // the feet makes the hitbox slide down steep slopes on its own.)
 
-    // ─── Fall off world / void death ───
+    // Fall off world / void death
     // v13.7: falling into the void now KILLS you (classic building game rule): the death
     // animation + scream play, then you respawn at the spawn point. HP hits
     // 0 for the duration (the HP bar drains) and is restored on respawn.
@@ -1776,7 +1768,7 @@ function GamePlayerCharacter({
       }
     }
 
-    // ─── Teleport handling ───
+    // Teleport handling
     // WeildCode rules (teleport_player, teleport_player_to_part) set
     // playState.teleportPosition to request a teleport. We pick it up here,
     // move the character hitbox to the new position, and clear the request.
@@ -1795,7 +1787,7 @@ function GamePlayerCharacter({
       }
     }
 
-    // ─── Death + respawn handling ───
+    // Death + respawn handling
     // When the player's health hits 0 (kill_player or modify_player_health
     // bringing them to 0), play the death animation (tip over + scream) and
     // respawn when it ends. We use a ref to track the previous health so we
@@ -1821,7 +1813,7 @@ function GamePlayerCharacter({
     const effectiveWalking = isWalking;
     const effectiveSprint = isSprinting;
 
-    // ─── Footstep sounds ───
+    // Footstep sounds
     if (isGrounded.current && effectiveWalking && deathTimer.current <= 0) {
       const now = performance.now();
       const interval = effectiveSprint ? 280 : 400;
@@ -1831,13 +1823,13 @@ function GamePlayerCharacter({
       }
     }
 
-    // ─── Squash & stretch spring back to 1 ───
+    // Squash & stretch spring back to 1
     // v13.8: cancelled while dying ("stop ANY kind of animation during death")
     if (deathTimer.current <= 0) {
       squashRef.current += (1 - squashRef.current) * (1 - Math.exp(-12 * dt));
     }
 
-    // ─── Update character visual ───
+    // Update character visual
     if (groupRef.current) {
       groupRef.current.position.set(playerPos.current[0], playerPos.current[1], playerPos.current[2]);
       groupRef.current.rotation.y = playerRot.current;
@@ -1922,7 +1914,7 @@ function GamePlayerCharacter({
       }
     }
 
-    // ─── Broadcast position (throttled ~15Hz) ───
+    // Broadcast position (throttled ~15Hz)
     // 1.0.1: the broadcast now carries the ANIMATION STATE too, so other
     // players see the same walk / jump / death animations (multiplayer
     // body-animation sync - previously only raw position was sent and
@@ -1938,7 +1930,7 @@ function GamePlayerCharacter({
       });
     }
 
-    // ─── v13.6: throttled store sync (~4Hz) ───
+    // v13.6: throttled store sync (~4Hz)
     // Keeps playState.characterPosition near-current for the physics sleep
     // range (centered on the player, not the spawn) and WeildCode rules,
     // without per-frame store writes. v6.2.6: the local body is always the
@@ -1952,9 +1944,7 @@ function GamePlayerCharacter({
       });
     }
 
-    // ═══════════════════════════════════════════════════════════════
     // CAMERA - spring-damper follow + collision + shake + FOV kick
-    // ═══════════════════════════════════════════════════════════════
 
     // Blend first-person toggle
     const fpTarget = firstPersonRef.current ? 1 : 0;
@@ -1998,7 +1988,7 @@ function GamePlayerCharacter({
     const desiredY = tpY * (1 - blend) + fpY * blend;
     const desiredZ = tpZ * (1 - blend) + fpZ * blend;
 
-    // ─── pass 25 camera occlusion - Roblox Popper.lua, ported ───
+    // pass 25 camera occlusion - Roblox Popper.lua, ported
     // The camera keeps the classic Roblox formula: position = subject +
     // direction * distance, with the distance clamped by the popper (see
     // lib/game-engine/camera-popper.ts). Pull-ins (hard limits, and soft
@@ -2066,7 +2056,7 @@ function GamePlayerCharacter({
       }
     }
 
-    // ─── Look target (blend third-person look at char, first-person look forward) ───
+    // Look target (blend third-person look at char, first-person look forward)
     // pass 21: with cameraCharacterLookLock OFF the camera does NOT track
     // the character - it keeps whatever aim it had (free-look; the owner's
     // placeholder camera_yaw / camera_pitch rules will drive cutscene pans
@@ -2084,7 +2074,7 @@ function GamePlayerCharacter({
       camLookRef.current.lerp(_desiredLook.current, 1 - Math.exp(-20 * dt));
     }
 
-    // ─── Head bob in first person ───
+    // Head bob in first person
     let bobX = 0, bobY = 0;
     if (animationsEnabled && blend > 0.1 && effectiveWalking && isGrounded.current) {
       const bobPhase = walkPhase.current * 0.5;
@@ -2092,7 +2082,7 @@ function GamePlayerCharacter({
       bobY = Math.abs(Math.sin(bobPhase)) * 0.05;
     }
 
-    // ─── Camera shake (decays exponentially) ───
+    // Camera shake (decays exponentially)
     if (shakeAmount.current > 0.01) {
       const sx = (Math.random() - 0.5) * shakeAmount.current * 0.3;
       const sy = (Math.random() - 0.5) * shakeAmount.current * 0.3;
@@ -2103,7 +2093,7 @@ function GamePlayerCharacter({
       _shake.current.set(0, 0, 0);
     }
 
-    // ─── Apply to camera ───
+    // Apply to camera
     camera.position.set(
       camPosRef.current.x + _shake.current.x + bobX,
       camPosRef.current.y + _shake.current.y + bobY,
@@ -2115,7 +2105,7 @@ function GamePlayerCharacter({
       camLookRef.current.z + _shake.current.z * 0.3,
     );
 
-    // ─── WeLua cutscene camera: while a script owns the camera it wins ───
+    // WeLua cutscene camera: while a script owns the camera it wins
     if (WB_CAMERA_BRIDGE.active) {
       if (WB_CAMERA_BRIDGE.position) {
         camera.position.set(WB_CAMERA_BRIDGE.position.x, WB_CAMERA_BRIDGE.position.y, WB_CAMERA_BRIDGE.position.z);
@@ -2132,7 +2122,7 @@ function GamePlayerCharacter({
       );
     }
 
-    // ─── pass 25: feed the popper the FINAL camera transform ───
+    // pass 25: feed the popper the FINAL camera transform
     // Soft→hard promotion compares against the current camera's near-plane
     // corners, and the dead-reckoning extrapolation needs the look rates.
     {
@@ -2152,7 +2142,7 @@ function GamePlayerCharacter({
       popperRef.current.notifyLook(cameraYaw.current, cameraPitch.current, now);
     }
 
-    // ─── FOV kick on sprint (keyboard Shift or mobile SPRINT) ───
+    // FOV kick on sprint (keyboard Shift or mobile SPRINT)
     const targetFOV = animationsEnabled && effectiveSprint && effectiveWalking ? 65 : 50;
     currentFOVRef.current += (targetFOV - currentFOVRef.current) * (1 - Math.exp(-6 * dt));
     if ((camera as THREE.PerspectiveCamera).fov !== currentFOVRef.current) {
@@ -2175,9 +2165,7 @@ function GamePlayerCharacter({
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // Remote players (multiplayer)
-// ═══════════════════════════════════════════════════════════════════
 
 /** 1.0.1: per-socketId live movement feed (see the MULTIPLAYER LAG FIX in
  * GamePlayer). Remote characters subscribe on mount and receive
@@ -2213,7 +2201,7 @@ function RemotePlayers({
   );
 }
 
-// ─── 1.0.1: remote death debris (the "explode into bits" burst) ───
+// 1.0.1: remote death debris (the "explode into bits" burst)
 // Mirrors the LOCAL startDeath() explosion so observers see the same thing
 // when another player dies: the body vanishes in a burst of body-part
 // debris + gibs, then reappears at the respawn point.
@@ -2316,13 +2304,13 @@ function RemotePlayerCharacter({
   const debrisRef = useRef<RemoteDeathBit[]>([]);
   const debrisGeoRef = useRef<THREE.BoxGeometry | null>(null);
 
-  // ─── Round 7: hitbox debug geometry (/show char-hitbox) ───
+  // Round 7: hitbox debug geometry (/show char-hitbox)
   // Remote players don't broadcast a custom CharacterRoot size, so their
   // collider is drawn at the DEFAULT hitbox size (the approximation used
   // everywhere a remote's exact hitbox is unknowable client-side).
   const hitboxMath = useMemo(() => hitboxPillMath(DEFAULT_CHARACTER_HITBOX_SIZE), []);
 
-  // ── v6.2.2: remote HP (for the bar above the head) ──
+  // v6.2.2: remote HP (for the bar above the head)
   // hp arrives with the ~15 Hz subscription pushes; the bar's inner div is
   // nudged directly from useFrame (no React re-render), exactly like the
   // movement refs.
@@ -2372,8 +2360,8 @@ function RemotePlayerCharacter({
     // this remote player's fist (null = none, undefined = unchanged).
     if (d.btsTool !== undefined) btsToolRef.current = d.btsTool;
 
-    // ── Remote death transitions (moved here from the old prop effect):
-    // explode into bits when anim.dying turns on, snap-clean on respawn ──
+    // Remote death transitions (moved here from the old prop effect):
+    // explode into bits when anim.dying turns on, snap-clean on respawn
     const wantsDeath = d.anim?.dying === true;
     if (wantsDeath && !dyingRef.current) startRemoteDeathRef.current?.();
     if (!wantsDeath && dyingRef.current) {
@@ -2409,7 +2397,7 @@ function RemotePlayerCharacter({
     applyRemoteUpdate({ position: player.position, rotation: player.rotation, anim: player.anim, btsTool: player.btsTool });
   }, [player.position[0], player.position[1], player.position[2], player.rotation[1], player.anim, player.btsTool, applyRemoteUpdate]);
 
-  // ── Remote death: explode into bits when anim.dying turns on ──
+  // Remote death: explode into bits when anim.dying turns on
   // Uses the avatar's own colors (skin / shirt / pants) so the debris
   // matches the character that just died.
   // 1.0.1: exposed through startRemoteDeathRef so applyRemoteUpdate (which
@@ -2483,7 +2471,7 @@ function RemotePlayerCharacter({
     const g = groupRef.current;
     if (!g) return;
 
-    // ── Position: TRUE interpolation from the timestamped buffer ──
+    // Position: TRUE interpolation from the timestamped buffer
     // Render at a fixed delay behind arrival; holes and teleports hold
     // then snap (see sampleInterp). Falls back to the old exponential
     // chase only if the buffer is somehow empty (first frame).
@@ -2512,7 +2500,7 @@ function RemotePlayerCharacter({
       g.rotation.y += wrapped * Math.min(1, delta * 12);
     }
 
-    // ── Walk / jump animation state ──
+    // Walk / jump animation state
     // Prefer the broadcast anim state (server v1.4.5+, fed by the live
     // subscription); fall back to inferring movement from position deltas
     // for older hosts.
@@ -2542,11 +2530,11 @@ function RemotePlayerCharacter({
       else walkPhaseRef.current *= 0.85;
     }
 
-    // ── Death: hide the body while the debris flies, respawn after ──
-    // ── pass 15: also hide the whole rig when the remote player is beyond
+    // Death: hide the body while the debris flies, respawn after
+    // pass 15: also hide the whole rig when the remote player is beyond
     //    the render distance (only OTHER players cull - the local player's
     //    body is exempt in VisibilityManager). A dying remote stays hidden
-    //    by the death branch; a living remote is hidden only by distance. ──
+    // by the death branch; a living remote is hidden only by distance.
     const feet = g.position;
     const rdx = feet.x - camera.position.x;
     const rdy = feet.y - camera.position.y;
@@ -2565,7 +2553,7 @@ function RemotePlayerCharacter({
       g.visible = !remoteFar;
     }
 
-    // ── v6.2.2: HP bar fill (direct DOM nudge, zero re-renders) ──
+    // v6.2.2: HP bar fill (direct DOM nudge, zero re-renders)
     if (showHpBar && hpFillRef.current) {
       const maxHp = useStudioStore.getState().playState.characterMaxHealth || 100;
       const pct = Math.max(0, Math.min(100, Math.round((hpRef.current < 0 ? maxHp : hpRef.current) / maxHp * 100)));
@@ -2703,7 +2691,6 @@ function RemotePlayerCharacter({
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // v7.1 pass 7: TSF click-aim bridge.
 // The bazooka + grappling hook fire toward the world point under the
 // cursor (not the screen-center crosshair). Converting a screen click to
@@ -2712,7 +2699,6 @@ function RemotePlayerCharacter({
 // the Canvas, grabs them once on mount, and hands them to the manager via
 // the TSF_AIM singleton so the OUT-of-Canvas mousedown listener (which
 // calls playerUseTool) can build the click NDC and raycast through it.
-// ═══════════════════════════════════════════════════════════════════
 function TsfAimSync() {
   const { camera, gl } = useThree();
   useEffect(() => {
@@ -2722,9 +2708,7 @@ function TsfAimSync() {
   return null;
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // Play Scene
-// ═══════════════════════════════════════════════════════════════════
 
 function PlayScene({
   onPositionUpdate,
@@ -2852,9 +2836,7 @@ function PlayScene({
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // Main export
-// ═══════════════════════════════════════════════════════════════════
 
 export interface StudioPlayViewportProps {
   onPositionUpdate?: (pos: [number, number, number], rot: number, anim?: PlayerAnimState) => void;
@@ -2925,7 +2907,7 @@ export function StudioPlayViewport({
   onQuitLoading,
   gameMode,
 }: StudioPlayViewportProps) {
-  // ─── Wire the HP bar to the real play state ───
+  // Wire the HP bar to the real play state
   // The HP bar in GamePlayer reads from onHPChange(hp, max). Previously this
   // was hardcoded to (100, 100) - so the bar always showed full even when
   // WeildCode rules (modify_player_health, kill_player, heal_player) changed
@@ -3194,7 +3176,7 @@ export function StudioPlayViewport({
     });
   }, [tsfActive, tsfManager]);
 
-  // ─── WeLua pass: inventory keys + click-to-use + WeLua key events ───
+  // WeLua pass: inventory keys + click-to-use + WeLua key events
   // 1-4 select/deselect hotbar items (clicking the selected slot again
   // deselects it - handled inside the manager), E grabs the part/group
   // under the cursor into the inventory, Q drops the held item back into

@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Orientation gate (v7.1 pass 8)
-// ═══════════════════════════════════════════════════════════
 // The owner's spec: the APP (home, studio, games - everything after
 // login) plays in LANDSCAPE on phones/tablets. A held-in-portrait
 // device shows a full-screen "rotate your device" overlay until the

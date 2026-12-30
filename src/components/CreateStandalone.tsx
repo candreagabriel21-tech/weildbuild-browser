@@ -7,7 +7,6 @@ import { useStudioStore } from '@/lib/studio-store';
 import { saveLocalDraft, getCurrentDraftId, loadLocalDraft } from '@/lib/local-drafts';
 import { playClickSound } from '@/lib/sounds';
 
-// ═══════════════════════════════════════════════════════════════════
 // /create (v1.1, user request)
 //
 // A standalone studio route that does everything /studio does, PLUS the
@@ -23,7 +22,6 @@ import { playClickSound } from '@/lib/sounds';
 // Test Play: falls back to the in-studio TestPlayView (the same one
 // /studio's ribbon uses) when no full-screen player is available - so the
 // button always does something useful from /create.
-// ═══════════════════════════════════════════════════════════════════
 
 export function CreateStandalone() {
   const router = useRouter();
@@ -32,7 +30,7 @@ export function CreateStandalone() {
   const [guestSaveName, setGuestSaveName] = useState('My Game');
   const [guestSaving, setGuestSaving] = useState(false);
 
-  // ─── Save: a named draft on this device, never a publish (pass 26) ───
+  // Save: a named draft on this device, never a publish (pass 26)
   const handleSave = useCallback(async () => {
     if (guestSaving) return;
     // Prefill with the best name we know (the published edit session, the
@@ -67,9 +65,9 @@ export function CreateStandalone() {
     }
   }, [guestSaveName, guestSaving]);
 
-  // ─── Test Play (full-screen unavailable here, so we use the in-studio
+  // Test Play (full-screen unavailable here, so we use the in-studio
   //     TestPlayView via the same event WeildCreateStudio would have
-  //     caught). ───
+  // caught).
   const handleTestPlay = useCallback(() => {
     const state = useStudioStore.getState();
     state.setActiveTool('Select');
@@ -98,7 +96,7 @@ export function CreateStandalone() {
     state.restartPartReveal();
   }, []);
 
-  // ─── Exit: just go back to the root route. ───
+  // Exit: just go back to the root route.
   const handleExit = useCallback(() => {
     router.push('/');
   }, [router]);

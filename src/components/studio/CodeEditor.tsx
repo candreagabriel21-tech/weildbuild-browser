@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild, CODE EDITOR (WEBUILD MERGE)
-// ═══════════════════════════════════════════════════════════════════
 // The drag-and-drop BLOCK editor was removed per the merge spec
 // ("remove block coding, keep the WeLua code"). This dialog now hosts
 // ONLY the WeLua editor (v7.4+) - same entry points (the ribbon "Code"

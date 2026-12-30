@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild - Build to Survive: the in-Canvas scene + DOM HUD.
-// ═══════════════════════════════════════════════════════════════════
 // Mirrors the Tower Sword Fight view split:
 //  - BuildToSurviveScene (in-Canvas): ticks the manager each frame, renders
 //    the zombies, the 7 disaster visuals, the placement ghost, the LIVE
@@ -32,7 +30,7 @@ import {
 } from '@/data/buildToSurviveItems';
 import { BTS_PLOTS, BTS_DISASTER_NAMES, type BtsDisasterId } from '@/data/buildToSurviveArena';
 
-// ─── Geometry helpers (Block / Sphere / Wedge; sizes are FULL extents) ───
+// Geometry helpers (Block / Sphere / Wedge; sizes are FULL extents)
 function partGeo(shape: BtsPartShape, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry {
   if (shape === 'Sphere') {
     const r = Math.max(sx, sy, sz) / 2;
@@ -59,8 +57,8 @@ function partGeo(shape: BtsPartShape, sx = 1, sy = 1, sz = 1): THREE.BufferGeome
   return new THREE.BoxGeometry(sx, sy, sz);
 }
 
-// ─── Character rig constants (mirror WeildBuildCharacter exactly, so the
-// fist position computed here matches the rendered arm - same as TSF) ───
+// Character rig constants (mirror WeildBuildCharacter exactly, so the
+// fist position computed here matches the rendered arm - same as TSF)
 const S = 2.0 / 2.55;
 const LEG_HEIGHT = 0.875 * S;
 const TORSO_HEIGHT = 1.0 * S;
@@ -83,7 +81,7 @@ function tsfToolAngleFor(theta: number): number {
 const ARM_HOLD = -Math.PI / 2;          // Roblox-style: arm forward, 90° up
 const CHOP_FROM = -2.2, CHOP_TO = -0.6; // (zombie swing only)
 
-// ─── Tool model renderer (mirrors TSFToolModel; BtsItemPart ≡ TSFItemPart) ───
+// Tool model renderer (mirrors TSFToolModel; BtsItemPart ≡ TSFItemPart)
 
 /** Geometry for one item part (Block/Sphere/Cylinder/Wedge; full extents). */
 function itemPartGeometry(part: BtsItemPart): THREE.BufferGeometry {
@@ -157,9 +155,7 @@ function BtsPlayerHeldTool({ tool }: { tool: BtsToolId }) {
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // In-Canvas
-// ═══════════════════════════════════════════════════════════════════
 
 function BtsAimSync() {
   const { camera, gl } = useThree();
@@ -475,9 +471,7 @@ export function BuildToSurviveScene({ active, manager }: { active: boolean; mana
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // DOM HUD
-// ═══════════════════════════════════════════════════════════════════
 
 /** Polls the manager's snapshot at 10Hz (out-of-Canvas HUD re-render, mirroring TSF). */
 export function useBtsSnapshot(active: boolean, manager: BuildToSurviveManager | null): BtsSnapshot | null {
@@ -549,7 +543,7 @@ export function BuildToSurviveHud({
 
   return (
     <>
-      {/* ── Top-center: phase timer / disaster banner (NO start-disaster button) ── */}
+      {/* Top-center: phase timer / disaster banner (NO start-disaster button) */}
       <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1">
         {phase === 'build' && (
           <div className="px-4 py-1 rounded-full wb-chrome pointer-events-auto flex items-center gap-2" style={{ border: '2px solid #1a1a1a' }}>
@@ -573,7 +567,7 @@ export function BuildToSurviveHud({
         )}
       </div>
 
-      {/* ── Claim plot pop-up: only when standing in an UNCLAIMED plot + no plot yet ── */}
+      {/* Claim plot pop-up: only when standing in an UNCLAIMED plot + no plot yet */}
       {phase === 'build' && !claimed && snap.currentPlotId && !snap.claims[snap.currentPlotId] && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-auto wb-chrome rounded-xl px-5 py-4 text-center" style={{ border: '3px solid #f0ad4e', background: 'rgba(28,24,72,0.96)' }}>
           <div className="text-base font-bold text-[#f0ad4e] mb-1" style={{ fontFamily: 'var(--font-display)' }}>Claim this Plot?</div>
@@ -587,7 +581,7 @@ export function BuildToSurviveHud({
         </div>
       )}
 
-      {/* ── Bottom-center: tool hotbar + contextual action ── */}
+      {/* Bottom-center: tool hotbar + contextual action */}
       {phase === 'build' && claimed && (
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-col items-center gap-2">
           {/* contextual action row */}
@@ -663,7 +657,7 @@ export function BuildToSurviveHud({
         </div>
       )}
 
-      {/* ── Part-menu popup (opened by the Hammer) ── */}
+      {/* Part-menu popup (opened by the Hammer) */}
       {menuOpen && phase === 'build' && claimed && (
         <div className="absolute inset-0 z-40 bg-black/40 flex items-center justify-center" onClick={() => setMenuOpen(false)}>
           <div className="wb-chrome rounded-xl p-3 max-w-[92vw] max-h-[80vh] overflow-y-auto wb-scroll" style={{ border: '3px solid #1a1a1a', background: 'rgba(28,24,72,0.98)' }} onClick={e => e.stopPropagation()}>
@@ -692,10 +686,8 @@ export function BuildToSurviveHud({
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // Hotbar 3D preview (mirrors TSF's MiniPreview: render the REAL tool model
 // once to a small offscreen canvas, cache the data URL, show as an image).
-// ═══════════════════════════════════════════════════════════════════
 
 function btsItemGeometry(part: BtsItemPart): THREE.BufferGeometry {
   return itemPartGeometry(part);

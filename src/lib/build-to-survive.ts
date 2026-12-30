@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild - Build to Survive: the pre-added game's client simulation.
-// ═══════════════════════════════════════════════════════════════════
 // Self-contained building + disaster-survival system that activates inside
 // StudioPlayViewport when gameMode === 'build-to-survive'. Mirrors the
 // Tower Sword Fight pattern: a plain class that ticks in useFrame, reads
@@ -37,7 +35,7 @@ import {
 } from '@/data/buildToSurviveArena';
 import { BTS_PARTS, type BtsPartDef, type BtsToolId } from '@/data/buildToSurviveItems';
 
-// ─── Constants ───
+// Constants
 const BTS_MAX_HP = 100;
 const BTS_INVINCIBLE = 3;          // spawn invincibility (s)
 const BTS_BUILD_TIME = BTS_DISASTER.BUILD_TIME_SECONDS;     // 150 (2:30)
@@ -94,7 +92,7 @@ export const BTS_ZOMBIE_AVATAR = {
   right_leg: 'PANTS-3',
 };
 
-// ─── Bridges (host writes these each frame; the manager reads them) ───
+// Bridges (host writes these each frame; the manager reads them)
 export interface BtsPlayerBridge {
   x: number; y: number; z: number;
   bodyYaw: number;
@@ -118,7 +116,7 @@ export function setBtsAimCamera(camera: THREE.Camera | null, dom: HTMLElement | 
 // (the player) reads it via rightArmRotationRef and overrides the walk anim.
 export const BTS_ARM_OVERRIDE: { current: number | null } = { current: null };
 
-// ─── Types ───
+// Types
 export type BtsPhase = 'build' | 'disaster' | 'ended';
 export type BtsMode = 'place' | 'break' | 'wrench' | null;
 
@@ -191,7 +189,7 @@ export interface BtsSnapshot {
   rev: number;
 }
 
-// ─── Helpers ───
+// Helpers
 function gridSnap(v: number): number { return Math.round(v / BTS_BLOCK_SIZE) * BTS_BLOCK_SIZE; }
 
 /** Which plot (if any) contains a horizontal position. */
@@ -235,9 +233,7 @@ function makePlacedPart(def: BtsPartDef, cx: number, cy: number, cz: number, rot
   };
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // The manager
-// ═══════════════════════════════════════════════════════════════════
 export class BuildToSurviveManager {
   active = false;
   started = false;
@@ -277,7 +273,7 @@ export class BuildToSurviveManager {
   explosions: BtsExplosion[] = [];
   tornado: { x: number; z: number; t: number; dx: number; dz: number } | null = null;
 
-  // ─── pass 12 (fix 3): multiplayer state ───
+  // pass 12 (fix 3): multiplayer state
   // True while a gamehost session drives the phases/disasters/zombies/hp
   // (see lib/bts-net). The local simulation is suspended; snapshots rule.
   netMode = false;
@@ -312,7 +308,7 @@ export class BuildToSurviveManager {
   setPlaySound(cb: (name: string, vol?: number) => void) { this.playSoundCb = cb; }
   setLocalUsername(name: string) { this.localUsername = name; }
 
-  // ─── pass 12 (fix 3): multiplayer mode ───
+  // pass 12 (fix 3): multiplayer mode
 
   /**
    * Link/unlink the manager to a live gamehost session. With a sender the
@@ -390,7 +386,7 @@ export class BuildToSurviveManager {
     // (bts_survive / bts_disaster_warn) in a session that no longer exists.
     if (!this.active) return;
 
-    // ── Phase machine (server-owned) ──
+    // Phase machine (server-owned)
     const prevPhase = this.phase;
     const prevDisasterId = this.disaster.id;
     this.phase = s.phase === 'ended' ? 'ended' : (s.phase === 'disaster' ? 'disaster' : 'build');
@@ -426,7 +422,7 @@ export class BuildToSurviveManager {
       this.zombies = [];
     }
 
-    // ── Zombies (server-simulated; the renderer reads this.zombies) ──
+    // Zombies (server-simulated; the renderer reads this.zombies)
     if (Array.isArray(s.zombies)) {
       this.zombies = s.zombies.map((z) => ({
         id: Number(z.id) || 0,
@@ -438,7 +434,7 @@ export class BuildToSurviveManager {
       }));
     }
 
-    // ── Claims (plotId -> username) ──
+    // Claims (plotId -> username)
     this.claims = (s.claims && typeof s.claims === 'object') ? { ...s.claims } : {};
     const ownPlotId = Object.keys(this.claims).find((pid) => this.claims[pid] === this.localUsername);
     if (ownPlotId) {
@@ -447,8 +443,8 @@ export class BuildToSurviveManager {
       if (!this.claimerName) this.claimerName = this.localUsername;
     }
 
-    // ── Own life state (server-owned hp; the death/respawn visual flow
-    //    stays on the existing client path, driven by these mirrors) ──
+    // Own life state (server-owned hp; the death/respawn visual flow
+    // stays on the existing client path, driven by these mirrors)
     const players = s.players && typeof s.players === 'object' ? s.players : {};
     this.onlineCount = Math.max(1, Object.keys(players).length);
     let own: { hp: number; alive: boolean; deaths: number; survived: number } | null = null;
@@ -475,7 +471,7 @@ export class BuildToSurviveManager {
       }
     }
 
-    // ── Phase-change cues (the same sounds the solo transitions play) ──
+    // Phase-change cues (the same sounds the solo transitions play)
     if (prevPhase !== this.phase) {
       if (this.phase === 'disaster' && this.disaster.id && this.disaster.id !== prevDisasterId) {
         this.mode = null;
@@ -496,7 +492,7 @@ export class BuildToSurviveManager {
     this.sendAction?.(action);
   }
 
-  // ─── Lifecycle ───
+  // Lifecycle
   tryStart(): boolean {
     if (this.started) return true;
     // The arena is loaded by the time the manager is constructed; nothing
@@ -542,7 +538,7 @@ export class BuildToSurviveManager {
     this.seenExplosionIds.clear();
   }
 
-  // ─── Plot claim ───
+  // Plot claim
   claimPlot(): { ok: boolean; reason?: string; plot?: BtsPlot } {
     if (this.claimedPlot) return { ok: false, reason: 'already claimed' };
     const p = btsPlotAt(this.playerPos.x, this.playerPos.z);
@@ -700,7 +696,7 @@ export class BuildToSurviveManager {
     return best;
   }
 
-  // ─── Tool / part selection (pass 11: hammer / pickaxe / wrench) ───
+  // Tool / part selection (pass 11: hammer / pickaxe / wrench)
   selectTool(tool: BtsToolId | null) {
     this.tool = tool;
     this.wrenchSelectedId = null;
@@ -737,7 +733,7 @@ export class BuildToSurviveManager {
     if (this.phase === 'build') this.beginDisaster();
   }
 
-  // ─── Place / break / select / rotate (triggered by the host on click / tap) ───
+  // Place / break / select / rotate (triggered by the host on click / tap)
   private placeAtGhost() {
     if (this.phase !== 'build' || !this.claimedPlot || this.tool !== 'hammer' || !this.selectedPartId) return;
     if (this.placeCd > 0) return;
@@ -825,7 +821,7 @@ export class BuildToSurviveManager {
     if (isFinite(x) && isFinite(y)) this.pointerNdc = { x, y };
   }
 
-  // ─── Save / load (per device, per plot) ───
+  // Save / load (per device, per plot)
   private saveKey() { return this.claimedPlot ? `bts_build_${this.claimedPlot.id}` : ''; }
   private saveBuild() {
     if (!this.claimedPlot) return;
@@ -853,7 +849,7 @@ export class BuildToSurviveManager {
     }
   }
 
-  // ─── Damage / death ───
+  // Damage / death
   damagePlayer(amount: number) {
     if (!this.active || !this.player.alive) return;
     if (this.invincibleFor > 0) return;
@@ -884,7 +880,7 @@ export class BuildToSurviveManager {
     return [0, 5, 0];
   }
 
-  // ─── Phase transitions ───
+  // Phase transitions
   private beginDisaster() {
     const id = BTS_DISASTERS[Math.floor(Math.random() * BTS_DISASTERS.length)];
     this.phase = 'disaster';
@@ -931,7 +927,7 @@ export class BuildToSurviveManager {
     this.onPhaseCb?.('build', null);
   }
 
-  // ─── Zombies ───
+  // Zombies
   private spawnZombies() {
     this.zombies = [];
     const [sx, , sz] = BTS_ZOMBIE_SPAWN;
@@ -945,7 +941,7 @@ export class BuildToSurviveManager {
     }
   }
 
-  // ─── Per-frame ───
+  // Per-frame
   updatePlayerTransform() {
     this.playerPos.set(BTS_PLAYER_BRIDGE.x, BTS_PLAYER_BRIDGE.y, BTS_PLAYER_BRIDGE.z);
     this.camDir.set(BTS_PLAYER_BRIDGE.camDir[0], BTS_PLAYER_BRIDGE.camDir[1], BTS_PLAYER_BRIDGE.camDir[2]);
@@ -1200,7 +1196,7 @@ export class BuildToSurviveManager {
     }
   }
 
-  // ─── Snapshot (read by the host HUD + scene each frame) ───
+  // Snapshot (read by the host HUD + scene each frame)
   private buildGhost(): BtsGhost {
     const empty: BtsGhost = { visible: false, valid: false, mode: null, shape: 'Block', color: '#fff', x: 0, y: 0, z: 0, sizeY: 1, breakId: null, breakProgress: 0, placeCx: 0, placeCy: 0, placeCz: 0, wrenchId: null };
     if (this.phase !== 'build' || !this.claimedPlot || !this.tool) return empty;

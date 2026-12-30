@@ -11,7 +11,7 @@ import { useRef, useMemo, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
-// ─── Body Dimensions (WeildBuild-style blocky character) ───
+// Body Dimensions (WeildBuild-style blocky character)
 // Scaled to TOTAL_HEIGHT = 2.0m (scale factor ≈ 0.784 from original 2.55)
 const S = 2.0 / 2.55; // ≈ 0.7843
 export const TORSO_HEIGHT = 1.0 * S;
@@ -34,7 +34,7 @@ export const TOTAL_HEIGHT = LEG_HEIGHT + TORSO_HEIGHT + HEAD_GAP + HEAD_HEIGHT; 
 export const UNEQUIPPED_TORSO_COLOR = '#CC0000';
 export const UNEQUIPPED_LEGS_COLOR = '#2196F3';
 
-// ─── Item Color Map ───
+// Item Color Map
 // Uses new format: FACE-1, SHIRT-1 (not FACE-01, SHIRT-01)
 const ITEM_COLORS: Record<string, string> = {
   'FACE-1': '#FFD700', 'FACE-2': '#87CEEB', 'FACE-3': '#FFD700', 'FACE-4': '#87CEEB',
@@ -53,7 +53,7 @@ export function getItemColor(itemId: string): string {
   return ITEM_COLORS[itemId] || '#888';
 }
 
-// ─── Avatar Data Interface ───
+// Avatar Data Interface
 export interface AvatarData {
   skin: string;
   face: string | null;
@@ -71,7 +71,7 @@ export const DEFAULT_AVATAR: AvatarData = {
   right_leg: 'PANTS-1',
 };
 
-// ─── Face Texture Generator ───
+// Face Texture Generator
 // ALL faces are loaded from image files at /items/faces/FACE-N.png
 // No procedural canvas rendering - every face has a proper image.
 function createFaceTexture(faceId: string): THREE.Texture {
@@ -106,7 +106,7 @@ function createFaceTexture(faceId: string): THREE.Texture {
   return texture;
 }
 
-// ─── Main Character Component ───
+// Main Character Component
 export function WeildBuildCharacter({
   avatar,
   animate = false,
@@ -235,7 +235,7 @@ export function WeildBuildCharacter({
   );
 }
 
-// ─── AvatarHead (pass 26) ───
+// AvatarHead (pass 26)
 // Just the head, centered at the group origin and facing +Z, with the
 // player's skin color + face. The editor camera renders this AT the camera
 // position oriented to the look direction (the "camera is the player's

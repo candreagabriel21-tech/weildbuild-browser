@@ -8,16 +8,16 @@ import { ObjectExplorer } from './ObjectExplorer';
 import { PropertiesPanel } from './PropertiesPanel';
 import { OutputConsole } from './OutputConsole';
 import { useStudioStore } from '@/lib/studio-store';
+import { APP_VERSION } from '@/lib/server-config';
 import { weildCodeEngine } from '@/lib/weildcode-engine';
 import { findStudioSpawn } from '@/lib/studio-project';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { Activity } from 'lucide-react';
-import { useWbLiveVersion } from '@/lib/updater/wb-live-version';
 import { fpsTier } from '@/lib/fps-status';
 import { saveAutoDraft } from '@/lib/local-drafts';
 import { getAutoSaveIntervalMs, EDITOR_SETTINGS_CHANGED } from '@/lib/editor-settings';
 
-// ─── Performance HUD (v13.4) ───
+// Performance HUD (v13.4)
 // Replaces the old "WeildCreate" logo + text in the top bar with something
 // actually useful while building: a live FPS counter. Round 10: the counter
 // reads "(fps) FPS - (status)" (e.g. "72 FPS - Perfect") and hovering it
@@ -65,7 +65,7 @@ function PerformanceHud() {
   );
 }
 
-// ─── pass 26: rotating Auto-Saves (AutoSave-1..5) ───
+// pass 26: rotating Auto-Saves (AutoSave-1..5)
 // Every auto-save interval (Settings → Editor, default 5 minutes, 0 = off)
 // the world is snapshotted into the next rotating slot: the first empty
 // one, else the OLDEST - exactly the user's spec ("maximum is 5 auto-saves
@@ -104,7 +104,7 @@ function AutoSaveManager() {
   return null;
 }
 
-// ─── v13.6: In-studio Test Play view ───
+// v13.6: In-studio Test Play view
 // Test Play now runs in the REAL game engine (the same StudioPlayViewport
 // the published-games player uses): loading screen with staged physics, the
 // CharacterRoot physics hitbox (true collisions - no fake ground, a rotated
@@ -134,7 +134,6 @@ function TestPlayView() {
 }
 
 export function StudioLayout() {
-  const liveVersion = useWbLiveVersion();
   const { playState, simulationState, objects, activeTool, addSpawnPoint, addBaseplate, addDefaultCharacterParts, addConsoleMessage, groupModeIds, setActiveTool, setGroupModeIds, groupSelected, selectObject, showExplorer, showProperties, showOutput } = useStudioStore();
 
   // Debug/test hook: exposes the studio store + WeildCode engine on window
@@ -295,7 +294,7 @@ export function StudioLayout() {
             </span>
           )}
           <span className="text-[10px]" style={{ color: 'var(--wb-text-muted)' }}>
-            WeildBuild {liveVersion}
+            WeildBuild {APP_VERSION}
           </span>
         </div>
       </div>

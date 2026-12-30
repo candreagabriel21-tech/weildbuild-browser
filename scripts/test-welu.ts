@@ -70,7 +70,7 @@ function luaSuspend(src: string): { value: unknown; waits: number[] } {
   return { value: r.value[0] ?? null, waits };
 }
 
-// ─── syntax check API ───
+// syntax check API
 test('checkLuaSyntax: ok program', () => {
   eq(checkLuaSyntax('local x = 1\nprint(x)'), null);
 });
@@ -80,7 +80,7 @@ test('checkLuaSyntax: catches error with line', () => {
   assert((err as any).line >= 1, 'expected a line number');
 });
 
-// ─── values & operators ───
+// values & operators
 test('arithmetic + precedence', () => {
   eq(lua(`return 1 + 2 * 3`), 7);
   eq(lua(`return (1 + 2) * 3`), 9);
@@ -118,7 +118,7 @@ test('unary', () => {
   eq(lua(`return #"abc"`), 3);
 });
 
-// ─── statements & control flow ───
+// statements & control flow
 test('locals + multiple assignment', () => {
   eq(lua(`local a, b = 1, 2 return a + b`), 3);
   eq(lua(`local a, b = 1 return b`), null);
@@ -175,7 +175,7 @@ test('generic for with ipairs', () => {
   `), '1a2b3c');
 });
 
-// ─── functions ───
+// functions
 test('functions + closures + recursion', () => {
   eq(lua(`local function fact(n) if n <= 1 then return 1 end return n * fact(n - 1) end return fact(6)`), 720);
   eq(lua(`
@@ -213,7 +213,7 @@ test('nested functions as values', () => {
   `), 42);
 });
 
-// ─── stdlib ───
+// stdlib
 test('math library', () => {
   eq(lua(`return math.floor(3.7) + math.ceil(3.2)`), 7);
   eq(lua(`return math.max(1, 7, 3) + math.min(4, 2)`), 9);
@@ -305,7 +305,7 @@ test('os.time/os.clock types', () => {
   eq(lua(`return type(os.time()) .. type(os.clock())`), 'numbernumber');
 });
 
-// ─── Lua patterns ───
+// Lua patterns
 test('string.find plain + pattern', () => {
   const r1 = lua(`local s, e = string.find("hello world", "o w") return s .. ',' .. e`);
   eq(r1, '5,7');
@@ -357,7 +357,7 @@ test('string.find with init + captures return', () => {
   eq(lua(`return (string.gsub("aa bb cc", "(%a)%1", "%1"))`), 'a b c');
 });
 
-// ─── generator suspend/resume (the welu.wait mechanism) ───
+// generator suspend/resume (the welu.wait mechanism)
 test('suspend propagates through calls and loops', () => {
   const { value, waits } = luaSuspend(`
     local total = 0
@@ -397,7 +397,7 @@ test('suspend inside closures stored in tables', () => {
   eq(waits.length, 1);
 });
 
-// ─── budget: infinite loops are killed ───
+// budget: infinite loops are killed
 test('infinite loop is killed by the budget', () => {
   let killed = false;
   let message = '';
@@ -413,7 +413,7 @@ test('infinite loop is killed by the budget', () => {
   assert(killed, `expected FatalLuaError, got: ${message}`);
 });
 
-// ─── error objects ───
+// error objects
 test('LuaError carries line + value', () => {
   try {
     lua('local x = nil\nreturn x.y');
@@ -438,7 +438,7 @@ test('print goes through the sink', () => {
   eq(seen, 'hello\t42\ttrue');
 });
 
-// ─── suspending contexts: welu.wait inside pcall / sort / gsub / metamethods ───
+// suspending contexts: welu.wait inside pcall / sort / gsub / metamethods
 
 test('wait works inside pcall (result still captured)', () => {
   const { value, waits } = luaSuspend(`
@@ -539,7 +539,7 @@ test('gmatch over a suspending iterator body still works', () => {
   eq(waits.length, 3);
 });
 
-// ─── misc correctness ───
+// misc correctness
 test('scopes shadow correctly', () => {
   eq(lua(`
     local x = 1
@@ -589,7 +589,7 @@ test('LuaTable basic ops', () => {
   eq(t.length(), 0);
 });
 
-// ─── summary ───
+// summary
 // eslint-disable-next-line no-console
 console.log(`\nWeLua interpreter: ${passed} passed, ${failed} failed`);
 if (failures.length > 0) {

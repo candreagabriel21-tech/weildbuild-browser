@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Moderation events (warnings & bans)
-// ═══════════════════════════════════════════════════════════
 // Warnings and bans must reach the player INSTANTLY, on any
 // screen, as a full pop-up (same family as the "no internet"
 // pop-up - never a toast). Three things feed the pop-up:

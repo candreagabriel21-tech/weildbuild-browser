@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild - .wbworld tiny world files (v1.0 / r12)
-// ═══════════════════════════════════════════════════════════════════
 // The studio's File > Export / Import buttons save worlds as compact
 // encrypted .wbworld files instead of big plain-text JSON:
 //
@@ -39,7 +37,7 @@ import {
   type StudioProjectState,
 } from "./studio-project";
 
-// ─── File header constants ───
+// File header constants
 
 const WBWD1_MAGIC_BYTES = new Uint8Array([0x57, 0x42, 0x57, 0x44, 0x31]); // "WBWD1"
 const WBWD_VERSION = 1;
@@ -47,7 +45,7 @@ const FLAG_COMPRESSED = 0b1;
 const IV_LENGTH = 12;
 const HEADER_LENGTH = 7; // magic(5) + version(1) + flags(1)
 
-// ─── Key derivation ───
+// Key derivation
 // Split into fragments so a plain `strings` pass doesn't surface it as
 // one obvious blob. NOT real security - see the header note.
 
@@ -71,7 +69,7 @@ function getAesKey(): Promise<CryptoKey> {
   return cachedKey;
 }
 
-// ─── Encrypt: payload object -> .wbworld bytes ───
+// Encrypt: payload object -> .wbworld bytes
 
 export async function encryptWbworld(payload: object): Promise<Uint8Array<ArrayBuffer>> {
   const json = JSON.stringify(payload);
@@ -101,7 +99,7 @@ export async function encryptWbworld(payload: object): Promise<Uint8Array<ArrayB
   return out;
 }
 
-// ─── Decrypt: .wbworld bytes -> payload object ───
+// Decrypt: .wbworld bytes -> payload object
 
 export async function decryptWbworld(
   data: ArrayBuffer | Uint8Array,
@@ -151,7 +149,7 @@ export async function decryptWbworld(
   }
 }
 
-// ─── Payload shape (pure data; mirrors what the editor needs) ───
+// Payload shape (pure data; mirrors what the editor needs)
 
 export interface WbworldPayload {
   format: "wbworld";
@@ -216,7 +214,7 @@ export function importWbworldPayload(payload: any): { name: string; description:
   };
 }
 
-// ─── File naming ───
+// File naming
 
 /** "Sky Islands v2!!" -> "Sky-Islands-v2.wbworld" (safe on every OS). */
 export function wbworldFileName(name: string): string {
@@ -237,9 +235,7 @@ export function wbworldSizeInfo(payloadBytes: Uint8Array, payload: object) {
   return `${fmt(onDisk)} on disk (${fmt(asJson)} as plain JSON)`;
 }
 
-// ═══════════════════════════════════════════════════════════════════
 // v2.0, GAME STORAGE is PLAIN JSON (user decision)
-// ═══════════════════════════════════════════════════════════════════
 // Encryption now happens ONLY when a player exports/downloads a game
 // file in the create tab (.wbworld, identical bytes as before). The
 // server and the device-local drafts store plain JSON: encrypted blobs

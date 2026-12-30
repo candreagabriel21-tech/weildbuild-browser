@@ -31,7 +31,7 @@ import { playSound } from '@/lib/sounds';
 import { drainPartCorrections, drainFx, reportClick } from '@/lib/netcode-bridge';
 import { CharacterPartsRenderer } from '@/components/studio/CharacterPartsRenderer';
 
-// ─── Play Mode Input ───
+// Play Mode Input
 // Exported so StudioPlayViewport can bridge mobile controls → playInput.
 export const playInput: CharacterInput = {
   forward: false,
@@ -76,7 +76,7 @@ if (typeof window !== 'undefined') {
   });
 }
 
-// ─── Mesh ref registry for TransformControls to attach to actual meshes ───
+// Mesh ref registry for TransformControls to attach to actual meshes
 // v13.7: the registry lives in its own module now - CharacterPartsRenderer
 // registers character body-part meshes into the SAME registry so body parts
 // get Move/Rotate gizmos too (they previously had none at all).
@@ -99,7 +99,7 @@ import {
 } from '@/lib/game-engine/mesh-registry';
 export { registerMeshRef };
 
-// ─── Part Mesh (visual only) ───
+// Part Mesh (visual only)
 
 /**
  * Load the PBR texture set for a material (albedo / normal / roughness)
@@ -265,7 +265,28 @@ function applyBoxFaceUVs(geom: THREE.BoxGeometry, sx: number, sy: number, sz: nu
 }
 export { applyBoxFaceUVs };
 
-export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupModeHighlighted = false }: { partId: string; isSelected: boolean; isGroupModeHighlighted?: boolean }) {
+type PartMeshProps = { partId: string; isSelected: boolean; isGroupModeHighlighted?: boolean };
+
+// The part's own data is subscribed HERE. PartMeshBody only ever renders for
+// an existing part: when the part disappears this wrapper renders nothing.
+// (Before, one component did both and returned early in front of its hooks,
+// which React forbids: a part that vanished while mounted made it render
+// with fewer hooks than before.)
+export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupModeHighlighted = false }: PartMeshProps) {
+  // Subscribe directly to the part data from the store for instant
+  // reactivity. Using a targeted selector ensures the part re-renders
+  // immediately when transparency, reflectance, color, or any other part
+  // property changes, without waiting for the parent Scene component to pass
+  // updated props.
+  const part = useStudioStore((s): StudioPart | null => {
+    const obj = s.objects.get(partId);
+    return obj && isPart(obj) ? obj : null;
+  });
+  if (!part) return null;
+  return <PartMeshBody part={part} isSelected={isSelected} isGroupModeHighlighted={isGroupModeHighlighted} />;
+});
+
+function PartMeshBody({ part, isSelected, isGroupModeHighlighted = false }: { part: StudioPart; isSelected: boolean; isGroupModeHighlighted?: boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
   // v13.4 PERF: every field below uses a NARROW selector that returns a
   // primitive (or a stable store action reference). The old code destructured
@@ -284,17 +305,6 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
   // (showGrid was consumed by the pass-14 grid shader; removed in pass 15
   //  when the Wireframe material was deleted. The editor's ground-grid
   //  overlay still reads showGrid from the store directly in Scene.)
-
-  // Subscribe directly to the part data from the store for instant reactivity.
-  // Using a targeted selector ensures PartMesh re-renders immediately when
-  // transparency, reflectance, color, or any other part property changes,
-  // without waiting for the parent Scene component to pass updated props.
-  const part = useStudioStore((s): StudioPart | null => {
-    const obj = s.objects.get(partId);
-    return obj && isPart(obj) ? obj : null;
-  });
-
-  if (!part) return null;
 
   const materialDef = getMaterialProps(part.material);
 
@@ -672,9 +682,9 @@ export const PartMesh = memo(function PartMesh({ partId, isSelected, isGroupMode
       )}
     </mesh>
   );
-});
+}
 
-// ─── Effect Visuals (Enhanced) ───
+// Effect Visuals (Enhanced)
 
 // Individual flickering flame cone
 function FireCone({ effectSize, color, index }: { effectSize: number; color: string; index: number }) {
@@ -954,7 +964,7 @@ function PartEffectVisual({ effect, partSize }: { effect: PartEffect; partSize: 
   return null;
 }
 
-// ─── Wedge Geometry (WeildBuild triangular prism) ───
+// Wedge Geometry (WeildBuild triangular prism)
 // A wedge: front face is full height at z=+hd, back edge is zero height at z=-hd
 // Slope ramps from top-front down to bottom-back
 
@@ -1048,7 +1058,7 @@ function createWedgeGeometry(size: { x: number; y: number; z: number }, tileStud
   return geometry;
 }
 
-// ─── Transform Controls (properly working gizmo for all modes + multi-select) ───
+// Transform Controls (properly working gizmo for all modes + multi-select)
 
 function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: React.MutableRefObject<any> }) {
   const selectedIds = useStudioStore((s) => s.selectedIds);
@@ -1062,7 +1072,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef<Map<string, { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number }; size: { x: number; y: number; z: number } }>>(new Map());
 
-  // ─── v1.1: GROUP transform path (Roblox-style grouping) ───
+  // v1.1: GROUP transform path (Roblox-style grouping)
   // When a group (StudioModel) is selected, the gizmo attaches to a VIRTUAL
   // ANCHOR Object3D parked at the group's bounding-box center instead of the
   // first child's real mesh (the old approach teleported that mesh to the
@@ -1308,7 +1318,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
     // if the controls are actually dragging via the internal property.
     if (!controlsRef.current.dragging && !isDraggingRef.current) return;
 
-    // ─── v1.1: GROUP drag path (virtual anchor + pivot math) ───
+    // v1.1: GROUP drag path (virtual anchor + pivot math)
     // The gizmo manipulates the invisible anchor; we convert its transform
     // into per-leaf writes (ONE bulk store write) so the whole group moves /
     // rotates around the pivot / scales as a single rigid object.
@@ -1639,7 +1649,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
         useStudioStore.getState().beginTransformGesture();
 
         if (isGroupSelectionRef.current && groupAnchorRef.current) {
-          // ── v1.1: GROUP drag start ──
+          // v1.1: GROUP drag start
           // Re-anchor to the FRESH pivot (parts may have moved since the
           // selection was made) and snapshot everything the group drag
           // math needs: pivot, anchor transform, per-leaf stored + world
@@ -1958,7 +1968,7 @@ function SelectedTransformControls({ orbitControlsRef }: { orbitControlsRef: Rea
   );
 }
 
-// ─── Face Resize Handles (v13.5 - rewritten from scratch) ───
+// Face Resize Handles (v13.5 - rewritten from scratch)
 //
 // When the Scale tool is active and exactly ONE part is selected, six handles
 // (one per face) appear. Grab a face and pull: THAT face follows your pointer,
@@ -2031,7 +2041,7 @@ const FACES: Array<{ axis: 'x' | 'y' | 'z'; sign: 1 | -1; key: string }> = [
   { axis: 'z', sign: -1, key: 'z-' },
 ];
 
-// ─── v1.0.2: world transform for any selectable part ───
+// v1.0.2: world transform for any selectable part
 // Regular parts and the CharacterRoot store WORLD-space transforms. Character
 // body parts store rig-LOCAL ones (position relative to the rig origin, Y
 // rotation relative to the rig's facing). The face-handle resize math works
@@ -2154,7 +2164,7 @@ function FaceScaleHighlights() {
     const ndc = new THREE.Vector2();
     const v = new THREE.Vector3();
 
-    // ── Screen mapping, computed ONCE per grab (this is the only camera use) ──
+    // Screen mapping, computed ONCE per grab (this is the only camera use)
     // Projects (part center) and (part center + 1 unit along growDir) to client
     // pixels. Returns the screen direction of the pull axis + the px/unit zoom
     // factor. Degenerate case (looking exactly along the axis): the projected
@@ -2294,7 +2304,7 @@ function FaceScaleHighlights() {
       ev.preventDefault();
     };
 
-    // ── The actual resize: pure 2D arithmetic, no per-move camera work ──
+    // The actual resize: pure 2D arithmetic, no per-move camera work
     const onWindowMove = (ev: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
@@ -2441,7 +2451,7 @@ function FaceScaleHighlights() {
   );
 }
 
-// ─── v1.2 (user request): Group / Multi-selection face-handle resize ───
+// v1.2 (user request): Group / Multi-selection face-handle resize
 //
 // The user wanted the new (face-handle) resize tool to work for groups AND
 // multi-selections too, instead of the old TransformControls scale gizmo.
@@ -2797,7 +2807,7 @@ function GroupFaceScaleHighlights() {
   );
 }
 
-// ─── Physics Simulation (connected to viewport - physics only, no character) ───
+// Physics Simulation (connected to viewport - physics only, no character)
 
 export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: React.MutableRefObject<any> }) {
   // v13.4 PERF: narrow subscriptions only (the old full-store destructure made
@@ -2823,7 +2833,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
   const sleepCheckAccumRef = useRef(0);
   // v13.4: throttled store-sync accumulator (visual sync is imperative now)
   const storeSyncAccumRef = useRef({ t: 0 });
-  // ─── v6.2.6: SERVER MODE (Roblox-style multiplayer) state ───
+  // v6.2.6: SERVER MODE (Roblox-style multiplayer) state
   // Parts are STATIC PROXIES driven by the 30 Hz correction stream; the
   // ONLY dynamic body is the local character (this client owns it). No
   // local part simulation exists - the buzz is gone by construction.
@@ -2972,7 +2982,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
     // v6.2.6: server mode = static proxies + the local character only.
     const serverMode = useStudioStore.getState().netcode.mode === 'server';
 
-    // ─── v13.6: staged body creation (big maps) ───
+    // v13.6: staged body creation (big maps)
     // 300 bodies per frame - the loading screen stays up until this drains.
     const bodyQueue = bodyQueueRef.current;
     if (bodyQueue.length > 0) {
@@ -2990,7 +3000,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       }
     }
 
-    // ─── HOT PATH: only unanchored bodies (usually a handful) ───
+    // HOT PATH: only unanchored bodies (usually a handful)
     // v13.4 PERF: the old code looped over ALL objects twice per frame
     // (5,801 x 2 Map lookups on the city map) just to find the few moving parts.
     for (const id of activeIds) {
@@ -3042,7 +3052,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       }
     }
 
-    // ─── SLOW PATH (v6.2.4: every 0.15 s): rare changes on anchored parts ───
+    // SLOW PATH (v6.2.4: every 0.15 s): rare changes on anchored parts
     // - anchored toggles (properties panel during play)
     // - WeildCode move/resize on anchored parts
     // - newly created unanchored parts (when_created create_part)
@@ -3154,7 +3164,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       }
     }
 
-    // ─── Far-body sleeping + void cleanup (LOCAL simulation only) ───
+    // Far-body sleeping + void cleanup (LOCAL simulation only)
     // v13.4: unanchored bodies far from the character stop simulating
     // (they're beyond visual detail range anyway). They wake up
     // automatically when the player comes back in range. The city map has
@@ -3184,7 +3194,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
         }
       }
 
-      // ─── v13.6: parts that fell into the void are deleted (like classic building games) ───
+      // v13.6: parts that fell into the void are deleted (like classic building games)
       // Unanchored parts below the world's void line are removed from the
       // physics world AND the scene. Stop Play brings them back (the play
       // snapshot is restored), exactly like test-playing in a classic studio editor.
@@ -3216,7 +3226,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
       }
     }
 
-    // ─── v6.2.6: SERVER MODE - the streamed-part pipeline ───
+    // v6.2.6: SERVER MODE - the streamed-part pipeline
     // Every correction lands in a per-part TIMESTAMPED buffer; the render
     // samples it 100 ms behind arrival and linearly interpolates between
     // the two surrounding samples - the same class of smoothing the
@@ -3457,7 +3467,7 @@ export function PhysicsSimulation({ orbitControlsRef }: { orbitControlsRef: Reac
   return null; // No character - just physics simulation
 }
 
-// ─── Play Character (controllable character during Test Play mode) ───
+// Play Character (controllable character during Test Play mode)
 
 export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.MutableRefObject<any> }) {
   // v13.4 PERF: narrow selectors (this component used to re-render on every
@@ -3532,7 +3542,7 @@ export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.Mu
     // Step the character controller
     controller.step(dt, playInput, bodies);
 
-    // ─── WeildCode when_touched (player) ───
+    // WeildCode when_touched (player)
     // v13.4 FIX: this is how "when touched by the player" rules are SUPPOSED to
     // work - fire on the WORLD parts the character overlaps (enter = fire once,
     // leave = re-arm). The old code fired when_touched on the character's own
@@ -3574,7 +3584,7 @@ export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.Mu
       controller.velocity = { x: 0, y: 0, z: 0 };
     }
 
-    // ─── Teleport handling ───
+    // Teleport handling
     // WeildCode rules (teleport_player, teleport_player_to_part) set
     // playState.teleportPosition to request a teleport. PlayCharacter picks
     // it up here, moves the controller to the new position, and clears the
@@ -3587,7 +3597,7 @@ export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.Mu
       useStudioStore.getState().setPlayState({ teleportPosition: null });
     }
 
-    // ─── Death + respawn handling ───
+    // Death + respawn handling
     // When health hits 0 (kill_player or damage), respawn at the spawn point
     // and restore full health. Uses a ref to only trigger once per death.
     {
@@ -3664,7 +3674,7 @@ export function PlayCharacter({ orbitControlsRef }: { orbitControlsRef: React.Mu
   );
 }
 
-// ─── Simulation Only (inline physics, no character, editor stays active) ───
+// Simulation Only (inline physics, no character, editor stays active)
 
 function SimulationOnly() {
   const { simulationState, objects, physicsSettings, joints, terrainSettings, showTerrain, updateObject, addConsoleMessage } = useStudioStore();
@@ -3840,7 +3850,7 @@ function SimulationOnly() {
   return null; // No visual - the editor remains as-is
 }
 
-// ─── Terrain Mesh (v2) ───
+// Terrain Mesh (v2)
 // New terrain system: seed-driven procedural heightmap + brush-editable surface.
 // The heightmap is stored in the studio store (terrainHeightmap). Rendering reads
 // from that heightmap and builds an instanced block field - one block per cell,
@@ -3915,7 +3925,7 @@ function TerrainMeshV2() {
         const worldZ = (z + 0.5) * cellSize - halfL;
         const topY = Math.round(h);
 
-        // ── Surface block (1 block thick at the top) ──
+        // Surface block (1 block thick at the top)
         // Color: paint override → biome color based on height
         let surfaceHex: string;
         if (topY < seaLevel) {
@@ -3943,7 +3953,7 @@ function TerrainMeshV2() {
         colorHexes[instanceIdx] = surfaceColor;
         instanceIdx++;
 
-        // ── Layer blocks (one scaled block per layer, stacked below surface) ──
+        // Layer blocks (one scaled block per layer, stacked below surface)
         let currentTop = surfaceBottomY; // bottom of the surface block
         for (let li = 0; li < terrainLayers.length; li++) {
           const layer = terrainLayers[li];
@@ -4147,7 +4157,7 @@ function TerrainMeshV2() {
   );
 }
 
-// ─── Water Bodies Renderer (v2) ───
+// Water Bodies Renderer (v2)
 // Each water body is an independent translucent box with wave animation
 // and an optional flow-direction arrow visualization.
 
@@ -4219,7 +4229,7 @@ function WaterBodyMesh({ body }: { body: import('@/lib/terrain-v2').WaterBody })
   );
 }
 
-// ─── Tree Instances Renderer (v2) ───
+// Tree Instances Renderer (v2)
 // Renders all trees in treeInstances. Each tree is composed of blocky cubes
 // (trunk + canopy). We collect all blocks across all trees, group by color,
 // and render each color group as a single InstancedMesh for performance.
@@ -4284,7 +4294,7 @@ function TreeColorGroup({ color, blocks }: { color: string; blocks: { position: 
   );
 }
 
-// ─── Brush Cursor + Click Handler ───
+// Brush Cursor + Click Handler
 // Renders a circle on the terrain under the cursor showing where the brush
 // will apply. Handles clicks/drags to apply the active brush tool.
 
@@ -4441,7 +4451,7 @@ function BrushCursor() {
   );
 }
 
-// ─── Terrain Router (v2) ───
+// Terrain Router (v2)
 // Renders the new terrain system: heightmap mesh + water bodies + trees + brush cursor
 
 export function TerrainMesh() {
@@ -4454,13 +4464,13 @@ export function TerrainMesh() {
   );
 }
 
-// ─── Legacy Water Plane (removed - replaced by WaterBodiesRenderer above) ───
+// Legacy Water Plane (removed - replaced by WaterBodiesRenderer above)
 // Kept as a no-op so any leftover imports don't break the build.
 function WaterPlane() {
   return null;
 }
 
-// ─── Joint Visualizer ───
+// Joint Visualizer
 //
 // v1.3 (user request): ROPE joints render as a real rope now - a brown
 // sagging tube instead of the old straight green 1px line:
@@ -4645,7 +4655,7 @@ export function JointVisualizer() {
   );
 }
 
-// ─── Explosion Visual ───
+// Explosion Visual
 
 export function ExplosionVisuals() {
   const explosionVisuals = useStudioStore(s => s.explosionVisuals);
@@ -4695,7 +4705,7 @@ export function ExplosionVisuals() {
   );
 }
 
-// ─── Name Labels (WeildCode show_name action) ───
+// Name Labels (WeildCode show_name action)
 // Renders floating text above parts when the WeildCode engine has active labels.
 
 export function NameLabels() {
@@ -4742,7 +4752,7 @@ export function NameLabels() {
   );
 }
 
-// ─── Editor Character Preview ───
+// Editor Character Preview
 // Renders the character body parts at the spawn point so the user can see
 // what their character will look like. Parts are selectable in the editor.
 // During play mode, this preview is hidden - PlayCharacter renders instead.
@@ -4781,9 +4791,9 @@ function CharacterPreview() {
   );
 }
 
-// ─── Main Scene ───
+// Main Scene
 
-// ─── Progressive Reveal Driver + Distance Culling (v13.4) ───
+// Progressive Reveal Driver + Distance Culling (v13.4)
 //
 // Two frame-loop systems that make huge maps (5,801-part city) usable:
 //
@@ -4829,7 +4839,7 @@ export function VisibilityManager() {
   const renderDistance = useRenderDistance();
   const shadowMode = useShadowsMode();
 
-  // ─── v13.6: occlusion culling state ───
+  // v13.6: occlusion culling state
   // Parts completely hidden behind other parts stop rendering, like the
   // distance cull above. A budgeted round-robin casts a few rays per pass
   // from the camera to each part's center; a part hides only after TWO
@@ -4909,7 +4919,7 @@ export function VisibilityManager() {
       if (mesh.castShadow !== shouldCastShadow) mesh.castShadow = shouldCastShadow;
     });
 
-    // ─── v13.6: occlusion pass (objects fully hidden behind others) ───
+    // v13.6: occlusion pass (objects fully hidden behind others)
     if (idVersionRef.current !== state.objectsVersion) {
       idVersionRef.current = state.objectsVersion;
       idListRef.current = Array.from(objects.keys());
@@ -5001,12 +5011,12 @@ export function VisibilityManager() {
   return null;
 }
 
-// ─── v13.6: F-to-Focus (frame the selected object) ───
+// v13.6: F-to-Focus (frame the selected object)
 // The F key writes cameraFocusRequest into the store (see RibbonToolbar).
 // This handler animates the editor camera: the orbit target glides to the
 // object's center while the camera keeps its viewing direction at a distance
 // that frames the object - the same behavior as classic studio editors' F key.
-// ─── v13.6: click-to-place spawning ───
+// v13.6: click-to-place spawning
 // beginPlacement(type) (the Part menu buttons) arms this component: a soft
 // ghost preview follows the surface under your cursor; a left click spawns
 // the part exactly there (seated on the surface along its normal); Esc or
@@ -5204,7 +5214,7 @@ function halfExtentAlongNormal(
   return Math.abs(normal.x * size.x + normal.y * size.y + normal.z * size.z) / 2;
 }
 
-// ─── 1.0.2: studio-view thumbnail capture ─────────────────────────
+// 1.0.2: studio-view thumbnail capture
 // Games used to show a generic game-console icon on their cards. Now the
 // studio captures a REAL photo of the project - from the SAME 3/4 angle
 // the studio viewport itself uses when a project loads in (up high on the
@@ -5448,7 +5458,7 @@ function Scene() {
   );
 }
 
-// ─── FBM Noise ───
+// FBM Noise
 
 function fbm(x: number, y: number): number {
   // Improved noise with better hash function
@@ -5480,9 +5490,9 @@ function fbm(x: number, y: number): number {
   return value / maxValue;
 }
 
-// ─── Viewport3D Component ───
+// Viewport3D Component
 
-// ─── Screen Message Overlay (WeildCode print_message) ───
+// Screen Message Overlay (WeildCode print_message)
 
 export function ScreenMessageOverlay() {
   const screenMessages = useStudioStore((s) => s.screenMessages);

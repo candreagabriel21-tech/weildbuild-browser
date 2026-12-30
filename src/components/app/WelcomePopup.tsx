@@ -1,8 +1,6 @@
 "use client";
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Welcome popup (new accounts)
-// ═══════════════════════════════════════════════════════════
 // Shown ONCE, right after a brand new account is created. The
 // register flow in the store flags it (sessionStorage), the app
 // root consumes the flag and opens THIS screen: the default

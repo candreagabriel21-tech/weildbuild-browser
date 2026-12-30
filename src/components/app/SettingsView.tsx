@@ -10,15 +10,12 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Shield, Bell, Moon, Info, Save, Smartphone, BellRing, Gauge, Monitor } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useWbLiveVersion } from "@/lib/updater/wb-live-version";
 import { loadVisualSettings, saveVisualSettings } from "@/lib/visual-settings";
 import { setMasterVolume, playClickSound } from "@/lib/sounds";
+import { APP_VERSION } from "@/lib/server-config";
 import { LogoutConfirmButton } from "./LogoutConfirmButton";
 import { PasswordInput } from "@/components/shared/PasswordInput";
 
-// WEBUILD MERGE: the new/old UI style switch exists but is HIDDEN for now
-// (owner spec). Flip this to true to expose it in the Visuals card.
-const UI_STYLE_SWITCH_VISIBLE = false;
 import {
   webNotificationsSupported,
   webNotificationPermission,
@@ -36,13 +33,11 @@ import {
 //     but they no longer save on every click: changes are
 //     collected and sent as ONE call by the Save button.
 export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onUpdate: (updates: Partial<UserData>) => Promise<void>; onLogout: () => void }) {
-  const liveVersion = useWbLiveVersion();
   const [profileVisible, setProfileVisible] = useState(user.profile_visible !== false);
   const [notifyFriends, setNotifyFriends] = useState(user.notify_friends !== false);
   // v1.0: "Toast Messages" replaces the old dead "Purchases" toggle.
   // It is the MASTER switch for the small pop-up toasts (friend events,
-  // updates, info). DM pop-ups always show, and everything always lands
-  // in the inbox (the bell).
+  // updates, info). Everything always lands in the inbox (the bell).
   const [notifyToasts, setNotifyToasts] = useState(user.notify_toasts !== false);
   // v1.0: renamed from "Game Updates" - these are the official
   // WeildBuild Update letters the top admin sends from the Admin panel.
@@ -55,8 +50,6 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   const [showHpBars, setShowHpBars] = useState(vs.show_player_hp_bars !== false);
   const [reduceMotion, setReduceMotion] = useState(vs.reduce_motion);
   const [sidebarPosition, setSidebarPosition] = useState<string>(vs.sidebar_position);
-  // WEBUILD MERGE: new/old UI style (the switch is hidden - see below).
-  const [uiStyle, setUiStyle] = useState<string>(vs.ui_style ?? "new");
   const [volume, setVolume] = useState(vs.volume);
   const [mobileControls, setMobileControls] = useState<"joystick" | "dpad">(
     vs.mobile_controls === "dpad" ? "dpad" : "joystick"
@@ -123,7 +116,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   // 1.0: the Admin Tools / database-backup card was removed from Settings
   // (user request). Admin functionality lives in the dedicated Admin view.
 
-  // ── dirty tracking for the server-synced settings ──
+  // dirty tracking for the server-synced settings
   const dirty =
     (user.profile_visible !== false) !== profileVisible ||
     (user.notify_friends !== false) !== notifyFriends ||
@@ -157,7 +150,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
   useEffect(() => { setNotifyGames(user.notify_games !== false); }, [user.notify_games]); // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => { setDescription(user.description || ""); }, [user.description]); // eslint-disable-line react-hooks/set-state-in-effect
 
-  // ── Visual settings: local + instant, never a server call ──
+  // Visual settings: local + instant, never a server call
   const applyVisual = (key: string, value: boolean | string | number) => {
     saveVisualSettings({ [key]: value } as any); // writes localStorage + notifies the app root
   };
@@ -204,7 +197,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
     <div className="space-y-6 max-w-2xl mx-auto pb-24">
       <h2 className="wb-title text-2xl flex items-center gap-2"><Shield className="w-6 h-6 text-[#4a86e8]" /> Settings</h2>
 
-      {/* ── Save bar (server-synced settings only; visual ones save instantly + locally) ──
+      {/* Save bar (server-synced settings only; visual ones save instantly + locally)
           v13.5: FIXED to the bottom of the window and PORTALED to <body> - it
           follows you no matter how far you scroll, and no ancestor (overflow,
           will-change, transforms) can trap or misplace it. position:sticky was
@@ -260,8 +253,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
         <CardContent className="space-y-3">
           {/* v1.0: all three toggles below actually DO something now.
               They gate the small pop-up toasts (and the OS notification
-              that goes with them) - the inbox always receives everything,
-              and DM pop-ups always show. */}
+              that goes with them) - the inbox always receives everything. */}
           <div className="flex items-center justify-between p-3 wb-card-2">
             <div><p className="text-sm text-white">Friend Requests</p><p className="text-xs text-slate-400">Pop-up when you get friend requests and acceptances</p></div>
             <button onClick={() => setNotifyFriends(!notifyFriends)} disabled={isGuest}
@@ -286,14 +278,14 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               <div className="w-5 h-5 rounded-full bg-white shadow transition-transform" style={{ transform: notifyGames ? "translateX(22px)" : "translateX(2px)" }} />
             </button>
           </div>
-          {/* v13.12: system-level notifications (OS toasts for new messages,
-              even when WeildBuild is minimized). Device-level switch - no
-              server call. On the website this asks the browser for
-              permission once; the desktop exe already has it. */}
+          {/* v13.12: system-level notifications (OS toasts for friend events
+              and updates, even when WeildBuild is minimized). Device-level
+              switch - no server call. On the website this asks the browser
+              for permission once. */}
           <div className="flex items-center justify-between p-3 wb-card-2">
             <div>
               <p className="text-sm text-white flex items-center gap-1.5"><BellRing className="w-3.5 h-3.5 text-amber-400" /> Desktop Notifications</p>
-              <p className="text-xs text-slate-400">System pop-ups for new messages and friends, even when app is minimized</p>
+              <p className="text-xs text-slate-400">System pop-ups for friend requests and updates, even when the app is minimized</p>
               {deskPerm === "denied" && <p className="text-[11px] text-amber-400 mt-1">Blocked in your browser settings! Allow notifications for this site, then reload.</p>}
               {deskPerm === "unsupported" && <p className="text-[11px] text-slate-500 mt-1">Not available in this environment.</p>}
               {deskPerm === "granted" && !deskUserPref && <p className="text-[11px] text-slate-400 mt-1">Permission granted, but pop-ups are turned off here. Toggle on to receive them.</p>}
@@ -306,7 +298,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
                 // Refresh both pieces of state from the source.
                 setDeskPerm(webNotificationPermission());
                 setDeskUserPref(desktopNotificationsUserPref());
-                if (nextOn && effective) toast({ title: "Desktop notifications on", description: "You'll get system pop-ups for new messages." });
+                if (nextOn && effective) toast({ title: "Desktop notifications on", description: "You'll get system pop-ups for friend requests and updates." });
                 else if (nextOn && deskPerm === "denied") toast({ title: "Notifications blocked", description: "Allow them in your browser's site settings." });
                 else if (!nextOn) toast({ title: "Desktop notifications off", description: "Pop-ups disabled. You'll still see in-app toasts." });
               }}
@@ -367,22 +359,6 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
               ))}
             </div>
           </div>
-          {/* WEBUILD MERGE: new/old UI style switch - HIDDEN for now (owner
-              spec). Flip UI_STYLE_SWITCH_VISIBLE to true to expose it; the
-              "old" flavor is the pre-merge candy look (data-ui-style). */}
-          {UI_STYLE_SWITCH_VISIBLE && (
-          <div className="p-3 wb-card-2">
-            <div className="mb-2"><p className="text-sm text-white">UI Style</p><p className="text-xs text-slate-400">Switch between the current WeBuild look and the previous style</p></div>
-            <div className="flex gap-2">
-              {(["new", "old"] as const).map((st) => (
-                <button key={st} onClick={() => { setUiStyle(st); applyVisual("ui_style", st); }}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all capitalize ${uiStyle === st ? "bg-[#4a86e8] text-white border-2 border-[var(--wb-ink)] shadow-[0_2px_0_var(--wb-ink)]" : "text-[var(--wb-text-secondary)] hover:bg-[var(--wb-bg-hover)] border-2 border-transparent"}`}>
-                  {st === "new" ? "New (WeBuild)" : "Old"}
-                </button>
-              ))}
-            </div>
-          </div>
-          )}
           <div className="p-3 wb-card-2">
             <div className="flex items-center justify-between mb-2"><p className="text-sm text-white">Volume</p><span className="text-xs text-slate-400">{volume}%</span></div>
             <input type="range" min={0} max={100} value={volume} onChange={(e) => { const v = Number(e.target.value); setVolume(v); applyVisual("volume", v); setMasterVolume(v); }} className="w-full accent-indigo-500" />
@@ -535,7 +511,7 @@ export function SettingsView({ user, onUpdate, onLogout }: { user: UserData; onU
         <div className="wb-panel-head px-4 py-2.5 flex items-center gap-2 text-base"><Info className="w-5 h-5" /> About WeildBuild</div>
         <CardContent>
           <div className="space-y-2 text-sm">
-            <p className="text-slate-300 font-semibold">Version: {liveVersion}</p>
+            <p className="text-slate-300 font-semibold">Version: {APP_VERSION}</p>
             <p className="text-slate-400">WeildBuild&trade; is a platform where users can create, share, and explore worlds with no limits.</p>
             <p className="text-slate-500 text-xs">&copy; 2026 WeildBuild&trade; Team. All Rights Reserved.</p>
           </div>

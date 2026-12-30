@@ -479,7 +479,7 @@ export function AvatarIcon3D({ avatar, size = 28 }: { avatar: AvatarData; size?:
 export const AvatarIcon = AvatarIcon3D;
 
 // Fetches a user's avatar from the API and renders their AvatarIcon
-// ─── 1.0.1: shared avatar-by-username cache ───
+// 1.0.1: shared avatar-by-username cache
 // UserAvatarIcon used to fire its OWN /users?username= fetch per mounted
 // icon - opening the Friends list or Chat spawned a dozen simultaneous
 // requests for the SAME usernames, racing each other and hammering the
@@ -488,7 +488,7 @@ export const AvatarIcon = AvatarIcon3D;
 // EXACTLY ONCE per session; every icon instance (old and new) reads the
 // same resolved value.
 //
-// ─── 1.0.2: the cache now CHECKS FOR UPDATES ───
+// 1.0.2: the cache now CHECKS FOR UPDATES
 // The old cache lived forever, so when a player changed their avatar,
 // everyone else kept seeing the old one until a full app reload. Entries
 // now carry a timestamp and go STALE after AVATAR_CACHE_TTL (90s): the
@@ -609,7 +609,7 @@ function _processItemQueue() {
   if (next) next();
 }
 
-// ─── v1.3: the shared sky-gradient background texture ───
+// v1.3: the shared sky-gradient background texture
 // The editor's default sky: #6699e6 (top) -> #b3cce6 (bottom). Built once
 // from a 2x256 canvas and used as scene.background for the offscreen item
 // previews (and anywhere else that wants the studio sky without a SkyDome).

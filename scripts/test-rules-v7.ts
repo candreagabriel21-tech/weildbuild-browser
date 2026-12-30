@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════════════
 // WeildBuild, v7 rules engine test (the full command audit)
-// ═══════════════════════════════════════════════════════════════════
 // Covers everything the v7 code editor + engine added, and the four
 // "commands skip" bugs that were found in the old engine:
 //
@@ -61,7 +59,7 @@ async function main() {
   ({ weildCodeEngine } = await import('../src/lib/weildcode-engine'));
   ({ createBlankRule } = await import('../src/lib/weildcode-types'));
 
-  // ── Setup: two parts + clean player state ──
+  // Setup: two parts + clean player state
   useStudioStore.getState().loadProject({
     objects: [
       { id: 'brick', name: 'Brick', type: 'Block',
@@ -106,7 +104,7 @@ async function main() {
     return rule;
   };
 
-  // ═══ 1. if / else with customizable operands ═════════════════════
+  // 1. if / else with customizable operands
   useStudioStore.getState().setPlayState({ characterHealth: 70 } as any);
   chatRule([
     blankAction('if_condition', {
@@ -152,7 +150,7 @@ async function main() {
   assert.ok(got.includes('ANCHOR_X'), `part property operand (got ${got})`);
   console.log('✓ if/else operands: variables, player username, part properties');
 
-  // ═══ 2. modify_property ═══════════════════════════════════════════
+  // 2. modify_property
   clickRule([
     blankAction('modify_property', { property: 'anchored', boolValue: false }),
     blankAction('modify_property', { target: 'named', targetName: 'Anchor', property: 'canCollide', boolValue: false }),
@@ -170,7 +168,7 @@ async function main() {
   useStudioStore.getState().updateObject('anchor', { canCollide: true } as any);
   console.log('✓ modify_property: anchored / canCollide / transparency / name (self + named)');
 
-  // ═══ 3. $(variable) interpolation in ANY text ════════════════════
+  // 3. $(variable) interpolation in ANY text
   useStudioStore.getState().setPlayState({ characterHealth: 70 } as any);
   useStudioStore.getState().setGlobalVariable('variable1', 1);
   chatRule([
@@ -185,7 +183,7 @@ async function main() {
   assert.ok(interp.includes('unknown $(nope)'), 'unknown names stay untouched');
   console.log('✓ $(name) interpolation: variables + built-ins + unknown-safe');
 
-  // ═══ 4. Player speed / spawn point / respawn (solo) ═══════════════
+  // 4. Player speed / spawn point / respawn (solo)
   useStudioStore.getState().setPlayState({ characterSpeed: 0 } as any);
   chatRule([blankAction('set_player_speed', { target: 'this', speed: 15 })]);
   assert.strictEqual(useStudioStore.getState().playState.characterSpeed, 15, 'speed set');
@@ -204,7 +202,7 @@ async function main() {
   assert.strictEqual(useStudioStore.getState().playState.pendingRespawn, beforeRespawn + 1, 'respawn_player bumps the counter');
   console.log('✓ set_player_speed + set_spawn_point (position + part face) + respawn_player');
 
-  // ═══ 5. Target selectors (solo: username must match the local player) ═══
+  // 5. Target selectors (solo: username must match the local player)
   useStudioStore.getState().setPlayState({ characterHealth: 100 } as any);
   chatRule([blankAction('kill_player', { target: 'username', playerName: 'Bob' })]);
   assert.strictEqual(useStudioStore.getState().playState.characterHealth, 100, 'a rule for Bob does not kill Alice');
@@ -214,7 +212,7 @@ async function main() {
   assert.strictEqual(useStudioStore.getState().playState.characterHealth, 100, "'all players' heals the local player too");
   console.log('✓ target selectors: this player / all players / named player');
 
-  // ═══ 6. on_player_damaged + on_player_died triggers ═══════════════
+  // 6. on_player_damaged + on_player_died triggers
   useStudioStore.getState().setPlayState({ characterHealth: 100 } as any);
   useStudioStore.setState({
     gameRules: [
@@ -260,7 +258,7 @@ async function main() {
   useStudioStore.getState().updateObject('brick', { rules: [] } as any);
   console.log('✓ on_player_damaged + on_player_died (+ username filter)');
 
-  // ═══ 7. "Relative to another part" positioning ═══════════════════
+  // 7. "Relative to another part" positioning
   useStudioStore.getState().updateObject('brick', { position: { x: 0, y: 0, z: 0 } } as any);
   clickRule([blankAction('move', { mode: 'offset', position: { x: 2, y: 0, z: 0 }, relativeTo: 'named', relativeToName: 'Anchor' })]);
   assert.strictEqual((useStudioStore.getState().objects.get('brick') as any).position.x, 12, 'move relative to the Anchor part (10 + 2)');
@@ -282,7 +280,7 @@ async function main() {
   useStudioStore.getState().setPlayState({ teleportPosition: null } as any);
   console.log('✓ relative-to-part: move + create_part (world) + teleport');
 
-  // ═══ 8. FIX: a wait nested inside repeat children resumes correctly ═══
+  // 8. FIX: a wait nested inside repeat children resumes correctly
   useStudioStore.getState().updateObject('brick', {
     rules: [ruleWith({ type: 'when_clicked', params: {} }, [
       blankAction('repeat', { count: 1, delayBetween: 0 }, {
@@ -302,7 +300,7 @@ async function main() {
   assert.strictEqual(w.filter((m) => m === 'AFTER_REPEAT').length, 1, `the top-level action after the repeat ran exactly once (got ${w})`);
   console.log('✓ FIX: waits nested in repeat children no longer skip actions');
 
-  // ═══ 9. FIX: repeat_every re-runs its CHILDREN only, and maxRepeats ═══
+  // 9. FIX: repeat_every re-runs its CHILDREN only, and maxRepeats
   useStudioStore.getState().updateObject('brick', {
     rules: [ruleWith({ type: 'when_clicked', params: {} }, [
       blankAction('print_message', { message: 'START' }),
@@ -323,7 +321,7 @@ async function main() {
   assert.strictEqual(ticksAfter, ticks, 'repeat_every STOPPED at maxRepeats');
   console.log(`✓ FIX: repeat_every re-runs only its children + honors maxRepeats (${ticks} ticks)`);
 
-  // ═══ 10. FIX: game-level on_timer rules actually fire now ═════════
+  // 10. FIX: game-level on_timer rules actually fire now
   weildCodeEngine.stop();
   useStudioStore.getState().updateObject('brick', { rules: [] } as any);
   useStudioStore.setState({
@@ -338,7 +336,7 @@ async function main() {
   assert.ok(gameTicks >= 1, `game-level on_timer fired (got ${gameTicks} ticks)`);
   console.log(`✓ FIX: game-level on_timer rules fire (${gameTicks} ticks)`);
 
-  // ═══ 11. Server mode: target routing + the new effects ═══════════
+  // 11. Server mode: target routing + the new effects
   weildCodeEngine.stop();
   useStudioStore.setState({ gameRules: [], netcode: { mode: 'server' } } as any);
   useStudioStore.setState({
@@ -374,7 +372,7 @@ async function main() {
   useStudioStore.setState({ netcode: { mode: 'local' } } as any);
   console.log('✓ server mode: target routing + set_speed/message effects queue correctly');
 
-  // ═══ 12. Player stats as values: $(speed) + speed operand ════════
+  // 12. Player stats as values: $(speed) + speed operand
   weildCodeEngine.start();
   useStudioStore.setState({ gameRules: [] } as any);
   useStudioStore.getState().setPlayState({ characterSpeed: 0, characterHealth: 80 } as any);

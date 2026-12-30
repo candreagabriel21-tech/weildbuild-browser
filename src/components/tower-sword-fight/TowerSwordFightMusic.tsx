@@ -1,8 +1,6 @@
 'use client';
 
-// ════════════════════════════════════════════════════════════════════
 // WeildBuild - Tower Sword Fight: background music player (v7.1 pass 4)
-// ════════════════════════════════════════════════════════════════════
 // Plays the 4 arena tracks with a 5-second silent gap between each song
 // (per the owner's spec).
 //
@@ -21,7 +19,6 @@
 //
 // Inert when `active` is false (returns null), so normal games are
 // unaffected.
-// ════════════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isMusicMuted, onMusicMuteChange } from '@/lib/music-mute';

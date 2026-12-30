@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - "Nice one!" publish success pop-up (user request)
-// ═══════════════════════════════════════════════════════════
 // Shown the moment a game publishes successfully (new publish OR
 // update). Rendered in the platform's popup style (the same dark
 // #45494b card + #1a1a1a border + #f0ad4e title the in-game menu

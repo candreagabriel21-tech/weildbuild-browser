@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // ItemHandPreview + InventoryItemEditor (pass 27.2)
-// ═══════════════════════════════════════════════════════════════════
 // Lives in the Explorer's Player ▸ Inventory section: select an item and
 // you get a LIVE 3D preview of the character holding (and periodically
 // swinging) it, plus grip editing - position / rotation / scale of the

@@ -57,18 +57,11 @@ export interface UserData {
    * an ephemeral Guest-NNNN account created by the login card. Guests can
    * build in the studio, play games, join servers and view people, but the
    * server (and the UI, mirroring it) blocks: publishing games, buying
-   * items, changing avatars, chatting (in-game + DMs), adding friends,
+   * items, changing avatars, in-game chatting, adding friends,
    * seeing messages from others, server-synced settings and voting.
    * Signing out deletes the account and every trace of it server-side.
    */
   is_guest?: boolean;
-  /**
-   * v1.2.2: LOCAL DEV ACCOUNT (the /devacc page). True when the user was
-   * created on this machine only: nothing is ever sent to any server, so
-   * developers can poke around without touching the real platform.
-   * Dev accounts carry is_guest too, so every guest restriction applies.
-   */
-  is_dev?: boolean;
 }
 
 /**
@@ -229,6 +222,27 @@ async function networkFetch(url: string, init?: RequestInit): Promise<Response> 
   }
 }
 
+// v1.3.0: large request bodies (a published world is megabytes of
+// repetitive JSON) are sent gzipped when the browser supports it.
+// The server inflates them transparently. Old browsers just send
+// plain JSON; if a server ever rejects a gzipped body the request is
+// retried plain and gzipping is switched off for this session.
+const GZIP_BODY_MIN_CHARS = 32_000;
+let gzipBodiesSupported = true;
+
+async function encodeBody(body: string): Promise<{ body: BodyInit; headers: Record<string, string> }> {
+  if (!gzipBodiesSupported || body.length < GZIP_BODY_MIN_CHARS || typeof CompressionStream === "undefined") {
+    return { body, headers: {} };
+  }
+  try {
+    const stream = new Blob([body]).stream().pipeThrough(new CompressionStream("gzip"));
+    const gzipped = await new Response(stream).arrayBuffer();
+    return { body: gzipped, headers: { "Content-Encoding": "gzip" } };
+  } catch {
+    return { body, headers: {} };
+  }
+}
+
 export async function apiFetch(path: string, options?: RequestInit) {
   const isGet = !options?.method || options.method === "GET";
   const headers: Record<string, string> = {};
@@ -238,11 +252,24 @@ export async function apiFetch(path: string, options?: RequestInit) {
   if (st) headers["X-Session-Token"] = st;
   const mergedHeaders = { ...headers, ...(options?.headers as Record<string, string> || {}) };
 
-  const res = await networkFetch(`${API_URL}/api${path}`, {
-    ...options,
-    headers: mergedHeaders,
-    credentials: "include", // cookies for browser clients
-  });
+  let requestInit: RequestInit = { ...options, headers: mergedHeaders, credentials: "include" };
+  let sentGzipped = false;
+  if (!isGet && typeof options?.body === "string" && !(options.headers as Record<string, string> | undefined)?.["Content-Encoding"]) {
+    const encoded = await encodeBody(options.body);
+    if (encoded.headers["Content-Encoding"]) {
+      sentGzipped = true;
+      requestInit = { ...requestInit, body: encoded.body, headers: { ...mergedHeaders, ...encoded.headers } };
+    }
+  }
+
+  let res = await networkFetch(`${API_URL}/api${path}`, requestInit);
+  if (sentGzipped && res.status === 400) {
+    const body = await res.clone().json().catch(() => ({}));
+    if (body?.code === "body_unreadable") {
+      gzipBodiesSupported = false;
+      res = await networkFetch(`${API_URL}/api${path}`, { ...options, headers: mergedHeaders, credentials: "include" });
+    }
+  }
 
   // Handle 401 Unauthorized - attempt automatic session recovery before giving up
   if (res.status === 401) {
@@ -389,80 +416,12 @@ function loadUserFromLocal(): UserData | null {
   }
 }
 
-// ==================== LOCAL DEV ACCOUNTS (/devacc) ====================
-// A developer account lives ONLY in this browser's localStorage. Creating
-// one, using one and deleting one never sends a single request to any
-// server, which is the whole point: you can run WeildBuild locally (or on
-// the live site) and stay completely off the platform's accounts database.
-
-const DEV_KEY = "weildbuild_dev";
-
-interface DevAccount {
-  username: string;
-  created: string;
-}
-
-function loadDevAccount(): DevAccount | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(DEV_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && typeof parsed.username === "string") return parsed as DevAccount;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveDevAccount(account: DevAccount) {
-  if (typeof window === "undefined") return;
-  try { localStorage.setItem(DEV_KEY, JSON.stringify(account)); } catch {}
-}
-
-function clearDevAccount() {
-  if (typeof window === "undefined") return;
-  try { localStorage.removeItem(DEV_KEY); } catch {}
-}
-
-/** True while a local dev account (from /devacc) is signed in. The auth
- *  store checks this BEFORE every server call so a dev session never
- *  touches the network. */
-export function isDevModeActive(): boolean {
-  const dev = loadDevAccount();
-  if (!dev) return false;
-  const cached = loadUserFromLocal();
-  return !!cached?.is_dev && cached.username === dev.username;
-}
-
-/** Build the profile a dev account starts with. is_guest stays true so all
- *  server-write paths stay disabled client-side; the dev page explains why. */
-function buildDevUser(username: string): UserData {
-  const now = new Date().toISOString();
-  return {
-    username,
-    avatar: { skin: "#f5f0e6", face: "FACE-1", shirt: "SHIRT-9", left_leg: "PANTS-2", right_leg: "PANTS-2" },
-    webuy: 0,
-    items_owned: ["FACE-1", "SHIRT-9", "PANTS-2"],
-    friends: [],
-    friend_requests: [],
-    sent_requests: [],
-    description: "Local developer account",
-    admin_role: "none",
-    banned: { is_banned: false, reason: "" },
-    created: now,
-    last_login: now,
-    notifications: [],
-    blocked_users: [],
-    visual_settings: { dark_mode: true, ui_scale: 1, animations: true, reduce_motion: false },
-    is_guest: true,
-    is_dev: true,
-  };
-}
-
 function clearLocalUser() {
   if (typeof window === "undefined") return;
   try { localStorage.removeItem("weildbuild_user"); } catch {}
+  // Browsers that once signed in through the removed /devacc page still hold
+  // that marker; it no longer does anything, so drop it with the user cache.
+  try { localStorage.removeItem("weildbuild_dev"); } catch {}
 }
 
 // ==================== AUTH STORE ====================
@@ -474,9 +433,6 @@ interface AuthState {
   /** v1.0 (r12): "Continue as Guest" - the server invents a Guest-NNNN
    * account + session and we log into it like any other user. */
   loginAsGuest: () => Promise<{ success: boolean; error?: string }>;
-  /** v1.2.2: create a LOCAL dev account (/devacc). Never talks to a
-   * server: the profile is built here and cached like any other user. */
-  loginAsDev: (username: string) => { success: boolean; error?: string };
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   /** v1.11.1 LATENCY FIX: one round-trip that returns version + user +
@@ -565,31 +521,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
   },
 
-  loginAsDev: (username) => {
-    // v1.2.2: /devacc. The name follows the same rules as registration but
-    // NOTHING is sent anywhere: no /auth call, no session ticket, no row in
-    // any database. The account exists only in this browser.
-    const clean = (username || "").trim();
-    if (!/^[A-Za-z0-9_]{3,20}$/.test(clean)) {
-      return { success: false, error: "Use 3 to 20 letters, numbers or underscores" };
-    }
-    const user = buildDevUser(clean);
-    saveDevAccount({ username: clean, created: user.created });
-    saveUserToLocal(user);
-    set({ user, isLoggedIn: true });
-    return { success: true };
-  },
-
   logout: async () => {
-    // v1.2.2: a dev account has no server session, so signing out is a
-    // purely local wipe (and must not hit /auth at all).
-    if (isDevModeActive()) {
-      clearDevAccount();
-      clearLocalUser();
-      clearSessionToken();
-      set({ user: null, isLoggedIn: false });
-      return;
-    }
     // Call logout API to clear session server-side
     try {
       await apiFetch("/auth", {
@@ -601,18 +533,10 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     clearLocalUser();
     clearSessionToken();
-    clearDevAccount();
     set({ user: null, isLoggedIn: false });
   },
 
   refreshUser: async () => {
-    // STEP 0: v1.2.2 dev accounts never touch the server. The cached dev
-    // profile IS the truth, so verifying it online would defeat the point.
-    if (isDevModeActive()) {
-      const devUser = loadUserFromLocal();
-      if (devUser) set({ user: devUser, isLoggedIn: true });
-      return;
-    }
     // STEP 1: Instantly restore from localStorage cache (avoids flash of logged-out state)
     const cachedUser = loadUserFromLocal();
     const savedToken = loadSessionToken();
@@ -697,14 +621,6 @@ export const useAuth = create<AuthState>((set, get) => ({
   // Returns the raw bootstrap response (or null if the endpoint was
   // unreachable and we fell back to refreshUser).
   bootstrap: async () => {
-    // STEP 0: v1.2.2 dev accounts skip the server entirely. Games and items
-    // stay empty here; the /devacc page explains how to point the app at a
-    // locally running platform when you need real data.
-    if (isDevModeActive()) {
-      const devUser = loadUserFromLocal();
-      if (devUser) set({ user: devUser, isLoggedIn: true });
-      return null;
-    }
     // STEP 1: instant cache restore (same as refreshUser - no flash).
     const cachedUser = loadUserFromLocal();
     const savedToken = loadSessionToken();
@@ -1100,8 +1016,6 @@ export const useNotifications = create<NotificationsState>((set) => ({
   loading: false,
 
   fetchNotifications: async (username) => {
-    // v1.2.2: dev accounts have no inbox anywhere - skip the read.
-    if (isDevModeActive()) return;
     set({ loading: true });
     try {
       const result = await apiFetch(`/notifications?username=${username}`);
@@ -1112,7 +1026,9 @@ export const useNotifications = create<NotificationsState>((set) => ({
         loading: false,
       });
     } catch {
-      set({ notifications: [], unreadCount: 0, loading: false });
+      // A failed refresh (server hiccup, laptop busy) keeps the last good
+      // list. Wiping it here made one hiccup look like "no notifications".
+      set({ loading: false });
     }
   },
 

@@ -1,9 +1,7 @@
-// ═══════════════════════════════════════════════════════════════════
 // mobile.ts (1.0.3) - tiny SSR-safe helpers for detecting touch /
 // small-screen devices. Used by the 3D viewports to dial back the
 // expensive renderer settings (DPR cap, smaller shadow maps) that turn
 // phones into slideshows.
-// ═══════════════════════════════════════════════════════════════════
 
 /**
  * True on touch-primary devices (phones, tablets without mouse).

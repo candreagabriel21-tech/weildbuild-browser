@@ -239,7 +239,7 @@ function RibbonGroup({ label, children }: { label: string; children: React.React
   );
 }
 
-// ─── v1.1 (user request): Settings tab collapsible grid ───
+// v1.1 (user request): Settings tab collapsible grid
 //
 // The Settings tab (formerly View, plus the contents of the removed Test
 // tab) uses a "collapsible grid of all settings and toggles" instead of
@@ -383,7 +383,7 @@ function GravityControl({ open, onToggle, onClose }: { open: boolean; onToggle: 
   );
 }
 
-// ─── v1.3 (user request): the Rope tool with its length popup ───
+// v1.3 (user request): the Rope tool with its length popup
 //
 // Clicking Rope no longer creates the joints immediately - a tiny popup
 // first asks "How long should this rope be?" (a number input with a green
@@ -564,7 +564,7 @@ function ExplosionControl({ open, onToggle, onClose }: { open: boolean; onToggle
   );
 }
 
-// ─── Fire Effect Popup ───
+// Fire Effect Popup
 function FireControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
   const { selectedIds, addEffect, addConsoleMessage } = useStudioStore();
   const [color, setColor] = useState('#ff6600');
@@ -622,7 +622,7 @@ function FireControl({ open, onToggle, onClose }: { open: boolean; onToggle: () 
   );
 }
 
-// ─── Smoke Effect Popup ───
+// Smoke Effect Popup
 function SmokeControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
   const { selectedIds, addEffect, addConsoleMessage } = useStudioStore();
   const [color, setColor] = useState('#888888');
@@ -687,7 +687,7 @@ function SmokeControl({ open, onToggle, onClose }: { open: boolean; onToggle: ()
   );
 }
 
-// ─── Light Effect Popup ───
+// Light Effect Popup
 function LightControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
   const { selectedIds, addEffect, addConsoleMessage } = useStudioStore();
   const [color, setColor] = useState('#ffffff');
@@ -753,7 +753,7 @@ function LightControl({ open, onToggle, onClose }: { open: boolean; onToggle: ()
   );
 }
 
-// ─── Spawn Point Popup ───
+// Spawn Point Popup
 function SpawnControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
   const { addSpawnPoint, addConsoleMessage } = useStudioStore();
   const [team, setTeam] = useState('Neutral');
@@ -800,7 +800,7 @@ function SpawnControl({ open, onToggle, onClose }: { open: boolean; onToggle: ()
   );
 }
 
-// ─── Scale Tool ───
+// Scale Tool
 // Simple toolbar button - just activates the Scale tool. The interactive
 // face handles appear on the selected part in the 3D viewport (see
 // FaceScaleHandles in Viewport3D.tsx). No popup needed.
@@ -817,7 +817,7 @@ function ScaleControl() {
   );
 }
 
-// ─── Script Editor Popup ───
+// Script Editor Popup
 function ScriptControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
   const { addConsoleMessage, objects, updateObject, addEffect } = useStudioStore();
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -957,7 +957,7 @@ print("Total parts: " + allParts.length);
   );
 }
 
-// ─── BodyForce Popup ───
+// BodyForce Popup
 function BodyForceControl({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
   const { selectedIds, addBodyMover, addConsoleMessage } = useStudioStore();
   const [forceX, setForceX] = useState(0);
@@ -1014,8 +1014,8 @@ function BodyForceControl({ open, onToggle, onClose }: { open: boolean; onToggle
   );
 }
 
-// ─── Terrain Settings Popup Card ───
-// ─── Brush Size / Strength Controls ───
+// Terrain Settings Popup Card
+// Brush Size / Strength Controls
 // Inline ribbon controls for adjusting the active brush's size and strength.
 // Both render as a small button that opens a tiny popup with a slider.
 
@@ -1133,7 +1133,7 @@ function BrushStrengthControl() {
   );
 }
 
-// ─── Paint Color Control ───
+// Paint Color Control
 // Inline ribbon control for the Paint brush's color. Shows the current color
 // as the button's background; click to open a popup with a color picker.
 
@@ -1226,7 +1226,7 @@ function PaintColorControl() {
   );
 }
 
-// ─── Terrain & Water Settings (v2) ───
+// Terrain & Water Settings (v2)
 // Full settings popup for the rebuilt terrain system. Includes:
 //   • Seed input + Generate button (Minecraft-style reproducible worldgen)
 //   • Terrain height controls (base, amplitude, frequency, octaves, sea level)
@@ -1274,7 +1274,7 @@ function TerrainWaterSettingsControl({ open, onToggle, onClose }: { open: boolea
               ))}
             </div>
 
-            {/* ── Terrain Tab ── */}
+            {/* Terrain Tab */}
             {tab === 'terrain' && (
               <>
                 {/* Seed + Generate */}
@@ -1472,7 +1472,7 @@ function TerrainWaterSettingsControl({ open, onToggle, onClose }: { open: boolea
               </>
             )}
 
-            {/* ── Water Tab ── */}
+            {/* Water Tab */}
             {tab === 'water' && (
               <>
                 <div className="flex items-center justify-between">
@@ -1636,14 +1636,14 @@ function TerrainWaterSettingsControl({ open, onToggle, onClose }: { open: boolea
                           : 'bg-white/5 text-white/40 border-white/10'
                       }`}
                     >
-                      {selectedWater.enabled ? 'VISIBLE - click to hide' : 'HIDDEN - click to show'}
+                      {selectedWater.enabled ? 'VISIBLE: click to hide' : 'HIDDEN: click to show'}
                     </button>
                   </div>
                 )}
               </>
             )}
 
-            {/* ── Trees Tab ── */}
+            {/* Trees Tab */}
             {tab === 'trees' && (
               <>
                 <div className="flex items-center justify-between">
@@ -1730,7 +1730,7 @@ function TerrainWaterSettingsControl({ open, onToggle, onClose }: { open: boolea
   );
 }
 
-// ─── Reset Confirmation Dialog ───
+// Reset Confirmation Dialog
 function ResetConfirmDialog({ onClose }: { onClose: () => void }) {
   const { clearProject, addConsoleMessage, addBaseplate, addSpawnPoint } = useStudioStore();
 
@@ -1765,7 +1765,7 @@ function ResetConfirmDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ─── Publish Dialog ───
+// Publish Dialog
 function PublishDialog({ onClose }: { onClose: () => void }) {
   const { addConsoleMessage, editingPublishedGame, worldSettings } = useStudioStore();
   // v13.9: in an edit session (Inventory ▸ Edit) the dialog starts from the
@@ -1877,7 +1877,7 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ─── Universes List (shown in File tab) ───
+// Universes List (shown in File tab)
 function UniversesList() {
   const { universes, currentUniverseId, switchUniverse, deleteUniverse, renameUniverse, addConsoleMessage } = useStudioStore();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1972,7 +1972,7 @@ function UniversesList() {
   );
 }
 
-// ─── New Universe Dialog ───
+// New Universe Dialog
 function NewUniverseDialog({ onClose }: { onClose: () => void }) {
   const { addUniverse, addBaseplate, addSpawnPoint, addDefaultCharacterParts, addConsoleMessage, universes } = useStudioStore();
   const [name, setName] = useState('New Universe');
@@ -2029,11 +2029,11 @@ function NewUniverseDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ─── v1.4: Local Drafts Dialog (on-device private games) ───
+// v1.4: Local Drafts Dialog (on-device private games)
 // Lists every draft saved on THIS device (IndexedDB). Drafts are private
 // by design: plain local data that never touches a WeildBuild server.
 // Load restores the world 1:1 into the editor.
-// ─── pass 26: Snap Unit input (empty-able, 0 = free) ───
+// pass 26: Snap Unit input (empty-able, 0 = free)
 function SnapUnitInput() {
   const gridSize = useStudioStore((s) => s.gridSize);
   const setGridSize = useStudioStore((s) => s.setGridSize);
@@ -2072,7 +2072,7 @@ function SnapUnitInput() {
   );
 }
 
-// ─── pass 26: Editor settings (device-level) ───
+// pass 26: Editor settings (device-level)
 // Auto-Save Interval drives the rotating AutoSave-1..5 snapshots; Dupe
 // Offset is how far a duplicated/pasted object lands from its original.
 function EditorSettingsSection() {
@@ -2375,7 +2375,7 @@ function LocalDraftsDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ─── Published Games Dialog (v1.3: fully revamped, user request) ───
+// Published Games Dialog (v1.3: fully revamped, user request)
 //
 // The old dialog was a plain list with a "Load" button per row. It now has
 // the fun candy UI style and shows your games as CARDS (same look as the
@@ -2429,7 +2429,7 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
     try {
       const game = await apiFetch(`/games?id=${gameId}`);
 
-      // ─── PRIMARY PATH: full studio state (1:1 restore) ───
+      // PRIMARY PATH: full studio state (1:1 restore)
       // v2.0: games ship their world as PLAIN studioState JSON; older
       // v1.x rows (encrypted world_b64 blobs) are decrypted by the
       // decodeGameWorld fallback. The studioState snapshot is the SINGLE
@@ -2455,7 +2455,7 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
         return;
       }
 
-      // ─── LEGACY FALLBACK: primitives only (pre-studioState games) ───
+      // LEGACY FALLBACK: primitives only (pre-studioState games)
       // Old games saved before the studioState fix only have a downgraded
       // `primitives` array. We can't recover character parts, baseplate flag,
       // joints, terrain, or WeildCode rules from this - only basic geometry.
@@ -2701,7 +2701,7 @@ function LoadPublishedDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ─── Main Ribbon Toolbar ───
+// Main Ribbon Toolbar
 
 export function RibbonToolbar() {
   const {
@@ -2745,7 +2745,7 @@ export function RibbonToolbar() {
     });
   }, [selectedIds, objects]);
 
-  // ─── Mutual-exclusion popup state ───
+  // Mutual-exclusion popup state
   const [activePopup, setActivePopup] = useState<string | null>(null);
   const materialTriggerRef = useRef<HTMLDivElement>(null);
   const colorTriggerRef = useRef<HTMLDivElement>(null);
@@ -2769,14 +2769,14 @@ export function RibbonToolbar() {
     return () => window.removeEventListener('keydown', handleEscape);
   }, [activePopup, closePopup]);
 
-  // ─── v13.7: Esc exits the editor ───
+  // v13.7: Esc exits the editor
   // v1.0: the Esc-exits-the-editor confirmation dialog was removed - Esc
   // is now reserved for the studio tools (canceling block placement,
   // closing popups, leaving group mode), so nothing opens that dialog
   // anymore. Leaving the studio happens through the Exit button in the
   // floating bar (WeildCreateStudio), which runs the same clean shutdown.
 
-  // ─── v1.1 (user request): hold G to invert snapping while dragging ───
+  // v1.1 (user request): hold G to invert snapping while dragging
   // Track whether the mouse button is currently held down. When it is,
   // G-press should INVERT snapping (not toggle Group mode). When it
   // isn't, G-press keeps its old meaning (enter / confirm Group mode).
@@ -2834,7 +2834,7 @@ export function RibbonToolbar() {
 
       const ctrl = e.ctrlKey || e.metaKey;
 
-      // ─── v1.1 (user request): Undo / Redo keyboard shortcuts ───
+      // v1.1 (user request): Undo / Redo keyboard shortcuts
       // Ctrl+Z = undo. Ctrl+Y OR Ctrl+Shift+Z = redo (both common
       // conventions). Disabled during play mode (already returned above).
       if (ctrl && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) {
@@ -2992,7 +2992,7 @@ export function RibbonToolbar() {
     };
   }, [copySelected, cutSelected, pasteClipboard, duplicateSelected, deleteSelected, selectedIds, objects, playState.isPlaying, clearSelection, setActiveTool, addConsoleMessage, closePopup, groupModeIds, unionModeIds, activeTool]);
 
-  // ─── Play / Test / Simulate Handlers ───
+  // Play / Test / Simulate Handlers
   // These use the atomic store functions. The key design principle:
   // On STOP, we call weildCodeEngine.stop() FIRST (synchronous, cancels its rAF),
   // then the store's stopPlayMode()/stopSimulationMode() which sets isPlaying=false
@@ -3107,7 +3107,7 @@ export function RibbonToolbar() {
     }
   };
 
-  // ─── v1.4→pass 26: on-device private drafts (IndexedDB) ───
+  // v1.4→pass 26: on-device private drafts (IndexedDB)
   // The drafts dialog owns the named save now (see LocalDraftsDialog).
 
   // v1.0 (r12): File > Import reads .wbworld files (the new encrypted
@@ -3121,7 +3121,7 @@ export function RibbonToolbar() {
       const file = e.target.files?.[0];
       if (!file) return;
 
-      // ── New format: .wbworld (encrypted binary) ──
+      // New format: .wbworld (encrypted binary)
       if (file.name.toLowerCase().endsWith(".wbworld")) {
         try {
           const payload = await decryptWbworld(await file.arrayBuffer());
@@ -3136,7 +3136,7 @@ export function RibbonToolbar() {
         return;
       }
 
-      // ── Legacy .json project file (old Save to Computer) ──
+      // Legacy .json project file (old Save to Computer)
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {

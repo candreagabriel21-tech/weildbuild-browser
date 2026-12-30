@@ -99,12 +99,12 @@ Text variables: a label containing `$name` or `$(name)` shows the live value - `
 | Right-drag | Camera look |
 | Mouse wheel | Zoom (≤ 2.2 = first person, ≥ 2.8 = exit first person) |
 | `Escape` | Stop Test Play / Simulation, restore editor |
-| `1`–`4` | Select/deselect hotbar slot |
+| `1` to `4` | Select/deselect hotbar slot |
 | `E` | Grab the part/group under the cursor into the inventory |
 | `Q` | Drop the held item |
 | Left click | Use the held item (fires when_used / onItemUsed) |
 | Keys (any) | Forwarded to WeLua `onKey` + WeildCode key triggers |
-| Tower Sword Fight playtest | `1`–`5` = sword/bomb/bazooka/staff/hook; `E` or left click = use tool |
+| Tower Sword Fight playtest | `1` to `5` = sword/bomb/bazooka/staff/hook; `E` or left click = use tool |
 | Build to Survive playtest | `1`/`2`/`3` = hammer/pickaxe/wrench; `B` = build menu |
 
 ## 6. Live Game (published games)
@@ -138,7 +138,7 @@ The ready-made examples now work in multiplayer too:
 | Input | Action |
 |---|---|
 | `Esc` | Close welcome popup / announcement letter / ribbon popups |
-| `Enter` | Confirm in auth, search, DM, admin inputs |
+| `Enter` | Confirm in auth, search and admin inputs |
 
 ---
 

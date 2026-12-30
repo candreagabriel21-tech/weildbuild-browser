@@ -46,7 +46,7 @@ export function registeredMeshCount(): number {
   return meshRefRegistry.size;
 }
 
-// ─── v13.8: editor character-rig world transform ───
+// v13.8: editor character-rig world transform
 // The CharacterPartsRenderer publishes the rig group's world position + Y
 // rotation here every frame (editor preview only). SelectedTransformControls
 // uses it to convert gizmo world-space writes back into the rig-local
@@ -74,7 +74,7 @@ export function rigWorldToLocal(dx: number, dy: number, dz: number): { x: number
   return { x: dx * c - dz * s, y: dy, z: dx * s + dz * c };
 }
 
-// ─── v13.8: which part the gizmo is currently dragging ───
+// v13.8: which part the gizmo is currently dragging
 // While a gizmo drag is active, CharacterPartsRenderer must NOT re-glue that
 // part's proxy (TransformControls owns it until the drag ends).
 let _gizmoDragTargetId: string | null = null;
@@ -87,7 +87,7 @@ export function getGizmoDragTarget(): string | null {
   return _gizmoDragTargetId;
 }
 
-// ─── v1.0.2: "gizmo press" guard ───
+// v1.0.2: "gizmo press" guard
 // A pointer-down on a gizmo (the TransformControls arrows/rings/box or the
 // Scale face handles) used to raycast STRAIGHT THROUGH the gizmo onto
 // whatever part was behind it, stealing the selection mid-grab (and a gizmo

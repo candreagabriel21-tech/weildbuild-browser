@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-// ═══════════════════════════════════════════════════════════════════
 // GameLoadingScreen (1.0.1) - the classic game load curtain.
 //
 // When a game starts it covers everything with the same look as the app's
@@ -40,15 +39,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 // "disable animations" kill-switch (see .wb-gls in globals.css): the
 // cube is a functional progress indicator, not decoration - it must
 // spin even with animations turned off in Settings.
-// ═══════════════════════════════════════════════════════════════════
 
 const MIN_DISPLAY_MS = 1600;
 const FADE_IN_MS = 350;
 const FADE_OUT_MS = 450;
 
-// Deterministic 0..1 "random" from an integer seed (mulberry32 finalizer) -
-// exactly the same trick as NativeLaunchSplash: integer-only math, so the
-// server pass and the client pass compute identical particle styles.
+// Deterministic 0..1 "random" from an integer seed (mulberry32 finalizer).
+// Integer-only math, so the server pass and the client pass compute
+// identical particle styles.
 const seededRand = (seed: number): number => {
   let t = (seed + 0x6d2b79f5) >>> 0;
   t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -171,7 +169,7 @@ export function GameLoadingScreen({
   };
 
   return (
-    // ── BASE layer: opaque from the first frame, fades OUT at the end ──
+    // BASE layer: opaque from the first frame, fades OUT at the end
     <div
       data-testid="wb-game-loading-screen"
       className="wb-gls"
@@ -194,7 +192,7 @@ export function GameLoadingScreen({
         willChange: 'opacity',
       }}
     >
-      {/* ── CONTENT layer: everything visible, fades IN on mount ── */}
+      {/* CONTENT layer: everything visible, fades IN on mount */}
       <div
         data-testid="wb-gls-content"
         style={{

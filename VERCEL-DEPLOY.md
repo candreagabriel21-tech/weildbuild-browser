@@ -1,8 +1,7 @@
 # WeildBuild on the Web (Vercel)
 
-This folder IS the website/webapp version of WeildBuild, the exact same
-Next.js app as the desktop exe and the Android app, built for the browser
-so anyone can try WeildBuild without installing anything.
+This folder IS WeildBuild: a Next.js app that runs in the browser. There is
+no desktop or mobile build; the web app is the whole product.
 
 Everything talks to the official WeildBuild platform servers on Render:
 
@@ -15,10 +14,8 @@ Those URLs are the **built-in defaults** (see `src/lib/server-config.ts`),
 so you do NOT need to set any environment variables for the web version.
 No database, no secrets, the site is a pure client.
 
-**Important:** the server side must be **v1.8.0 or newer**, that is the
-version that allows `https://*.vercel.app` origins (CORS + origin
-validation). With an older server the site will load but every login will
-be rejected. (See `SERVER-UPGRADE.md` in the server zip.)
+**Important:** the server must allow the site's origin (CORS + origin
+validation). The defaults already include `https://*.vercel.app`.
 
 ---
 
@@ -29,14 +26,13 @@ npm install
 npm run dev        # http://localhost:3000  (web version)
 ```
 
-Prefer the desktop-style dev flow? `npm run desktop:dev` still works in
-this same folder (Tauri window). They share one codebase.
-
-For local dev against LOCAL servers instead of the real ones:
+For local development against a local stack (`npm run local` in the
+server repository, which serves the Main Server on :8765 and the Realtime
+server on :8766):
 
 ```bash
-NEXT_PUBLIC_API_URL=http://localhost:8000 \
-NEXT_PUBLIC_REALTIME_URL=http://localhost:3003 \
+NEXT_PUBLIC_API_URL=http://localhost:8765 \
+NEXT_PUBLIC_REALTIME_URL=http://localhost:8766 \
 npm run dev
 ```
 
@@ -74,7 +70,7 @@ If you move off `*.vercel.app` to your own domain (e.g.
 environment variable on Render (Main + Realtime both use it):
 
 ```
-ALLOWED_ORIGINS=tauri://localhost,http://tauri.localhost,https://play.weildbuild.com
+ALLOWED_ORIGINS=https://play.weildbuild.com
 ```
 
 ---
@@ -86,5 +82,4 @@ chat, friends, shop, notifications (bell + tiny pop-ups), moderation
 pop-ups, plus full **desktop notifications** when the browser allows
 them (Settings → Notifications → *Desktop Notifications*, one tap).
 
-Web-only extras the exe/apk don't have: share-link pages
-(`/USER-xxxx`, `/ITEM-xxxx`) render server-side on Vercel.
+Share-link pages (`/USER-xxxx`, `/ITEM-xxxx`) render server-side on Vercel.

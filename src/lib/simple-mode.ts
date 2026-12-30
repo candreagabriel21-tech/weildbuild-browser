@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════
 // WeildBuild, SIMPLE MODE (the declutter switch)
-// ═══════════════════════════════════════════════════════════
 // "this game is a little too complicated", one switch that HIDES
 // the features we're shelving for now. Nothing is deleted from the
 // codebase: every hidden surface still exists, so flipping this

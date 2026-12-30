@@ -1,6 +1,4 @@
-// ═══════════════════════════════════════════════════════════
 // WeildBuild, local (device) visual settings (v13.3)
-// ═══════════════════════════════════════════════════════════
 // Visual settings (dark mode, animations, reduce motion, sidebar
 // position, UI scale, volume) are DEVICE preferences, your PC
 // being in dark mode shouldn't force your phone into dark mode.
@@ -18,7 +16,6 @@ export interface VisualSettings {
   animations: boolean;
   reduce_motion: boolean;
   sidebar_position: string;
-  ui_scale: number;
   volume: number;
   /** 1.0: on-screen control style on touch devices - analog joystick or d-pad. */
   mobile_controls: "joystick" | "dpad";
@@ -46,11 +43,6 @@ export interface VisualSettings {
   render_distance: number;
   /** Max device pixel ratio cap. Lower = coarser but much faster on retina. */
   max_dpr: number;
-  /** WEBUILD MERGE: which UI flavor to render - "new" = the WeBuild Tk
-   *  look (default), "old" = the pre-merge candy look (applied via
-   *  data-ui-style="old" on <html>; token overrides in globals.css).
-   *  The switch UI is HIDDEN for now (owner spec) - the plumbing works. */
-  ui_style: "new" | "old";
 }
 
 // v1.9.3: applying the volume needs the shared audio context (sounds.ts).
@@ -73,7 +65,6 @@ export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
   // "top" is gone from the options entirely - the top bar + page cards
   // overlapped it). Existing devices keep whatever they saved.
   sidebar_position: "left",
-  ui_scale: 1,
   // v1.9.4 (user request): volume starts at 100%, not 80%.
   volume: 100,
   mobile_controls: "joystick",
@@ -88,7 +79,6 @@ export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
   shadows: 1,
   render_distance: 320,
   max_dpr: 2,
-  ui_style: "new",
 };
 
 /** 1.0: read just the mobile control style (used by the game HUD every frame-free render). */
@@ -106,7 +96,7 @@ export function loadLookSensitivity(): number {
   return Math.max(0.3, Math.min(2.5, v));
 }
 
-// ─── pass 13 (perf): graphics-quality loaders ───
+// pass 13 (perf): graphics-quality loaders
 
 /** Shadow mode: 0 = off, 1 = near-only (distant casters culled), 2 = full. */
 export function loadShadows(): 0 | 1 | 2 {
@@ -128,11 +118,11 @@ export function loadMaxDpr(): number {
   return Math.max(0.5, Math.min(3, v));
 }
 
-// ─── pass 13 (perf): live React hook (SSR-safe; no react import needed at
+// pass 13 (perf): live React hook (SSR-safe; no react import needed at
 // module load - this file is imported by the server too). Returns whether the
 // sun should cast shadows RIGHT NOW, and re-renders the caller when it
 // changes. Used by the Canvas `shadows` prop so toggling Shadows: Off in
-// Settings actually disables the shadow map renderer without a reload. ───
+// Settings actually disables the shadow map renderer without a reload.
 export function useShadowsEnabled(): boolean {
   // Lazy-import React so the server (which never calls this) isn't forced to
   // bundle it. The hooks come from the app's single React instance.
@@ -241,9 +231,6 @@ export function applyVisualSettings(s: VisualSettings): void {
   } else {
     document.documentElement.removeAttribute("data-animations");
   }
-  // WEBUILD MERGE: new/old UI flavor (hidden switch, but it works).
-  document.documentElement.setAttribute("data-ui-style", s.ui_style === "old" ? "old" : "new");
-  document.documentElement.style.setProperty("--ui-scale", String(s.ui_scale ?? 1));
   try {
     // remember volume for the sound system (same key the old slider used)
     localStorage.setItem("wb-volume", String(s.volume ?? 100));

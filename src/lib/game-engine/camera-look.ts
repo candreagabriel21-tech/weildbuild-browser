@@ -1,8 +1,6 @@
-// ═══════════════════════════════════════════════════════════════════
 // camera-look (pass 27) - the editor camera's direction math, extracted
 // from EditorCameraRig so it can be behaviorally verified without a
 // canvas (the gizmo "look along an axis" turn is pure yaw/pitch math).
-// ═══════════════════════════════════════════════════════════════════
 import * as THREE from 'three';
 
 /** Pitch is clamped just short of straight up/down so a subsequent drag

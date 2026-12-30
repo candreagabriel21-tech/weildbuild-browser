@@ -1,8 +1,6 @@
 'use client';
 
-// ════════════════════════════════════════════════════════════════════
 // WeildBuild - Tower Sword Fight: React rendering layer (v7.1 pass 4)
-// ════════════════════════════════════════════════════════════════════
 // Renders, inside StudioPlayViewport's R3F <Canvas>:
 //   - The PLAYER's held tool (one of FIVE now): the owner's REAL models,
 //     glued to the raised right fist Roblox-style. The right arm holds
@@ -28,7 +26,6 @@
 //
 // Everything is gated behind gameMode === 'tower-sword-fight'; every
 // component returns null when the flag is off.
-// ════════════════════════════════════════════════════════════════════
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -57,8 +54,8 @@ import { WeildBuildCharacter, type AvatarData } from '@/components/shared/WeildB
 import { useStudioStore, isPart } from '@/lib/studio-store';
 import { playSound } from '@/lib/sounds';
 
-// ─── Character rig constants (mirror WeildBuildCharacter exactly, so the
-// fist position computed here matches the rendered arm) ───
+// Character rig constants (mirror WeildBuildCharacter exactly, so the
+// fist position computed here matches the rendered arm)
 const S = 2.0 / 2.55;
 const LEG_HEIGHT = 0.875 * S;
 const TORSO_HEIGHT = 1.0 * S;
@@ -109,7 +106,7 @@ const ARM_HOLD = -Math.PI / 2;          // Roblox-style: arm forward, 90° up
 const CHOP_FROM = -2.2;                 // windup: arm up-forward
 const CHOP_TO = -0.6;                   // follow-through: down-forward
 
-// ─── Real-model tool renderer ───
+// Real-model tool renderer
 
 /**
  * Renders one of the owner's tool models at the given group's origin.
@@ -214,7 +211,7 @@ function wedgeGeometry(hw: number, hh: number, hd: number): THREE.BufferGeometry
   return g;
 }
 
-// ─── Walkable-surface sampling (feeds the manager's NPC pathfinding) ───
+// Walkable-surface sampling (feeds the manager's NPC pathfinding)
 
 /**
  * Samples the arena's collidable top surfaces into waypoint nodes: the
@@ -254,7 +251,7 @@ export function buildTsfWalkGraph(): { x: number; y: number; z: number }[] {
   return nodes;
 }
 
-// ─── Hook: tick an externally-owned manager ───
+// Hook: tick an externally-owned manager
 
 /**
  * Ticks the manager every frame and re-renders consumers whenever the
@@ -372,7 +369,7 @@ export function useTowerSwordFight(active: boolean, manager: TowerSwordFightMana
   return active ? snap : null;
 }
 
-// ─── 3D scene ───
+// 3D scene
 
 /**
  * Renders inside the Canvas: the player's held tool (real model), every
@@ -403,7 +400,7 @@ function SnapshotSync({ manager, snap }: { manager: TowerSwordFightManager; snap
   return null;
 }
 
-// ─── A single NPC: avatar + held tool + health bar ───
+// A single NPC: avatar + held tool + health bar
 
 function NpcAvatar({
   npcId,
@@ -499,7 +496,7 @@ function NpcAvatar({
   );
 }
 
-// ─── The player's held tool ───
+// The player's held tool
 
 /**
  * The player's held tool: the owner's REAL model, glued to the raised
@@ -556,7 +553,7 @@ function PlayerHeldTool({ tool, manager }: { tool: TSFToolId; manager: TowerSwor
   );
 }
 
-// ─── Bombs / rockets / hooks + ropes / explosions / death debris ───
+// Bombs / rockets / hooks + ropes / explosions / death debris
 
 /**
  * Renders the tool entities live from the manager, imperatively:
@@ -735,7 +732,7 @@ function ToolEntities({ manager }: { manager: TowerSwordFightManager }) {
   return <group ref={rootRef} />;
 }
 
-// ─── Hotbar HUD (DOM, rendered OUTSIDE the Canvas) ───
+// Hotbar HUD (DOM, rendered OUTSIDE the Canvas)
 
 /**
  * Roblox-style hotbar: each of the FIVE slots shows a LIVE 3D preview of
@@ -860,7 +857,7 @@ function MiniPreview({ tool, cam, look }: { tool: TSFToolId; cam: [number, numbe
   );
 }
 
-// ─── Aiming crosshair (DOM) ───
+// Aiming crosshair (DOM)
 
 /**
  * v7.1 pass 7 (owner's spec): the bazooka + grappling hook no longer
@@ -886,7 +883,7 @@ export function TowerSwordFightCrosshair({ active, snap }: { active: boolean; sn
   );
 }
 
-// ─── Status HUD (left middle: kills + deaths + shield/respawn) ───
+// Status HUD (left middle: kills + deaths + shield/respawn)
 
 /**
  * Pass 5: the status stack moved to the LEFT MIDDLE of the screen (the

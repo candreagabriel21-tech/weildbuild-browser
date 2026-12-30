@@ -55,7 +55,7 @@ export function AvatarView({ user, items, onUpdate }: { user: UserData; items: I
     toast({ title: "Avatar saved!" });
   };
 
-  // ─── Shop-style item card grid (shared by Faces / Shirts / Pants) ───
+  // Shop-style item card grid (shared by Faces / Shirts / Pants)
   // Same card as the Item Shop: dark preview header, name, creator,
   // details "..." button, except the action equips instead of buying.
   const itemGrid = (type: "face" | "shirt" | "pants") => {

@@ -1,6 +1,4 @@
-// ════════════════════════════════════════════════════════════════════
 // WeildBuild - shared background-music mute toggle (pass 13, UI request)
-// ════════════════════════════════════════════════════════════════════
 // The owner asked for a "music toggle" button next to the in-game menu. The
 // music <audio> element lives inside BuildToSurviveMusic / TowerSwordFightMusic
 // (mounted by StudioPlayViewport), but the menu + button live in GamePlayer -

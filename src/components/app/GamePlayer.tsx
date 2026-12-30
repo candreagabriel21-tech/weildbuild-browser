@@ -3,7 +3,8 @@
 import { useEffect, useState, useRef, useCallback, Suspense } from "react";
 import { io, Socket } from "socket.io-client";
 import { motion, AnimatePresence } from "framer-motion";
-import { apiFetch, type UserData, type GameData } from "@/lib/store";
+import { apiFetch, useAuth, type UserData, type GameData } from "@/lib/store";
+import { refreshNotificationsNow } from "@/hooks/use-session-heartbeat";
 import { mapSocketUrl } from "@/lib/server-config";
 import {
   DEFAULT_AVATAR,
@@ -42,7 +43,6 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { loadMobileControlStyle, mobileControlsStartEnabled, saveVisualSettings, loadVisualSettings, loadLookSensitivity, VISUAL_SETTINGS_CHANGED } from "@/lib/visual-settings";
 import { isMusicMuted, onMusicMuteChange, toggleMusicMuted } from "@/lib/music-mute";
-import { setActiveDmChat } from "@/lib/notifications";
 import {
   Users, Settings, ArrowLeft, Heart, MessageCircle, Send,
   Eye, UserPlus, Menu, Smartphone, Keyboard, Shield,
@@ -71,8 +71,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // Round 7: `system` marks admin-command feedback lines (amber, no sender).
   const [chatMessages, setChatMessages] = useState<{ id: string; sender: string; content: string; timestamp: number; system?: boolean }[]>([]);
   // v1.0 (r12): GUEST SESSIONS in-game. Guests can play, move, be seen and
-  // open profiles, but the in-game chat + DMs are real-account features:
-  // the chat panel/DM buttons are hidden and the functions no-op. The game
+  // open profiles, but the in-game chat is a real-account feature:
+  // the chat panel is hidden and the functions no-op. The game
   // host ALSO drops guest chat server-side (tampered clients).
   const isGuest = !!user.is_guest;
   const [chatInput, setChatInput] = useState("");
@@ -87,15 +87,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const [showControls, setShowControls] = useState(false);
   const [cameraZoom, setCameraZoom] = useState(12);
   const [viewingPlayerProfile, setViewingPlayerProfile] = useState<string | null>(null);
-  // ─── v1.0.1: in-game DM chat pop-up ───
-  // Click a player in the Players panel and a TINY chat card opens on
-  // top of the game - text them without leaving. Uses the exact same DM
-  // pipeline as the friends view (GET/POST /friends), so both screens
-  // show the same conversation.
-  const [dmChatWith, setDmChatWith] = useState<string | null>(null);
-  const [dmMessages, setDmMessages] = useState<{ from?: string; sender?: string; to?: string; content: string; timestamp?: string }[]>([]);
-  const [dmInput, setDmInput] = useState("");
-  const dmScrollRef = useRef<HTMLDivElement>(null);
   // v1.9.3 FIX (Volume setting): the in-game volume slider starts where
   // the Settings volume left off (persisted on this device). It used to
   // hard start at 80 every game, which made the Settings slider look
@@ -132,7 +123,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const { toast } = useToast();
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  // ─── (user request) Invite friend (multiplayer games only) ───
+  // (user request) Invite friend (multiplayer games only)
   // PERSISTS a notification for the recipient (so they see it even offline,
   // in their inbox) via POST /friends action=game_invite, THEN emits the
   // realtime game:invite push for instant delivery if they are online.
@@ -141,7 +132,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (!to || inviteBusy) return;
     if (to === user.username) { toast({ title: "That's you!", description: "You can't invite yourself." }); return; }
     if (isGuest) { toast({ title: "Create a free account", description: "Guests can't invite friends to games." }); return; }
-    if (!socket) { toast({ title: "Not connected", description: "The realtime connection is down - try again in a moment.", variant: "destructive" }); return; }
+    if (!socket) { toast({ title: "Not connected", description: "The realtime connection is down. Try again in a moment.", variant: "destructive" }); return; }
     setInviteBusy(true);
     try {
       // 1. persist the invite as a notification for the recipient (inbox)
@@ -173,7 +164,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     }
   }, [inviteBusy, isGuest, socket, game.id, game.name, toast, user.username]);
 
-  // ─── Round 7: admin chat commands ───
+  // Round 7: admin chat commands
   // /ban <username> <reason>  , ban a player (server pushes the instant
   //                              ban pop-up + kicks their sessions)
   // /warn <username> <reason> , warn a player (instant warning pop-up)
@@ -193,7 +184,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const [showHitboxes, setShowHitboxes] = useState(false);
   const commandBusyRef = useRef(false);
 
-  // ─── Round 8: admin commands button + quick-moderate box ───
+  // Round 8: admin commands button + quick-moderate box
   // The Round 7 chat-panel command hint is gone: a small RED button next to
   // Players/Menu (admins only) pops out a collapsible list of the commands,
   // and the players panel gets per-player warn/ban buttons with a tiny
@@ -256,7 +247,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       return;
     }
 
-    // ─── v1.0: top-admin commands ───
+    // v1.0: top-admin commands
     // "/remove admin <user>" / "/remove ban <user>" arrive as TWO words;
     // normalize them into their single-word forms, then handle everything
     // in one place. All three are TOP ADMIN ONLY (the server enforces it
@@ -320,7 +311,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     void runModerationCommand(action, username, reason);
   }, [moderating, modReason, runModerationCommand]);
 
-  // ═══════════════════════════════════════════════════════════════════
   // STUDIO ENGINE LIFECYCLE - the heart of the 1:1 editor↔game fix.
   //
   // On mount, we make the global studio store contain EXACTLY the scene
@@ -338,11 +328,10 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   //
   // On unmount, stopPlayMode restores the in-play snapshot, and if we
   // saved a pre-game editor state, we restore that too.
-  // ═══════════════════════════════════════════════════════════════════
   const savedEditorStateRef = useRef<StudioProjectState | null>(null);
   const playStartedRef = useRef(false);
 
-  // ─── v1.1: netcode mode lifecycle ───
+  // v1.1: netcode mode lifecycle
   // Published multiplayer games are SERVER-AUTHORITATIVE: the gamehost runs
   // physics + WeildCode rules for everyone; this client predicts locally
   // and gets corrected by snapshots (see netcode-bridge). Test Play and
@@ -373,11 +362,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     };
   }, [isMultiplayerSession]);
 
-  // ─── Multiplayer: placement on a game-host mini server (v6.2.4: declared BEFORE the heavy
+  // Multiplayer: placement on a game-host mini server (v6.2.4: declared BEFORE the heavy
   // world-load effect on purpose - effects run in declaration order, so the
   // placement request is already on the wire while the main thread is still
   // restoring the studio state; the loading screen curtain and the connection
-  // now start together) ───
+  // now start together)
   //
   //  1. POST /instances/join on the Main Server → it picks an existing
   //     instance of this game with room left (fullest first, Server 1
@@ -513,7 +502,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.id, isTestPlay]);
 
-  // ─── v2.0: resolve the game's world before play starts ───
+  // v2.0: resolve the game's world before play starts
   // Games ship their studio state as PLAIN JSON (`studioState`) - the
   // fast path reads it synchronously. Games fetched from a v1.x server
   // (pre-migration) may still carry an encrypted .wbworld blob
@@ -554,16 +543,16 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     useStudioStore.getState().setAvatar(user.avatar);
 
     if (isTestPlay) {
-      // ─── Test Play: state is already in the store from the editor ───
+      // Test Play: state is already in the store from the editor
       // The WeildCreateStudio component left the user's WIP scene in the
       // store before calling onTestPlay. We just need to start play mode.
     } else if (game.world_b64 && decodedState === undefined && !decodeFailed) {
-      // ─── v1.x row: still decrypting the .wbworld blob ───
+      // v1.x row: still decrypting the .wbworld blob
       // Bail for this frame; the effect re-runs the moment decoding
       // finishes (decodedState flips from undefined to a state or null).
       return;
     } else if (decodedState && isValidStudioState(decodedState)) {
-      // ─── Published game with full studio state ───
+      // Published game with full studio state
       // (v2.0: plain JSON, or decrypted from a v1.x world_b64 blob)
       // Save current editor state so we can restore it when the user exits.
       savedEditorStateRef.current = snapshotStudioState();
@@ -577,7 +566,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       // restore so CharacterPartsRenderer reads the current player's IDs.
       useStudioStore.getState().setAvatar(user.avatar);
     } else {
-      // ─── Legacy game (saved before this fix) ───
+      // Legacy game (saved before this fix)
       // Convert the downgraded primitives array back into studio parts.
       // We won't have WeildCode rules, terrain, sky settings, etc., but
       // at least the basic geometry will show up and be playable.
@@ -662,7 +651,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // StudioPlayViewport (loadingTitle/loadingSubtitle props) - one screen,
   // every play path, with fade-in + fade-out.
 
-  // ─── 1.0: mobile control style (joystick | dpad), shared with Settings ───
+  // 1.0: mobile control style (joystick | dpad), shared with Settings
   const [mobileControls, setMobileControls] = useState<"joystick" | "dpad">(() => loadMobileControlStyle());
   // v7.1 pass 8: look sensitivity (mirrors the Settings slider so it can
   // be tweaked mid-game). The live value the camera reads comes from the
@@ -712,7 +701,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // Track our own sent messages to dedup server echoes
   const sentMessageIds = useRef<Set<string>>(new Set());
 
-  // ─── Mini-server connection state ───
+  // Mini-server connection state
   // Real games connect through the Main Server's placement endpoint
   // (POST /instances/join), which finds or creates a mini-server
   // instance for this game and hands us the game host's socket URL.
@@ -725,7 +714,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // taken over by a newer one).
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
-  // ─── v6.2.7: the JOIN HANDSHAKE ("until the player fully loads the server") ───
+  // v6.2.7: the JOIN HANDSHAKE ("until the player fully loads the server")
   // The loading curtain now stays up until ALL of this is true:
   //   1. serverStatus === "connected" (the game host answered),
   //   2. the roster arrived (game:players - who is in the room),
@@ -780,7 +769,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (acc.vars) useStudioStore.setState({ globalVariables: acc.vars as any });
   }, []);
 
-  // ─── Per-target pending action tracking ───
+  // Per-target pending action tracking
   // Prevents spam-clicking in-game social buttons (Add Friend, Cancel,
   // Remove, Block) from creating duplicate friend requests or corrupting
   // both users' friend lists. Keyed by `${action}:${targetUsername}` so
@@ -795,77 +784,21 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
 
-  // ─── v1.0.1: in-game DM chat wiring ───
-  // Open/close helpers: the message list is cleared on OPEN (in the
-  // click handler) so the previous conversation never flashes while
-  // the new one loads - keeping every setState out of the effect body.
-  const openDmChat = useCallback((p: string) => {
-    if (isGuest) return; // v1.0 (r12): no DMs for guests
-    // v2.1: normal players also can't DM a GUEST account, the ephemeral
-    // account can never answer (and is deleted on sign-out), so the
-    // button simply isn't offered for Guest-NNNN targets.
-    if (isGuestUsername(p)) return;
-    setDmMessages([]);
-    setDmInput("");
-    setDmChatWith(p);
-    setShowPlayers(false);
-    setShowCommands(false);
-  }, [isGuest]);
-  const closeDmChat = useCallback(() => setDmChatWith(null), []);
-
-  // Load the DM history when a conversation opens.
-  useEffect(() => {
-    if (!dmChatWith) return;
-    let cancelled = false;
-    apiFetch(`/friends?action=get_messages&user1=${encodeURIComponent(user.username)}&user2=${encodeURIComponent(dmChatWith)}`)
-      .then((d) => { if (!cancelled) setDmMessages(Array.isArray(d) ? d : []); })
-      .catch(() => { if (!cancelled) setDmMessages([]); });
-    return () => { cancelled = true; };
-  }, [dmChatWith, user.username]);
-
-  // Live refresh: when the other player replies, the realtime server
-  // pings dm:new and the open thread updates in place.
-  useEffect(() => {
-    if (!socket || !dmChatWith) return;
-    const handleDm = (data: { from: string; to: string }) => {
-      if (data.from === dmChatWith) {
-        apiFetch(`/friends?action=get_messages&user1=${encodeURIComponent(user.username)}&user2=${encodeURIComponent(dmChatWith)}`)
-          .then((d) => setDmMessages(Array.isArray(d) ? d : []))
-          .catch(() => {});
-      }
-    };
-    socket.on("dm:new", handleDm);
-    return () => { socket.off("dm:new", handleDm); };
-  }, [socket, dmChatWith, user.username]);
-
-  // While this conversation is on screen, new DMs from this player must
-  // NOT pop up (the r10 notification fix, extended to the in-game card).
-  useEffect(() => {
-    setActiveDmChat(dmChatWith);
-    return () => { setActiveDmChat(null); };
-  }, [dmChatWith]);
-
-  // Keep the little thread scrolled to the newest message.
-  useEffect(() => {
-    dmScrollRef.current?.scrollTo({ top: dmScrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [dmMessages]);
-
-  const sendDmInGame = async () => {
-    if (!dmInput.trim() || !dmChatWith) return;
-    // Same rule as the friends chat: the message always sends, bad words
-    // just become same-length asterisks.
-    const moderated = moderateText(dmInput.trim());
-    if (moderated !== dmInput.trim()) {
-      toast({ title: "Watch your language!", description: "Your message was sent, but some words were censored." });
-    }
-    const msg = { sender: user.username, from: user.username, to: dmChatWith, content: moderated, timestamp: new Date().toISOString() };
-    setDmMessages((prev) => [...prev, msg]);
-    setDmInput("");
-    try {
-      await apiFetch("/friends", { method: "POST",
-        body: JSON.stringify({ action: "send_message", from: user.username, to: dmChatWith, content: moderated }) });
-      if (socket) socket.emit("dm:new", { from: user.username, to: dmChatWith });
-    } catch { /* the optimistic copy stays; a refresh reconciles */ }
+  // The in-game social buttons used to swallow every error, so a request
+  // that failed (rate limit, expired session, server trouble) looked like
+  // "nothing happened". The server's reason is always shown now, the same
+  // way the Friends page shows it.
+  const showSocialError = (e: unknown, fallback: string) => {
+    const msg = String((e as { message?: string })?.message || "");
+    toast({ title: msg || fallback, variant: "destructive" });
+  };
+  // After a successful social action the player's own lists (friends,
+  // sent and incoming requests) and the inbox are fetched again, so the
+  // players panel buttons and the bell follow the change at once instead
+  // of on the next heartbeat tick.
+  const syncSocialState = () => {
+    useAuth.getState().refreshUser().catch(() => {});
+    refreshNotificationsNow();
   };
 
   const handleSendFriendRequest = async (to: string) => {
@@ -879,10 +812,18 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         body: JSON.stringify({ action: "request", from: user.username, to }),
       });
       if (data.success) {
-        toast({ title: "Friend request sent to " + to + "!" });
-        if (socket) socket.emit("friend:request", { from: user.username, to });
+        if (data.autoAccepted) {
+          // They had already asked us: the server made us friends on the
+          // spot, so the push is an acceptance, not a request.
+          toast({ title: `You and ${to} are now friends!` });
+          if (socket) socket.emit("friend:accepted", { username: user.username, friend: to });
+        } else {
+          toast({ title: "Friend request sent to " + to + "!" });
+          if (socket) socket.emit("friend:request", { from: user.username, to });
+        }
+        syncSocialState();
       }
-    } catch {} finally { clearSocialPending(key); }
+    } catch (e) { showSocialError(e, "That did not work. Please try again."); } finally { clearSocialPending(key); }
   };
 
   const handleInGameCancelRequest = async (to: string) => {
@@ -891,8 +832,8 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     setSocialPending(key);
     try {
       const data = await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "cancel", from: user.username, to }) });
-      if (data.success) toast({ title: "Friend request cancelled" });
-    } catch {} finally { clearSocialPending(key); }
+      if (data.success) { toast({ title: "Friend request cancelled" }); syncSocialState(); }
+    } catch (e) { showSocialError(e, "That did not work. Please try again."); } finally { clearSocialPending(key); }
   };
 
   // 1.0.1: accept an incoming friend request from the in-game profile modal
@@ -911,8 +852,9 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       if (data.success) {
         toast({ title: `You and ${from} are now friends!` });
         if (socket) socket.emit("friend:accepted", { username: user.username, friend: from });
+        syncSocialState();
       }
-    } catch {} finally { clearSocialPending(key); }
+    } catch (e) { showSocialError(e, "That did not work. Please try again."); } finally { clearSocialPending(key); }
   };
 
   const handleInGameRemoveFriend = async (friend: string) => {
@@ -920,9 +862,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (isSocialPending(key)) return;
     setSocialPending(key);
     try {
-      await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "remove", from: user.username, friend }) });
+      // The server's schema names the account "username" for this action
+      // (it was sent as "from", which the schema refused: removing a
+      // friend from inside a game never worked).
+      await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "remove", username: user.username, friend }) });
       toast({ title: "Friend removed" });
-    } catch {} finally { clearSocialPending(key); }
+      syncSocialState();
+    } catch (e) { showSocialError(e, "That did not work. Please try again."); } finally { clearSocialPending(key); }
   };
 
   const handleInGameBlockUser = async (target: string) => {
@@ -930,9 +876,12 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (isSocialPending(key)) return;
     setSocialPending(key);
     try {
-      await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "block", from: user.username, target }) });
+      // Same schema: "username", not "from" (blocking from inside a game
+      // never worked either).
+      await apiFetch("/friends", { method: "POST", body: JSON.stringify({ action: "block", username: user.username, target }) });
       toast({ title: "User blocked" });
-    } catch {} finally { clearSocialPending(key); }
+      syncSocialState();
+    } catch (e) { showSocialError(e, "That did not work. Please try again."); } finally { clearSocialPending(key); }
   };
 
   const showChatBubble = useCallback((socketId: string, message: string) => {
@@ -1137,7 +1086,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     };
 
-    // ─── v1.1: SERVER-AUTHORITATIVE state snapshots ───
+    // v1.1: SERVER-AUTHORITATIVE state snapshots
     // The gamehost simulates physics + rules for everyone and broadcasts
     // game:state at ~15 Hz: changed player transforms, changed part
     // transforms, sound cues relayed from the rules engine, and (for the
@@ -1290,7 +1239,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       }
     };
 
-    // ─── v6.2.7: the full world-state sync (chunked) ───
+    // v6.2.7: the full world-state sync (chunked)
     // game:syncWorld's answer: a lived-in instance streams its CURRENT
     // objects (live physics transforms + rule-created parts + changed
     // colors), joints and rule variables in 750-part chunks; a fresh
@@ -1415,7 +1364,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   const bottomColor = game.sky_color_bottom ? `rgb(${Math.round(game.sky_color_bottom[0]*255)}, ${Math.round(game.sky_color_bottom[1]*255)}, ${Math.round(game.sky_color_bottom[2]*255)})` : "#aaccee";
   const bpColor = game.baseplate_color ? `rgb(${Math.round(game.baseplate_color[0]*255)}, ${Math.round(game.baseplate_color[1]*255)}, ${Math.round(game.baseplate_color[2]*255)})` : "#3d6666";
 
-  // ─── v6.2.7: the join handshake gate for the loading curtain ───
+  // v6.2.7: the join handshake gate for the loading curtain
   // "until the player fully loads the server": connected + roster + our
   // own entry + the live world state synced (or skipped on a fresh
   // instance). The 15 s give-up timer keeps a dead/waking host from
@@ -1462,7 +1411,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         </div>
       )}
       <div className="relative flex-1 min-h-0">
-        {/* ═══════════════════════════════════════════════════════════════
+        {/*
             THE GAME ENGINE - StudioPlayViewport
             Renders the EXACT same scene the WeildCreate editor uses
             (PhysicsSimulation, WeildCode engine, SkySystem, TerrainMesh,
@@ -1471,7 +1420,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             v6.2.4: loadingStatus shows the multiplayer connection progress
             ON the loading curtain (the connect starts the instant the
             curtain appears; text uses . and , only).
-            ═══════════════════════════════════════════════════════════════ */}
+            */}
         <StudioPlayViewport
           remotePlayers={remotePlayers}
           subscribeRemoteUpdates={subscribeRemoteUpdates}
@@ -1527,13 +1476,13 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           </div>
         </div>
         <div className="flex gap-2 pointer-events-auto">
-          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); setDmChatWith(null); }} data-testid="wb-players-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2.5px solid #1a1a1a', borderRadius: 10, boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}>
+          <button onClick={() => { setShowPlayers(!showPlayers); setShowCommands(false); }} data-testid="wb-players-btn" className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2.5px solid #1a1a1a', borderRadius: 10, boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}>
             <Users className={`${isTestPlay ? 'w-3 h-3' : 'w-4 h-4'}`} />
           </button>
           {/* Round 8: red admin commands button (admins only), pops out the
               collapsible list of chat commands with tiny explanations. */}
           {isAdminUser && (
-            <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); setDmChatWith(null); }}
+            <button onClick={() => { setShowCommands(!showCommands); setShowPlayers(false); }}
               title="Admin commands"
               data-testid="wb-admin-commands-btn"
               className={`text-white transition-all hover:brightness-110 active:translate-y-0.5 ${isTestPlay ? 'px-2 py-1' : 'px-3 py-2'}`} style={{ background: 'linear-gradient(180deg, #ff9a8a 0%, #dc3545 55%, #dc3545 100%)', border: '2.5px solid #1a1a1a', borderRadius: 10, boxShadow: '0 3px 0 #1a1a1a, inset 0 2px 0 rgba(255,255,255,.28)' }}>
@@ -1810,33 +1759,24 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               {onlinePlayers.map((p) => {
                 const isMe = p === user.username;
                 const isFriend = user.friends?.includes(p);
-                // v2.1: is this listed player a guest account? Social buttons
-                // (DM / add friend) are not offered for Guest-NNNN targets.
+                // v2.1: is this listed player a guest account? The add-friend
+                // button is not offered for Guest-NNNN targets.
                 const targetIsGuest = isGuestUsername(p);
+                // A request already sent to this player is still pending:
+                // the button would only repeat it (and the server refuses).
+                const requestSent = user.sent_requests?.includes(p) ?? false;
                 return (
                   <div key={p} className="flex items-center gap-2 p-1.5 rounded-lg bg-[#1a1a1a]/80 border border-[#666666]/40">
                     <AvatarIcon avatar={isMe ? user.avatar : (remotePlayers.find(rp => rp.username === p)?.avatar || DEFAULT_AVATAR)} size={20} />
-                    <span
-                      className={`text-xs flex-1 cursor-pointer transition-colors ${dmChatWith === p ? "text-[#f0ad4e]" : "text-[#e9e8ff] hover:text-[#f0ad4e]"}`}
-                      onClick={() => { if (!isMe && !isGuest && !targetIsGuest) openDmChat(p); }}
-                      title={!isMe && !isGuest && !targetIsGuest ? `Chat with ${p}` : undefined}
-                    >{moderateText(p)}{isMe && " (You)"}</span>
+                    <span className="text-xs flex-1">{moderateText(p)}{isMe && " (You)"}</span>
                     {!isMe && (
                       <>
-                        {/* v1.0.1: tiny DM chat card - text them without leaving the game
-                            (v1.0 r12: hidden for guests - no DMs on guest sessions).
-                            v2.1: also hidden when the TARGET is a guest account. */}
-                        {!isGuest && !targetIsGuest && (
-                          <button onClick={() => openDmChat(p)} className={dmChatWith === p ? "text-[#f0ad4e]" : "text-[#9ba4ff] hover:text-[#f0ad4e]"} title={`Chat with ${p}`} data-testid={`wb-dm-chat-${p}`}>
-                            <MessageCircle className="w-3 h-3" />
-                          </button>
-                        )}
                         <button onClick={() => setViewingPlayerProfile(p)} className="text-[#9a90db] hover:text-[#f0ad4e]" title="View profile">
                           <Eye className="w-3 h-3" />
                         </button>
                       </>
                     )}
-                    {!isMe && !isFriend && !isGuest && !targetIsGuest && (
+                    {!isMe && !isFriend && !requestSent && !isGuest && !targetIsGuest && (
                       <button onClick={() => handleSendFriendRequest(p)} disabled={isSocialPending(`request:${p}`)} className="text-[#9ba4ff] hover:text-[#f0ad4e] disabled:opacity-40 disabled:cursor-not-allowed" title={isSocialPending(`request:${p}`) ? "Sending..." : "Add friend"}>
                         <UserPlus className="w-3 h-3" />
                       </button>
@@ -1892,65 +1832,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
               </div>
             )}
             <Button variant="ghost" size="sm" className="w-full text-[#9a90db] mt-2 text-xs hover:text-white" onClick={() => { setShowPlayers(false); setModerating(null); }}>Close</Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* v1.0.1: the tiny in-game DM chat card - opened by clicking a
-          player in the Players panel. Same conversation as the friends
-          view; you keep playing while you text. */}
-      <AnimatePresence>
-        {dmChatWith && !isGuest && (
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
-            className={`absolute right-3 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl overflow-hidden z-40 ${isTestPlay ? 'top-10' : 'top-14'}`}
-            style={{ background: 'rgba(30, 25, 82, 0.96)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 rgba(6,4,23,.8)' }}
-            data-testid="wb-ingame-dm-card">
-            {/* Header: who you are texting + view profile + close */}
-            <div className="flex items-center gap-2 px-3 py-2" style={{ background: 'linear-gradient(180deg, #6f9fe8, #4a86e8)', borderBottom: '2.5px solid #1a1a1a' }}>
-              <AvatarIcon avatar={remotePlayers.find(rp => rp.username === dmChatWith)?.avatar || DEFAULT_AVATAR} size={20} />
-              <span className="text-xs font-bold text-white truncate flex-1" style={{ fontFamily: 'var(--font-display)' }}>{moderateText(dmChatWith)}</span>
-              <button onClick={() => setViewingPlayerProfile(dmChatWith)} className="text-white/70 hover:text-white" title="View profile">
-                <Eye className="w-3.5 h-3.5" />
-              </button>
-              <button onClick={closeDmChat} className="text-white/70 hover:text-white" title="Close chat" data-testid="wb-ingame-dm-close">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            {/* The messages */}
-            <div ref={dmScrollRef} className="max-h-44 overflow-y-auto p-3 space-y-1.5 scrollbar-thin scrollbar-thumb-white/10">
-              {dmMessages.length === 0 && <p className="text-xs text-[#7a73b5] text-center py-3">No messages yet. Say hi!</p>}
-              {dmMessages.map((m, i) => {
-                const isMine = (m.from ?? m.sender) === user.username;
-                return (
-                  <div key={i} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[80%] px-2.5 py-1 rounded-lg text-[11px] break-words ${isMine ? "bg-[#f0ad4e] text-[#1a1a1a] font-semibold" : "bg-[#1a1a1a] text-[#cfc8f7] border border-[#666666]/40"}`}>
-                      {moderateText(m.content)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {/* Input */}
-            <div className="p-2 border-t-2 border-[#1a1a1a]">
-              <div className="flex gap-1.5">
-                <input
-                  value={dmInput}
-                  onChange={(e) => setDmInput(e.target.value)}
-                  placeholder="Type a message..."
-                  maxLength={500}
-                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void sendDmInGame(); } }}
-                  className="flex-1 bg-[#45494b] border-[1.5px] border-[#1a1a1a] rounded-lg px-2.5 py-1.5 text-[11px] text-[#f4f1ff] placeholder-[#7a73b5] focus:outline-none focus:border-[#f0ad4e] transition-all"
-                />
-                <button
-                  onClick={() => void sendDmInGame()}
-                  className="text-white rounded-lg px-2.5 py-1.5 transition-all hover:brightness-110 active:translate-y-0.5"
-                  style={{ background: 'linear-gradient(180deg, #6f9fe8 0%, #4a86e8 55%, #3b6fc9 100%)', border: '2px solid #1a1a1a', boxShadow: '0 2px 0 #1a1a1a' }}
-                  title="Send"
-                >
-                  <Send className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
           </motion.div>
         )}
       </AnimatePresence>

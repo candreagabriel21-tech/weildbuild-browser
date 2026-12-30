@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // ScreenUiLayer - StarterUI: 2D screen elements (v7.7)
-// ═══════════════════════════════════════════════════════════════════
 // Renders every isScreenUi part as a real 2D element on an overlay
 // (absolutely positioned over the canvas container, pointer-events on).
 //
@@ -161,7 +159,7 @@ function ScreenElement({ part, playing, container }: {
   };
   useEffect(() => endGesture, []); // safety: never leave a gesture open
 
-  // ── move: pointer drag on the body ──
+  // move: pointer drag on the body
   const onPointerDownBody = useCallback((e: React.PointerEvent) => {
     if (playing) {
       // PLAY: this is a CLICK - fire the same pipeline as a 3D part click.
@@ -239,7 +237,7 @@ function ScreenElement({ part, playing, container }: {
     window.addEventListener('pointerup', onUp);
   }, [playing, part.id, rect, container]);
 
-  // ── resize: corner handle (the Resize tool for UI elements) ──
+  // resize: corner handle (the Resize tool for UI elements)
   const onPointerDownHandle = useCallback((e: React.PointerEvent) => {
     e.stopPropagation();
     const el = elRef.current;
@@ -298,7 +296,7 @@ function ScreenElement({ part, playing, container }: {
     window.addEventListener('pointerup', onUp);
   }, [part.id, rect, container]);
 
-  // ── rotate: top handle, visible when the Rotate tool is active ──
+  // rotate: top handle, visible when the Rotate tool is active
   const onPointerDownRotate = useCallback((e: React.PointerEvent) => {
     e.stopPropagation();
     const el = elRef.current;

@@ -1,8 +1,6 @@
 "use client";
 
-// ═══════════════════════════════════════════════════════════
 // WeildBuild - Moderation pop-up (warnings & bans)
-// ═══════════════════════════════════════════════════════════
 // Full-screen pop-ups in the exact same style as the "no internet"
 // pop-up (ServerConnectionPopup) - deliberately NOT toasts, so
 // they can never be missed, on any screen, in any game.
@@ -22,7 +20,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { AlertTriangle, ShieldAlert, RefreshCw, ShieldCheck } from "lucide-react";
 import { MODERATION_EVENT, ModerationDetail, checkBanStatus } from "@/lib/moderation";
-import { holdWhileUpdating } from "@/lib/updater/popup-gate";
 
 const UNBAN_POLL_MS = 30000;
 
@@ -73,8 +70,6 @@ export function ModerationPopup() {
         // A ban pop-up must survive reloads - remember whose it is.
         if (d.kind === "banned") rememberBannedUser(d.username);
       };
-      // An update pop-up on screen? Hold this one until it closes.
-      if (holdWhileUpdating(show)) return;
       show();
     };
     window.addEventListener(MODERATION_EVENT, onModeration);

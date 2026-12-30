@@ -1,8 +1,6 @@
 'use client';
 
-// ═══════════════════════════════════════════════════════════════════
 // NavAxisGizmo (pass 27) - the bottom-right XYZ navigation gizmo.
-// ═══════════════════════════════════════════════════════════════════
 // Visual twin of drei's <GizmoViewport>, but the click behavior is ours:
 // clicking a ball TURNS the camera to look along that world axis and
 // nothing else. drei's built-in tween (GizmoHelper.tweenCamera) also

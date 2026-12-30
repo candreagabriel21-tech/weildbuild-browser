@@ -1,4 +1,4 @@
-// ─── FPS status tiers (studio performance HUD) ───
+// FPS status tiers (studio performance HUD)
 // The studio's live FPS counter reads "(fps) FPS - (status)", e.g.
 // "72 FPS - Perfect", and its hover tooltip is just the status word.
 // The scale (user-specified in Round 10):

@@ -40,11 +40,11 @@ async function main() {
   } = await import("../src/lib/local-drafts"));
   ({ useStudioStore } = await import("../src/lib/studio-store"));
 
-  // ── 1. Empty start ──
+  // 1. Empty start
   assert.deepEqual(await listLocalDrafts(), [], "no drafts initially");
   assert.equal(getCurrentDraftId(), null, "no current draft pointer");
 
-  // ── 2. Build a small world in the live store, save it as a draft ──
+  // 2. Build a small world in the live store, save it as a draft
   useStudioStore.getState().loadProject({
     objects: [
       { id: 'p1', name: 'Block', type: 'Block',
@@ -79,7 +79,7 @@ async function main() {
   assert.equal(record.world_b64, undefined, "no legacy encrypted blob on fresh saves");
   assert.ok(record.studioState.objects.some((o: any) => o.name === 'Block'), "plain data carries the object names");
 
-  // ── 3. Mutate the store, then load the draft back (1:1 restore) ──
+  // 3. Mutate the store, then load the draft back (1:1 restore)
   useStudioStore.getState().loadProject({ objects: [] });
   assert.equal(useStudioStore.getState().objects.size, 0, "store emptied");
   const loaded = await loadLocalDraft(meta1.id);
@@ -97,7 +97,7 @@ async function main() {
   assert.equal(part.transparency, 0.2);
   assert.equal(getCurrentDraftId(), meta1.id, "pointer restored");
 
-  // ── 4. A second draft; list is newest-first ──
+  // 4. A second draft; list is newest-first
   const meta2 = await saveLocalDraft({ name: 'Obby' });
   const list = await listLocalDrafts();
   assert.equal(list.length, 2, "two drafts");
@@ -105,7 +105,7 @@ async function main() {
   assert.notEqual(meta1.id, meta2.id, "distinct ids");
   assert.equal(getCurrentDraftId(), meta2.id, "pointer follows the latest save");
 
-  // ── 5. Update draft 1 in place (same id, new content) ──
+  // 5. Update draft 1 in place (same id, new content)
   useStudioStore.getState().loadProject({
     objects: [
       { id: 'a', name: 'A', type: 'Block', position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, size: { x: 1, y: 1, z: 1 }, color: '#fff', material: 'Plastic', transparency: 0, reflectance: 0, anchored: true, canCollide: true, friction: 0.5, elasticity: 0.2, density: 1, children: [], parentId: null, bodyMovers: [], effects: [], rules: [] } as any,
@@ -119,18 +119,18 @@ async function main() {
   assert.equal(list2.length, 2, "still exactly two drafts (no duplicate)");
   assert.equal(list2.find((d) => d.id === meta1.id)?.name, 'Sky Islands v2', "renamed content saved");
 
-  // ── 6. Rename via the dedicated API ──
+  // 6. Rename via the dedicated API
   const renamed = await renameLocalDraft(meta2.id, 'Tower of Hell');
   assert.equal(renamed?.name, 'Tower of Hell');
 
-  // ── 7. Delete ──
+  // 7. Delete
   await deleteLocalDraft(meta1.id);
   const list3 = await listLocalDrafts();
   assert.equal(list3.length, 1, "one draft left");
   assert.ok(!list3.some((d) => d.id === meta1.id), "deleted draft gone");
   await assert.rejects(() => loadLocalDraft(meta1.id), /gone/i, "loading a deleted draft fails cleanly");
 
-  // ── 8. Corrupted draft fails safely (no throw past the API) ──
+  // 8. Corrupted draft fails safely (no throw past the API)
   await new Promise<void>((resolve) => {
     const tx = rawDb.transaction('drafts', 'readwrite');
     tx.objectStore('drafts').put({ ...list3[0], id: 'corrupt', studioState: { objects: 'not-an-array' } });
@@ -138,7 +138,7 @@ async function main() {
   });
   await assert.rejects(() => loadLocalDraft('corrupt'), /loadable/i, "corrupt draft rejected with a clean message");
 
-  // ── 9. v1.x legacy draft (encrypted .wbworld blob) still loads ──
+  // 9. v1.x legacy draft (encrypted .wbworld blob) still loads
   const { buildWbworldPayload, encryptWbworld, bytesToBase64 } = await import("../src/lib/wbworld");
   const payload = buildWbworldPayload('Legacy Draft', '');
   const legacyB64 = bytesToBase64(await encryptWbworld(payload));
