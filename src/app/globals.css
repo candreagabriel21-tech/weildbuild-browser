@@ -1,23 +1,46 @@
-/* WeildBuild 1.0.0 Alpha, global stylesheet.
-   The visual identity is the "Tk" look of the original WeBuild app: square corners, bevelled
-   borders, Arial, a blue header. Two themes: [data-theme="light"] "Classic Tk" (default) and
-   :root (no attribute) "Night Tk" (dark). The studio is always dark (.wb-editor-noselect).
-   Tokens and .wb-* classes are kept from the previous version so the brand is unchanged. */
-
 @import "tailwindcss";
+@import "tw-animate-css";
 
-/* Tailwind 4 theme bridge: the shadcn token names the base layer refers to. Values follow the Tk palette. */
+@custom-variant dark (&:is(.dark *));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
+  --font-sans: Arial, Helvetica, sans-serif;
+  --font-mono: "Courier New", Courier, monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
-  --color-primary: var(--primary);
-  --color-muted: var(--muted);
-  --color-accent: var(--accent);
+  --color-input: var(--input);
+  --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 /* ==================== shadcn BASE TOKENS - Tk flavor ====================
@@ -501,16 +524,9 @@ body {
 
 /* Tk checkbutton-ish toggles (square) */
 .wb-toggle {
-  position: relative;
-  width: 36px;
-  height: 20px;
-  padding: 0;
   border: 1px solid var(--wb-ink);
   border-radius: 0;
   box-shadow: none;
-  cursor: pointer;
-  display: inline-block;
-  vertical-align: middle;
 }
 .wb-toggle-on {
   background: var(--wb-blue);
@@ -637,6 +653,68 @@ body {
   background: #eaeaea;
 }
 
+/* ==================== LEGACY DARK-SURFACE -> Tk REMAPS ====================
+   Views not yet hand-restyled (admin tables, shop-era leftovers, toasts)
+   still use the old slate/indigo Tailwind classes. These remap them onto
+   the Tk palette in light mode so nothing looks broken. In dark mode the
+   slate classes are already dark and blend with Night Tk. */
+[data-theme="light"] [class*="bg-slate-800"] {
+  background-color: #ffffff !important;
+}
+[data-theme="light"] [class*="border-slate-700"] {
+  border-color: #9a9a9a !important;
+}
+[data-theme="light"] [class*="bg-slate-700"] {
+  background-color: #e0e0e0 !important;
+}
+[data-theme="light"] [class*="bg-slate-900"] {
+  background-color: #f0f0f0 !important;
+}
+[data-theme="light"] .text-white {
+  color: #1a1a1a !important;
+}
+[data-theme="light"] [class*="text-slate-200"] {
+  color: #333333 !important;
+}
+[data-theme="light"] [class*="text-slate-300"] {
+  color: #333333 !important;
+}
+[data-theme="light"] [class*="text-slate-400"] {
+  color: #666666 !important;
+}
+[data-theme="light"] [class*="text-slate-500"] {
+  color: #666666 !important;
+}
+[data-theme="light"] [class*="border-indigo-500"] {
+  border-color: var(--wb-blue) !important;
+}
+[data-theme="light"] [class*="hover:bg-slate-800"] {
+  --tw-bg-hover: var(--wb-bg-hover) !important;
+}
+[data-theme="light"] [class*="bg-slate-600"] {
+  background-color: #c9c9c9 !important;
+}
+[data-theme="light"] .rounded-full.ring-2 {
+  background-color: #e0e0e0 !important;
+}
+[data-theme="light"] .bg-slate-900\/80 {
+  background-color: rgba(240, 240, 240, 0.97) !important;
+}
+[data-theme="light"] [class*="bg-slate-700/50"] {
+  background-color: rgba(224, 224, 224, 0.6) !important;
+}
+[data-theme="light"] [class*="placeholder:text-slate"] {
+  --tw-placeholder-color: var(--wb-text-placeholder) !important;
+  color: var(--wb-text-muted) !important;
+}
+[data-theme="light"] [class*="text-indigo-400"],
+[data-theme="light"] [class*="text-indigo-300"],
+[data-theme="light"] [class*="text-violet-400"] {
+  color: var(--wb-text-accent) !important;
+}
+/* v2.1: the in-game player UI (GamePlayer) sits on the 3D world, so its
+   panels keep Tk raised cards with dark text (handled per-component).
+   No forced white text anymore - the Tk HUD panels are light. */
 
 /* ==================== STUDIO THEME (ALWAYS DARK) ====================
    Owner spec: the studio is a pro tool and is ALWAYS dark, no matter
@@ -939,55 +1017,3 @@ input[type="range"].game-zoom-slider::-moz-range-thumb {
 .studio-panel::-webkit-scrollbar-thumb:hover {
   background: #a9a9a9;
 }
-
-/* ==================== 1.0.0 Alpha additions ==================== */
-/* UI scale (Settings > Visual): the whole app scales, the 3D viewports do not. */
-:root { --wb-ui-scale: 1; }
-.wb-app { font-size: calc(13px * var(--wb-ui-scale)); }
-
-.wb-toggle-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  background: #ffffff;
-  border: 1px solid #555;
-  transition: left 0.12s ease;
-}
-.wb-toggle-on .wb-toggle-knob { left: 18px; }
-[data-reduce-motion="1"] *, [data-reduce-motion="1"] *::before, [data-reduce-motion="1"] *::after {
-  animation-duration: 0.001s !important;
-  transition-duration: 0.001s !important;
-}
-.wb-spinner {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--wb-border);
-  border-top-color: var(--wb-blue);
-  border-radius: 0;
-  animation: wb-spin 0.8s linear infinite;
-  display: inline-block;
-}
-@keyframes wb-spin { to { transform: rotate(360deg); } }
-
-/* ---- Studio (always dark, like the classic editor) ---- */
-.wb-studio { --wb-border: #3a3f4a; --wb-border-subtle: #2c313a; --wb-text: #e6e9ef; --wb-text-muted: #9aa3b2; --wb-panel: #1f232b; background: #171a20; color: #e6e9ef; }
-.wb-studio .wb-card-2 { background: #1f232b; border: 1px solid #2c313a; }
-.wb-studio .wb-input { background: #12151b; color: #e6e9ef; border: 1px solid #3a3f4a; }
-.wb-btn-sm { padding: 1px 7px !important; font-size: 11px !important; }
-.wb-btn-icon-sm { width: 24px; height: 22px; padding: 0 !important; font-size: 12px; }
-.wb-ribbon { display: flex; align-items: stretch; gap: 2px; background: #20242c; border-bottom: 1px solid #3a3f4a; padding: 2px 6px; user-select: none; }
-.wb-ribbon-tab { padding: 4px 12px; font-size: 12px; color: #c5cbd6; cursor: pointer; border: 1px solid transparent; }
-.wb-ribbon-tab:hover { background: #2a2f38; }
-.wb-ribbon-tab.wb-active { background: #2f6fe4; color: #fff; border-color: #4a86e8; }
-.wb-ribbon-group { display: flex; align-items: center; gap: 2px; padding: 0 6px; border-left: 1px solid #3a3f4a; }
-.wb-ribbon-group:first-child { border-left: none; }
-.wb-ribbon-label { font-size: 9px; color: #7f8896; text-align: center; margin-top: -2px; }
-.wb-tool-btn { padding: 3px 8px; font-size: 11px; color: #c5cbd6; background: transparent; border: 1px solid transparent; cursor: pointer; }
-.wb-tool-btn:hover { background: #2a2f38; }
-.wb-tool-btn.wb-active { background: #4a86e8; color: #fff; border-color: #6ea0ff; }
-.wb-tree-active { background: #2f6fe4 !important; color: #fff; }
-.wb-code { font-family: "Courier New", Courier, monospace; font-size: 12px; line-height: 1.45; background: #0f1217; color: #d7dde8; border: 1px solid #3a3f4a; tab-size: 2; }
-.wb-console { font-family: "Courier New", Courier, monospace; font-size: 11px; line-height: 1.4; }
-.wb-console-line { padding: 1px 6px; white-space: pre-wrap; border-bottom: 1px solid #232830; }
