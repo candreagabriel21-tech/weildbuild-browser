@@ -12,7 +12,7 @@
 //   * character limb positions: left=+X / right=-X (the old export
 //     had them mirrored).
 
-import type { StudioProjectState } from '@/lib/studio-project';
+import type { StudioProjectState } from './types';
 
 // JSON.parse keeps the bundle small and avoids template-literal escaping
 // (the studio state is pure data - no backticks or ${} sequences).

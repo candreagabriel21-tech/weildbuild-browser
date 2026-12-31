@@ -1,29 +1,10 @@
 #!/usr/bin/env bash
-# WeildBuild browser CI. GitHub Actions runs exactly this script, and so can
-# you on your own machine:   bash scripts/ci.sh
-#
-# Blocking: install, type check, production build, the test suites.
-# Advisory: eslint (older files carry findings that are not caused by new
-# changes; a crash of eslint itself still fails the run).
+# WeildBuild browser CI: everything GitHub Actions runs, in order. Stops at the first failure.
+# The end-to-end checks need the server (API_URL) and the client (WEB_URL) running; start them with
+# scripts/e2e.sh when you want to run those locally.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-npm ci --no-audit --no-fund
-npx tsc --noEmit
-
-set +e
-npx eslint .
-ESLINT=$?
-set -e
-if [ "$ESLINT" -gt 1 ]; then
-  echo "!!! eslint itself failed (exit $ESLINT)" >&2
-  exit "$ESLINT"
-fi
-if [ "$ESLINT" -eq 1 ]; then
-  echo "--- eslint reports findings in older code (advisory, not blocking) ---"
-fi
-
-npm run build
-npm run test:all
-
-echo "--- CI: all browser checks passed ---"
+echo "== typecheck"; npm run typecheck
+echo "== unit tests (engine: world, physics, cameras, session, scripting, terrain, editing)"; npm test
+echo "== production build (static export)"; npm run build
+echo "all checks passed"

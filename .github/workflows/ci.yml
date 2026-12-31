@@ -1,8 +1,8 @@
 name: CI
 
-# Runs scripts/ci.sh on every push and pull request: install, type
-# check, production build and the test suites (eslint runs as an
-# advisory step). The same script runs on a developer machine.
+# Runs scripts/ci.sh on every push and pull request: install, type check, unit tests and the
+# production build. The same script runs on a developer machine. The browser end-to-end suites
+# (scripts/e2e.sh) need a running server and are started by the server repository's staging workflow.
 
 on:
   push:
@@ -18,5 +18,5 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Build and test
+      - name: Typecheck, test, build
         run: bash scripts/ci.sh

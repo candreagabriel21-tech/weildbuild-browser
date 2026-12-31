@@ -1,36 +1,12 @@
 import type { NextConfig } from "next";
 
-// The production build type-checks (typescript.ignoreBuildErrors is left at
-// its default false) and scripts/ci.sh runs tsc + eslint + the test suites.
-
 const nextConfig: NextConfig = {
-  reactStrictMode: false,
-  // 1.0.1: `next dev` only accepts dev resources from localhost by default -
-  // opening the dev server via http://127.0.0.1:<port> made Next block its
-  // own HMR/dev chunks and the app never hydrated (stuck on the loading
-  // spinner). Allow both spellings so either URL works. *.space-z.ai covers
-  // the sandbox web-preview gateway (dev-only concern; ignored in prod).
-  allowedDevOrigins: ["localhost", "127.0.0.1", "*.space-z.ai"],
-  // WB_PREVIEW (sandbox web preview): proxy the REST API through the Next.js
-  // server itself so the browser only ever talks to ONE origin, no CORS,
-  // no hardcoded host. The realtime/game sockets go through the sandbox
-  // gateway's ?XTransformPort query instead (see mapSocketUrl in
-  // src/lib/server-config.ts). Unset (Vercel prod / normal dev) → no
-  // rewrites, everything behaves exactly as before.
-  ...(process.env.WB_PREVIEW === "1"
-    ? {
-        async rewrites() {
-          return [
-            // REST API (apiFetch → ${API_URL}/api/…, API_URL="" = same origin)
-            { source: "/api/:path*", destination: "http://localhost:8000/api/:path*" },
-            // health / version checks + the asset proxy
-            { source: "/health", destination: "http://localhost:8000/health" },
-            { source: "/version", destination: "http://localhost:8000/version" },
-            { source: "/storage/:path*", destination: "http://localhost:8000/storage/:path*" },
-          ];
-        },
-      }
-    : {}),
+  reactStrictMode: true,
+  // The whole app is a client application (3D, sockets); static-export friendly settings.
+  output: "export",
+  images: { unoptimized: true },
+  trailingSlash: false,
+  // The exported app talks to the API server by absolute URL, so no rewrites are needed.
 };
 
 export default nextConfig;
