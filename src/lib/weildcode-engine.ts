@@ -410,19 +410,25 @@ class WeildCodeEngine {
       case 'camera_can_look_through':
         store.setWorldSettings({ cameraCanLookThroughObjects: action.params.enabled !== false });
         break;
+      // A camera block action takes the camera over, exactly like the Lua
+      // welu.camera calls do (it used to write the bridge without switching
+      // it on, so the blocks did nothing unless a script had activated it).
       case 'camera_position': {
         const p = this.paramVec3('', action.params.position, { x: 0, y: 8, z: 14 });
         WB_CAMERA_BRIDGE.position = p;
+        WB_CAMERA_BRIDGE.active = true;
         WB_CAMERA_BRIDGE.nonce++;
         break;
       }
       case 'camera_yaw': {
         WB_CAMERA_BRIDGE.yaw = ((this.paramNumber('', action.params.yaw, 0) % 360) + 360) % 360;
+        WB_CAMERA_BRIDGE.active = true;
         WB_CAMERA_BRIDGE.nonce++;
         break;
       }
       case 'camera_pitch': {
         WB_CAMERA_BRIDGE.pitch = Math.max(-85, Math.min(85, this.paramNumber('', action.params.pitch, 15)));
+        WB_CAMERA_BRIDGE.active = true;
         WB_CAMERA_BRIDGE.nonce++;
         break;
       }

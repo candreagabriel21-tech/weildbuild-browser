@@ -107,7 +107,7 @@ import {
   type PlayerAnimState,
   PLAYER_RADIUS,
 } from '@/components/app/shared';
-import { lerpAngle } from '@/components/app/GameWorld';
+import { lerpAngle } from '@/lib/game-engine/camera-rig';
 import { maxCanvasDpr } from '@/lib/mobile';
 import { loadLookSensitivity, VISUAL_SETTINGS_CHANGED, useShadowsEnabled, useRenderDistance } from '@/lib/visual-settings';
 import { GameLoadingScreen } from '@/components/app/GameLoadingScreen';
@@ -127,6 +127,8 @@ import { DEFAULT_CHARACTER_HITBOX_SIZE } from '@/lib/game-engine/physics';
 // lib/game-engine/camera-popper.ts for the algorithm and the part-state
 // guarantees (shape/size/full-rotation-exact raycasts).
 import { CameraPopper, makePopperPart } from '@/lib/game-engine/camera-popper';
+import { CameraRig, type OrbitPose } from '@/lib/game-engine/camera-rig';
+import { bindCameraInput } from '@/lib/game-engine/camera-input';
 import type { PopperPart, PopperShape } from '@/lib/game-engine/camera-popper';
 
 // v13.7: CharacterRoot movement tuning (per SECOND, not per frame)
@@ -635,46 +637,35 @@ function GamePlayerCharacter({
   const debrisRef = useRef<DeathBit[]>([]);
   const debrisGeoRef = useRef<THREE.BoxGeometry | null>(null);
 
-  // Camera state
-  const cameraYaw = useRef(0);
-  const cameraPitch = useRef(0.5);
-  const cameraDist = useRef(12);
-  // pass 25: the popper instance (remembers the previous camera transform
-  // for soft→hard promotion and the look rates for dead reckoning) and the
-  // effective (popped) camera distance. Replaces the pass-21..24 retract
-  // machinery + position spring entirely.
+  // CAMERA: the shared rig (lib/game-engine/camera-rig.ts) in orbit mode.
+  // It owns yaw/pitch (pitch = look elevation), the zoom distance, the
+  // first-person blend, the shake amount and the FOV kick. The popper below
+  // only clamps the distance for occlusion; everything else is the rig's.
+  // Initial view: behind and above the spawn, looking slightly down
+  // (the old start was camera-elevation 0.5, i.e. look pitch -0.5).
+  const cameraRig = useMemo(() => new CameraRig('orbit', { yaw: 0, pitch: -0.5 }), []);
   const popperRef = useRef(new CameraPopper());
-  const camEffDistRef = useRef(12);
-  const cameraDistTarget = useRef(12);
-  const isRightDragging = useRef(false);
-  const lastMouse = useRef<[number, number]>([0, 0]);
-  const firstPersonRef = useRef(false);
-  const fpBlendRef = useRef(0);  // 0 = third person, 1 = first person (smooth blend)
-  // v7.1 pass 8: look sensitivity multiplier (from Settings > Mobile
-  // Controls). The touch + right-mouse orbit read this every event so a
-  // mid-session change applies instantly. 1.0 = default feel.
+  // Look sensitivity multiplier (Settings > Mobile Controls), read live.
   const lookSensRef = useRef(1);
-
-  // Camera smoothing (spring-damper)
-  const camPosRef = useRef(new THREE.Vector3(spawnPosition[0] + 10, spawnPosition[1] + 8, spawnPosition[2] + 12));
-  const camLookRef = useRef(new THREE.Vector3(...spawnPosition));
-
-  // Camera shake
-  const shakeAmount = useRef(0);
+  // Scratch objects (avoid GC pressure)
+  const _cameraPose = useRef<OrbitPose>({ position: new THREE.Vector3(), lookAt: new THREE.Vector3(), direction: new THREE.Vector3(), distance: 0 });
+  const _chest = useRef(new THREE.Vector3());
+  const _head = useRef(new THREE.Vector3());
+  // The rig itself, for console diagnostics (same family as __wbPlayCamera).
+  useEffect(() => {
+    (window as any).__wbCameraRig = cameraRig;
+    return () => { delete (window as any).__wbCameraRig; };
+  }, [cameraRig]);
 
   // Squash & stretch
   const squashRef = useRef(1);  // 1 = normal, >1 = stretched tall, <1 = squashed
 
-  // FOV kick
-  const currentFOVRef = useRef(50);
 
   // Reusable vectors (avoid GC pressure)
   const _forward = useRef(new THREE.Vector3());
   const _right = useRef(new THREE.Vector3());
   const _popperFwd = useRef(new THREE.Vector3()); // pass 25: final camera forward for the popper
-  const _desiredLook = useRef(new THREE.Vector3());
   const _dir = useRef(new THREE.Vector3());
-  const _shake = useRef(new THREE.Vector3());
 
   const groupRef = useRef<THREE.Group>(null);
   const lastPositionBroadcast = useRef(0);
@@ -729,7 +720,7 @@ function GamePlayerCharacter({
   // Apply external zoom override
   useEffect(() => {
     if (cameraZoomOverride !== undefined && cameraZoomOverride > 0) {
-      cameraDistTarget.current = cameraZoomOverride;
+      cameraRig.setDistance(cameraZoomOverride, { hysteresis: false });
     }
   }, [cameraZoomOverride]);
 
@@ -768,7 +759,7 @@ function GamePlayerCharacter({
 
       // First-person toggle
       if (key === 'v') {
-        firstPersonRef.current = !firstPersonRef.current;
+        cameraRig.setFirstPerson(!cameraRig.firstPerson);
       }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -781,201 +772,40 @@ function GamePlayerCharacter({
       if (key === 'arrowleft') keysDown.current.delete('a');
       if (key === 'arrowright') keysDown.current.delete('d');
     };
-    const handleMouseDown = (e: MouseEvent) => {
-      if (e.button === 2) {
-        isRightDragging.current = true;
-        lastMouse.current = [e.clientX, e.clientY];
-      }
-    };
-    const handleMouseUp = (e: MouseEvent) => {
-      if (e.button === 2) isRightDragging.current = false;
-    };
-    const handleMouseMove = (e: MouseEvent) => {
-      if (isRightDragging.current) {
-        // pass 21: with cameraCanOrbit OFF the camera stays in one place no
-        // matter how much the player drags (the look-lock yaw/pitch are
-        // frozen; a weildcode rule can still drive them later).
-        if (useStudioStore.getState().worldSettings.cameraCanOrbit === false) {
-          lastMouse.current = [e.clientX, e.clientY];
-          return;
-        }
-        const s = 0.005 * lookSensRef.current;
-        const dx = e.clientX - lastMouse.current[0];
-        const dy = e.clientY - lastMouse.current[1];
-        cameraYaw.current -= dx * s;
-        cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * s));
-        lastMouse.current = [e.clientX, e.clientY];
-      }
-    };
-    const handleWheel = (e: WheelEvent) => {
-      // v2.1 SCROLL FIX: only zoom the camera when the wheel scrolls over
-      // the GAME CANVAS itself. The listener lives on window, so without
-      // this gate it swallowed (preventDefault) EVERY wheel event on the
-      // page, including the ones meant to scroll pop-ups (the player
-      // profile modal, in-game settings...), which made those
-      // unscrollable while a game was running.
-      if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target))) return;
-      e.preventDefault();
-      // Scroll all the way in → enter first person (pass 27: hysteresis
-      // thresholds synced with the pinch - 2.2 in / 2.8 out)
-      const newDist = Math.max(2, Math.min(30, cameraDistTarget.current + e.deltaY * 0.01));
-      cameraDistTarget.current = newDist;
-      if (newDist <= 2.2) firstPersonRef.current = true;
-      else if (newDist >= 2.8) firstPersonRef.current = false;
-      if (onCameraZoomChange) onCameraZoomChange(Math.round(newDist * 10) / 10);
-    };
-    // v2.1: same gate for the context menu, right-click stays free inside
-    // pop-ups (copy a username, open in new tab...) and is only suppressed
-    // over the play canvas, where it used to fight the camera drag.
-    const handleContextMenu = (e: MouseEvent) => {
-      if (e.target !== canvasEl && !(e.target instanceof Node && canvasEl.contains(e.target as Node))) return;
-      e.preventDefault();
-    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
 
-    // Touch camera + pinch zoom (v7.1 pass 8). Multi-touch aware: the
-    // look finger is tracked by identifier against e.changedTouches (the
-    // NEW touches on THIS canvas), so it works at the same time as the
-    // on-screen joystick - which holds its own finger on a separate DOM
-    // element. (The old guard used `e.touches.length === 1`, which counts
-    // every finger on the document, so the joystick finger blocked the
-    // camera.) A second finger on the canvas pinches to zoom and pauses
-    // orbiting while both fingers are down.
-    const canvasEl = gl.domElement;
-    const canvasTouches = new Map<number, [number, number]>();
-    let lookId: number | null = null;
-    let lastLook: [number, number] = [0, 0];
-    let pinchDist: number | null = null;
-    // pass 27: the pinch drove onCameraZoomChange on EVERY touchmove -
-    // the parent round-trips that through React state
-    // (setCameraZoom → cameraZoomOverride prop → effect writes the
-    // target), so pinching re-rendered the whole game HUD at up to
-    // 60 Hz. On a phone that starved the very touchmove events doing
-    // the zooming - the "mobile zoom works very slowly/badly" report.
-    // Throttle to 4 Hz during the gesture, sync once more at the end.
+    // Camera gestures: the ONE shared binding (lib/game-engine/camera-input.ts).
+    // Right-drag orbits, one finger orbits, two fingers pinch to zoom, the
+    // wheel zooms over the canvas. With cameraCanOrbit OFF the angles stay
+    // frozen (a rule can still drive them).
+    const orbitAllowed = () => useStudioStore.getState().worldSettings.cameraCanOrbit !== false;
+    const unbindCamera = bindCameraInput({
+      canvas: gl.domElement,
+      lookButton: 2,
+      radiansPerPixel: () => 0.005 * lookSensRef.current,
+      onLook: (dx, dy) => { if (orbitAllowed()) cameraRig.look(dx, dy, 0.005 * lookSensRef.current); },
+      onPinch: (ratio) => { cameraRig.pinch(ratio); notifyZoom(); },
+      onWheel: (deltaY) => { cameraRig.dolly(deltaY); notifyZoom(); },
+      enabled: () => true,
+      onGestureStart: () => { cameraRig.cancelAnimation(); },
+    });
+    // The parent shows the zoom in a slider; throttle during a pinch so a
+    // 60 Hz gesture never re-renders the whole HUD (the mobile zoom report).
     let lastZoomNotify = 0;
-    const notifyZoom = (final = false) => {
+    function notifyZoom(final = false) {
       if (!onCameraZoomChange) return;
       const now = performance.now();
       if (final || now - lastZoomNotify > 250) {
         lastZoomNotify = now;
-        onCameraZoomChange(Math.round(cameraDistTarget.current * 10) / 10);
+        onCameraZoomChange(Math.round(cameraRig.distanceTarget * 10) / 10);
       }
-    };
-
-    const handleTouchStart = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        canvasTouches.set(t.identifier, [t.clientX, t.clientY]);
-      }
-      // Two fingers on the canvas => pinch-to-zoom (priority over look).
-      if (canvasTouches.size >= 2) {
-        lookId = null;
-        const pts = [...canvasTouches.values()];
-        pinchDist = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
-        return;
-      }
-      // One finger => orbit, if no look finger is claimed yet.
-      if (lookId === null && canvasTouches.size === 1) {
-        const first = canvasTouches.entries().next().value;
-        if (first) {
-          lookId = first[0] as number;
-          lastLook = [first[1][0], first[1][1]];
-        }
-      }
-    };
-    const handleTouchMove = (e: TouchEvent) => {
-      let moved = false;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (canvasTouches.has(t.identifier)) {
-          canvasTouches.set(t.identifier, [t.clientX, t.clientY]);
-          moved = true;
-        }
-      }
-      if (!moved) return;
-      // Pinch zoom with two canvas fingers.
-      if (canvasTouches.size >= 2 && pinchDist !== null) {
-        const pts = [...canvasTouches.values()];
-        const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
-        if (d > 0 && pinchDist > 0) {
-          // pass 27 FIX: the ratio used to be INVERTED - spreading your
-          // fingers pulled the camera IN (the code comment said the
-          // opposite of what the math did). Now, like the comment always
-          // said and like Roblox: fingers spreading => zoom OUT
-          // (distance up), fingers closing => zoom IN (distance down).
-          const newDist = Math.max(2, Math.min(30, cameraDistTarget.current * (d / pinchDist)));
-          cameraDistTarget.current = newDist;
-          // First-person hysteresis - tight (pass 27): the old 2.5/4 gap
-          // left a wide "pinch does nothing visible" dead zone right
-          // where players pinch hardest (in first person).
-          if (newDist <= 2.2) firstPersonRef.current = true;
-          else if (newDist >= 2.8) firstPersonRef.current = false;
-          notifyZoom();
-        }
-        pinchDist = d;
-        return;
-      }
-      // Single-finger orbit (applies the user's look sensitivity).
-      // pass 21: frozen when cameraCanOrbit is off (same as mouse-drag).
-      if (lookId !== null && canvasTouches.has(lookId)) {
-        const p = canvasTouches.get(lookId)!;
-        const dx = p[0] - lastLook[0];
-        const dy = p[1] - lastLook[1];
-        lastLook = [p[0], p[1]];
-        if (useStudioStore.getState().worldSettings.cameraCanOrbit === false) return;
-        const s = 0.006 * lookSensRef.current;
-        cameraYaw.current -= dx * s;
-        cameraPitch.current = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, cameraPitch.current + dy * s));
-      }
-    };
-    const handleTouchEnd = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        canvasTouches.delete(e.changedTouches[i].identifier);
-      }
-      if (lookId !== null && !canvasTouches.has(lookId)) lookId = null;
-      // Pinch just ended: sync the final zoom to the parent once (the
-      // per-move path is throttled to 4 Hz).
-      if (canvasTouches.size < 2 && pinchDist !== null) {
-        pinchDist = null;
-        notifyZoom(true);
-      }
-      // A lifted pinch may leave one finger - hand it the look role so
-      // the user keeps orbiting without lifting and re-touching.
-      if (canvasTouches.size === 1 && lookId === null) {
-        const first = canvasTouches.entries().next().value;
-        if (first) {
-          lookId = first[0] as number;
-          lastLook = [first[1][0], first[1][1]];
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('mouseup', handleMouseUp);
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('wheel', handleWheel, { passive: false });
-    window.addEventListener('contextmenu', handleContextMenu);
-    if (canvasEl) {
-      canvasEl.style.touchAction = 'none';
-      canvasEl.addEventListener('touchstart', handleTouchStart, { passive: true });
-      canvasEl.addEventListener('touchmove', handleTouchMove, { passive: true });
-      canvasEl.addEventListener('touchend', handleTouchEnd, { passive: true });
     }
+
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('wheel', handleWheel);
-      window.removeEventListener('contextmenu', handleContextMenu);
-      if (canvasEl) {
-        canvasEl.removeEventListener('touchstart', handleTouchStart);
-        canvasEl.removeEventListener('touchmove', handleTouchMove);
-        canvasEl.removeEventListener('touchend', handleTouchEnd);
-      }
+      unbindCamera();
     };
   }, [gl, onCameraZoomChange]);
 
@@ -1072,7 +902,7 @@ function GamePlayerCharacter({
       }
       useStudioStore.getState().setPlayState({ characterHealth: 0 });
       startDeath();
-      shakeAmount.current = animationsEnabled ? 0.9 : 0;
+      cameraRig.shake = animationsEnabled ? 0.9 : 0;
       try { weildCodeEngine.handlePlayerDied(weildCodeEngine.getLocalUsername()); } catch { /* rules must never break play */ }
     };
     window.addEventListener("wb:reset-character", onReset);
@@ -1113,10 +943,8 @@ function GamePlayerCharacter({
     // v6.4: the body is now somewhere safe; give the void check a moment
     // of immunity so no stale read can re-kill us at the spawn.
     voidImmunityUntilRef.current = performance.now() + 400;
-    // Snap the follow camera next to the new position (the spring-damper
-    // would otherwise swoop across the map).
-    camPosRef.current.set(target.x + 10, target.y + 8, target.z + 12);
-    camLookRef.current.set(target.x, target.y + 1, target.z);
+    // Snap the camera onto the new position instead of gliding across the map.
+    cameraRig.snapTo(_chest.current.set(target.x, target.y + 1, target.z), _head.current.set(target.x, target.y + 2, target.z));
     useStudioStore.getState().setPlayState({
       characterPosition: { x: target.x, y: target.y, z: target.z },
       characterVelocity: { x: 0, y: 0, z: 0 },
@@ -1155,7 +983,7 @@ function GamePlayerCharacter({
     const serverLinked = serverModeActive && selfNetRef.current.has && serverSnapshotAgeMs() < 5000;
 
     // Movement input (camera-relative)
-    const forward = _forward.current.set(-Math.sin(cameraYaw.current), 0, -Math.cos(cameraYaw.current));
+    const forward = _forward.current.set(-Math.sin(cameraRig.yaw), 0, -Math.cos(cameraRig.yaw));
     const right = _right.current.set(-forward.z, 0, forward.x);
 
     let inputX = 0, inputZ = 0;
@@ -1300,13 +1128,13 @@ function GamePlayerCharacter({
 
     // Nearby parts cache - still used for when_touched + camera collision.
     // pass 22: the interest radius follows the camera distance - the
-    // camera point sits cameraDist studs from the player (12 by default,
+    // camera sits `distance` studs from the player (12 by default,
     // up to 30 zoomed out), so a fixed 10-stud list excluded the very
     // walls the occlusion check exists to see. Take max(smoothed, target)
     // so zooming out covers the DESIRED point too while the spring
     // catches up.
     collisionCache.rebuildIfNeeded(useStudioStore.getState(), world);
-    const camInterestRadius = 2 + Math.max(cameraDist.current, cameraDistTarget.current);
+    const camInterestRadius = 2 + Math.max(cameraRig.distance, cameraRig.distanceTarget);
     const collisionParts = collisionCache.collectNear(
       playerPos.current[0], playerPos.current[1] + 1, playerPos.current[2],
       world,
@@ -1575,7 +1403,7 @@ function GamePlayerCharacter({
           const staleDeath = deathTimer.current <= 0 && (sdx * sdx + sdy * sdy + sdz * sdz) > 100 * 100;
           if (!staleDeath) {
             startDeath();
-            shakeAmount.current = animationsEnabled ? 0.9 : 0;
+            cameraRig.shake = animationsEnabled ? 0.9 : 0;
           }
         }
         // Respawn (the dying falling edge + tp): end the local death state
@@ -1713,7 +1541,7 @@ function GamePlayerCharacter({
     // block above.)
     if (justLanded) {
       if (landedHard) {
-        shakeAmount.current = animationsEnabled ? Math.min(1, impactSpeed * 2) : 0;
+        cameraRig.shake = animationsEnabled ? Math.min(1, impactSpeed * 2) : 0;
         squashRef.current = animationsEnabled ? 0.75 : 1; // squash on hard land
       } else {
         squashRef.current = animationsEnabled ? 0.9 : 1; // gentle squash on soft land
@@ -1761,7 +1589,7 @@ function GamePlayerCharacter({
           }
         }
         startDeath();
-        shakeAmount.current = animationsEnabled ? 0.7 : 0;
+        cameraRig.shake = animationsEnabled ? 0.7 : 0;
         // v7: a solo void death fires on_player_died (while the server is
         // linked, ITS void check fires the event for everyone).
         try { weildCodeEngine.handlePlayerDied(weildCodeEngine.getLocalUsername()); } catch { /* rules must never break play */ }
@@ -1802,7 +1630,7 @@ function GamePlayerCharacter({
       if (!serverLinkedNow && currentHp <= 0 && lastHPRef.current > 0 && deathTimer.current <= 0) {
         // Player just died - explode into bits, respawn when it ends
         startDeath();
-        shakeAmount.current = animationsEnabled ? 0.9 : 0;
+        cameraRig.shake = animationsEnabled ? 0.9 : 0;
       }
       lastHPRef.current = currentHp;
     }
@@ -1882,7 +1710,7 @@ function GamePlayerCharacter({
       // snapshot lands, and showing the body at the death spot for that gap
       // would flash.
       const dying = deathTimer.current > 0 || (serverLinked && selfNetRef.current.dying);
-      groupRef.current.visible = !dying && !firstPersonRef.current;
+      groupRef.current.visible = !dying && !cameraRig.firstPerson;
       groupRef.current.rotation.x = 0;
       groupRef.current.rotation.z = 0;
       const s = squashRef.current;
@@ -1944,187 +1772,90 @@ function GamePlayerCharacter({
       });
     }
 
-    // CAMERA - spring-damper follow + collision + shake + FOV kick
-
-    // Blend first-person toggle
-    const fpTarget = firstPersonRef.current ? 1 : 0;
-    fpBlendRef.current += (fpTarget - fpBlendRef.current) * (1 - Math.exp(-10 * dt));
-
-    // Character center (look target). v13.7: scales with the CharacterRoot
-    // hitbox height, so a resized character keeps a correctly-placed camera.
-    const charH = hitboxHRef.current;
-    const charX = playerPos.current[0];
-    const charY = playerPos.current[1] + charH * 0.6; // chest height
-    const charZ = playerPos.current[2];
-
-    // Smooth zoom (spring toward target distance)
-    cameraDist.current += (cameraDistTarget.current - cameraDist.current) * (1 - Math.exp(-10 * dt));
-
-    // Compute desired camera position (third person)
-    const sinYaw = Math.sin(cameraYaw.current);
-    const cosYaw = Math.cos(cameraYaw.current);
-    const cosPitch = Math.cos(cameraPitch.current);
-    const sinPitch = Math.sin(cameraPitch.current);
-    const thirdDist = cameraDist.current;
-
-    // First-person: camera at head, looking forward (head height follows
-    // the hitbox - works for resized characters too)
-    const headY = playerPos.current[1] + charH - 0.2;
-    const fpForwardX = -sinYaw * cosPitch;
-    const fpForwardY = sinPitch;
-    const fpForwardZ = -cosYaw * cosPitch;
-
-    // Desired cam pos (blended)
-    const tpX = charX + thirdDist * sinYaw * cosPitch;
-    const tpY = charY + thirdDist * sinPitch;
-    const tpZ = charZ + thirdDist * cosYaw * cosPitch;
-
-    const fpX = charX + fpForwardX * 0.3;
-    const fpY = headY + fpForwardY * 0.3;
-    const fpZ = charZ + fpForwardZ * 0.3;
-
-    const blend = fpBlendRef.current;
-    const desiredX = tpX * (1 - blend) + fpX * blend;
-    const desiredY = tpY * (1 - blend) + fpY * blend;
-    const desiredZ = tpZ * (1 - blend) + fpZ * blend;
-
-    // pass 25 camera occlusion - Roblox Popper.lua, ported
-    // The camera keeps the classic Roblox formula: position = subject +
-    // direction * distance, with the distance clamped by the popper (see
-    // lib/game-engine/camera-popper.ts). Pull-ins (hard limits, and soft
-    // limits that pass the persistence test) apply INSTANTLY - the Roblox
-    // "pop"; re-extension eases back out so zooming out feels like the old
-    // spring. The pass-21..24 position spring is GONE: a spring chases its
-    // target through walls (the source of the boxed-in lockout that code
-    // kept patching), while a popped distance is safe by construction,
-    // every frame, from the CURRENT anchor.
+    // CAMERA - the shared rig (orbit mode) + occlusion (popper) + effects
+    // The play canvas always mounts a perspective camera.
+    const persp = camera as THREE.PerspectiveCamera;
     const camFlags = useStudioStore.getState().worldSettings;
     const cameraFollow = camFlags.cameraFollowCharacter !== false;
     const cameraLookLock = camFlags.cameraCharacterLookLock !== false;
     const cameraOcclusion = camFlags.cameraCanLookThroughObjects !== false;
-    {
-      const dx = desiredX - charX, dy = desiredY - charY, dz = desiredZ - charZ;
-      const targetDist = Math.hypot(dx, dy, dz);
-      if (targetDist > 1e-6) {
-        const ndx = dx / targetDist, ndy = dy / targetDist, ndz = dz / targetDist;
-        let effDist: number;
-        if (cameraFollow && cameraOcclusion) {
-          const popperParts = collisionCache.collectPopperNear(
-            playerPos.current[0], playerPos.current[1] + 1, playerPos.current[2],
-            physicsWorldRef.current,
-            2 + Math.max(targetDist, cameraDist.current, cameraDistTarget.current),
-          );
-          const charSize = charBodyWorldRef.current?.characterSize ?? DEFAULT_CHARACTER_HITBOX_SIZE;
-          const popped = popperRef.current.compute(
-            charX, charY, charZ, ndx, ndy, ndz, targetDist,
-            (camera as THREE.PerspectiveCamera).fov,
-            (camera as THREE.PerspectiveCamera).aspect,
-            popperParts,
-            playerVelX.current, playerVelY.current, playerVelZ.current,
-            {
-              x: charSize.x / DEFAULT_CHARACTER_HITBOX_SIZE.x,
-              y: charSize.y / DEFAULT_CHARACTER_HITBOX_SIZE.y,
-              z: charSize.z / DEFAULT_CHARACTER_HITBOX_SIZE.z,
-            },
-          );
-          // popper can go negative when the subject itself is inside
-          // geometry - the camera then collapses onto the subject and
-          // clears the moment the character walks out.
-          const clamped = Math.max(0.15, popped);
-          if (blend > 0.7) {
-            // First person: the eye is rigid - apply the clamp instantly in
-            // BOTH directions (an eased eye inside a wall is see-through).
-            effDist = Math.min(clamped, targetDist);
-          } else if (clamped < camEffDistRef.current) {
-            // Hard/soft pull-in: instant (the Roblox pop).
-            effDist = clamped;
-          } else {
-            // Clear again: ease back out toward the desired distance.
-            const goal = Math.min(clamped, targetDist);
-            effDist = camEffDistRef.current + (goal - camEffDistRef.current) * (1 - Math.exp(-8 * dt));
-          }
-        } else {
-          // Occlusion off (or a free camera): no clamp, no pop - exactly
-          // the desired distance, like the old code with occlusion off.
-          effDist = targetDist;
-        }
-        camEffDistRef.current = effDist;
-        if (cameraFollow) {
-          camPosRef.current.set(charX + ndx * effDist, charY + ndy * effDist, charZ + ndz * effDist);
-        }
-        // cameraFollow off: camPosRef stays where it is (free camera).
+
+    // Anchors: the chest is what the camera orbits, the head is the
+    // first-person eye. Both scale with the hitbox so a resized character
+    // keeps a correctly placed camera.
+    const charH = hitboxHRef.current;
+    const charX = playerPos.current[0];
+    const charZ = playerPos.current[2];
+    _chest.current.set(charX, playerPos.current[1] + charH * 0.6, charZ);
+    _head.current.set(charX, playerPos.current[1] + charH - 0.2, charZ);
+    cameraRig.followSubject = cameraFollow;
+    // With cameraCharacterLookLock OFF the camera keeps its aim (free look):
+    // the subject simply stops following the character.
+    if (cameraLookLock) cameraRig.setSubject(_chest.current, _head.current);
+    cameraRig.update(dt);
+    const pose = cameraRig.orbitPose(_cameraPose.current);
+
+    // Occlusion (Roblox Popper, lib/game-engine/camera-popper.ts). The camera
+    // keeps the classic formula position = subject + direction * distance, with
+    // the distance clamped by the popper. Pull-ins apply instantly (the Roblox
+    // pop); re-extension eases back out.
+    let effDist = pose.distance;
+    if (cameraFollow && cameraOcclusion) {
+      const popperParts = collisionCache.collectPopperNear(
+        playerPos.current[0], playerPos.current[1] + 1, playerPos.current[2],
+        physicsWorldRef.current,
+        2 + Math.max(pose.distance, cameraRig.distance, cameraRig.distanceTarget),
+      );
+      const charSize = charBodyWorldRef.current?.characterSize ?? DEFAULT_CHARACTER_HITBOX_SIZE;
+      const popped = popperRef.current.compute(
+        cameraRig.subject.x, cameraRig.subject.y, cameraRig.subject.z,
+        pose.direction.x, pose.direction.y, pose.direction.z, pose.distance,
+        persp.fov,
+        persp.aspect,
+        popperParts,
+        playerVelX.current, playerVelY.current, playerVelZ.current,
+        {
+          x: charSize.x / DEFAULT_CHARACTER_HITBOX_SIZE.x,
+          y: charSize.y / DEFAULT_CHARACTER_HITBOX_SIZE.y,
+          z: charSize.z / DEFAULT_CHARACTER_HITBOX_SIZE.z,
+        },
+      );
+      // Negative when the subject itself is inside geometry: the camera then
+      // collapses onto the subject until the character walks out.
+      const clamped = Math.max(0.15, popped);
+      const prev = cameraRig.effectiveDistance;
+      if (cameraRig.firstPersonBlend > 0.7) {
+        // First person: the eye is rigid, clamp instantly both ways (an eased
+        // eye inside a wall is see-through).
+        effDist = Math.min(clamped, pose.distance);
+      } else if (clamped < prev) {
+        effDist = clamped; // hard / soft pull-in: instant
+      } else {
+        const goal = Math.min(clamped, pose.distance);
+        effDist = prev + (goal - prev) * (1 - Math.exp(-cameraRig.extendSmoothing * dt));
       }
     }
 
-    // Look target (blend third-person look at char, first-person look forward)
-    // pass 21: with cameraCharacterLookLock OFF the camera does NOT track
-    // the character - it keeps whatever aim it had (free-look; the owner's
-    // placeholder camera_yaw / camera_pitch rules will drive cutscene pans
-    // later). The look target then simply stays where it is.
-    if (cameraLookLock) {
-      const tpLookY = charY;
-      const fpLookX = charX + fpForwardX * 5;
-      const fpLookY = headY + fpForwardY * 5;
-      const fpLookZ = charZ + fpForwardZ * 5;
-      _desiredLook.current.set(
-        charX * (1 - blend) + fpLookX * blend,
-        tpLookY * (1 - blend) + fpLookY * blend,
-        charZ * (1 - blend) + fpLookZ * blend,
-      );
-      camLookRef.current.lerp(_desiredLook.current, 1 - Math.exp(-20 * dt));
-    }
+    // Place the camera (a free camera keeps its position) and aim it.
+    cameraRig.placeOrbit(persp, pose, effDist, dt);
 
-    // Head bob in first person
+    // First-person head bob, layered on with the shake and the FOV kick.
     let bobX = 0, bobY = 0;
-    if (animationsEnabled && blend > 0.1 && effectiveWalking && isGrounded.current) {
+    if (animationsEnabled && cameraRig.firstPersonBlend > 0.1 && effectiveWalking && isGrounded.current) {
       const bobPhase = walkPhase.current * 0.5;
       bobX = Math.cos(bobPhase) * 0.03;
       bobY = Math.abs(Math.sin(bobPhase)) * 0.05;
     }
+    cameraRig.applyEffects(persp, { bobX, bobY, sprinting: animationsEnabled && effectiveSprint && effectiveWalking }, dt);
 
-    // Camera shake (decays exponentially)
-    if (shakeAmount.current > 0.01) {
-      const sx = (Math.random() - 0.5) * shakeAmount.current * 0.3;
-      const sy = (Math.random() - 0.5) * shakeAmount.current * 0.3;
-      const sz = (Math.random() - 0.5) * shakeAmount.current * 0.3;
-      _shake.current.set(sx, sy, sz);
-      shakeAmount.current *= Math.exp(-6 * dt);
-    } else {
-      _shake.current.set(0, 0, 0);
-    }
-
-    // Apply to camera
-    camera.position.set(
-      camPosRef.current.x + _shake.current.x + bobX,
-      camPosRef.current.y + _shake.current.y + bobY,
-      camPosRef.current.z + _shake.current.z,
-    );
-    camera.lookAt(
-      camLookRef.current.x + _shake.current.x * 0.3,
-      camLookRef.current.y + _shake.current.y * 0.3,
-      camLookRef.current.z + _shake.current.z * 0.3,
-    );
-
-    // WeLua cutscene camera: while a script owns the camera it wins
+    // Script-owned camera (cutscene): while a shot is set it wins.
     if (WB_CAMERA_BRIDGE.active) {
-      if (WB_CAMERA_BRIDGE.position) {
-        camera.position.set(WB_CAMERA_BRIDGE.position.x, WB_CAMERA_BRIDGE.position.y, WB_CAMERA_BRIDGE.position.z);
-      }
-      const yawDeg = WB_CAMERA_BRIDGE.yaw ?? cameraYaw.current;
-      const pitchDeg = WB_CAMERA_BRIDGE.pitch ?? 0;
-      const yawRad = (yawDeg * Math.PI) / 180;
-      const pitchRad = (pitchDeg * Math.PI) / 180;
-      const cp = Math.cos(pitchRad);
-      camera.lookAt(
-        camera.position.x - Math.sin(yawRad) * cp,
-        camera.position.y + Math.sin(pitchRad),
-        camera.position.z - Math.cos(yawRad) * cp,
-      );
+      cameraRig.applyScriptOverride(persp, WB_CAMERA_BRIDGE);
     }
 
-    // pass 25: feed the popper the FINAL camera transform
-    // Soft→hard promotion compares against the current camera's near-plane
-    // corners, and the dead-reckoning extrapolation needs the look rates.
+    // Feed the popper the FINAL camera transform: soft->hard promotion
+    // compares against the near-plane corners, and the dead reckoning needs
+    // the look rates (canonical yaw / look pitch, which is what it expects).
     {
       const fwd = camera.getWorldDirection(_popperFwd.current);
       let rx = -fwd.z, ry = 0, rz = fwd.x; // cross(forward, worldUp)
@@ -2139,15 +1870,7 @@ function GamePlayerCharacter({
         rx, ry, rz,
         ux, uy, uz,
       );
-      popperRef.current.notifyLook(cameraYaw.current, cameraPitch.current, now);
-    }
-
-    // FOV kick on sprint (keyboard Shift or mobile SPRINT)
-    const targetFOV = animationsEnabled && effectiveSprint && effectiveWalking ? 65 : 50;
-    currentFOVRef.current += (targetFOV - currentFOVRef.current) * (1 - Math.exp(-6 * dt));
-    if ((camera as THREE.PerspectiveCamera).fov !== currentFOVRef.current) {
-      (camera as THREE.PerspectiveCamera).fov = currentFOVRef.current;
-      (camera as THREE.PerspectiveCamera).updateProjectionMatrix();
+      popperRef.current.notifyLook(cameraRig.yaw, cameraRig.pitch, now);
     }
   });
 

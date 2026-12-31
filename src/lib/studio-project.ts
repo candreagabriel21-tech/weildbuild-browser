@@ -23,7 +23,7 @@ import type {
   PhysicsSettings,
   GlobalTimer,
 } from './studio-store';
-import { useStudioStore, isPart, clampPartSizeValue, normalizeRotationValue, clampUnitValue, repairObjectTreeData, isUiPartType } from './studio-store';
+import { useStudioStore, isPart, clampPartSizeValue, normalizeRotationValue, clampUnitValue, repairObjectTreeData, isUiPartType, DEFAULT_WORLD_SETTINGS, DEFAULT_PHYSICS_SETTINGS } from './studio-store';
 import type { InventoryItemData } from './studio-store';
 import type { WeluScript } from './welu/welu-types';
 import type { WeildCodeRule } from './weildcode-types';
@@ -272,21 +272,19 @@ export function restoreStudioState(state: StudioProjectState): void {
   // -9.81 default, which felt "moon-like". If the saved value is exactly
   // the old default, upgrade it to the new snappier -35. (A value the
   // creator deliberately customized to something else is preserved.)
-  const migratedPhysics = { ...state.physicsSettings };
+  // Settings are loaded DEFAULTS FIRST: whatever the world does not specify
+  // falls back to the store's current default. Worlds saved by an older
+  // studio or published through the API can lack keys, and a missing key
+  // used to reach the renderer as undefined (one missing sky color crashed
+  // the whole play viewport). Specific migrations run on top of that.
+  const migratedPhysics: PhysicsSettings = { ...DEFAULT_PHYSICS_SETTINGS, ...state.physicsSettings };
   if (migratedPhysics.gravity === -9.81 || migratedPhysics.gravity === -9.8) {
     migratedPhysics.gravity = -35;
   }
-  const migratedWorld = { ...state.worldSettings };
+  const migratedWorld: WorldSettings = { ...DEFAULT_WORLD_SETTINGS, ...state.worldSettings };
   if (migratedWorld.gravity === -9.81 || migratedWorld.gravity === -9.8) {
     migratedWorld.gravity = -35;
   }
-  // pass 21 (camera rebuild): projects saved before pass 21 have no camera
-  // behaviour flags - default them to the classic behaviour so old worlds
-  // play exactly as they did (a missing flag must never read as false).
-  if (migratedWorld.cameraFollowCharacter === undefined) migratedWorld.cameraFollowCharacter = true;
-  if (migratedWorld.cameraCharacterLookLock === undefined) migratedWorld.cameraCharacterLookLock = true;
-  if (migratedWorld.cameraCanOrbit === undefined) migratedWorld.cameraCanOrbit = true;
-  if (migratedWorld.cameraCanLookThroughObjects === undefined) migratedWorld.cameraCanLookThroughObjects = true;
 
   // Single atomic setState so we don't trigger intermediate re-renders
   useStudioStore.setState({

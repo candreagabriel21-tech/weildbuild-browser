@@ -17,6 +17,7 @@ import { ViewProfileModal } from "./FriendsView";
 import { AvatarIcon } from "./AvatarComponents";
 import { MobileControls } from "./GameWorld";
 import { StudioPlayViewport } from "@/components/studio/StudioPlayViewport";
+import { GameErrorBoundary, GameFatalPanel, useGameCrashWatcher, useGameFatalError } from "./GameErrorBoundary";
 import { useStudioStore, isPart } from "@/lib/studio-store";
 import {
   snapshotStudioState,
@@ -377,14 +378,43 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   //
   // Test Play skips all of this and stays fully local. So do embedded
   // pre-added games (v7.1): no DB row -> no instance to join.
+  // SESSION PLACEMENT. Declared BEFORE the heavy world-load effect on purpose:
+  // effects run in declaration order, so the placement request is already on
+  // the wire while the main thread is still restoring the studio state.
+  //
+  //  1. POST /instances/join on the Main Server -> { instanceId, socketUrl, token }
+  //  2. Connect DIRECTLY to that game host with our session ticket (the host
+  //     verifies it locally, same AUTH_SECRET).
+  //
+  // Every session owns its Socket.IO Manager (forceNew). Without it the
+  // client reuses a cached Manager per URL, so a previous game's connection
+  // state (options, pending reconnects) could leak into the next one.
+  //
+  // duplicate_session is never a dead end: when another live window holds
+  // the account, the player can TAKE OVER here (the host kicks the other
+  // window) or leave. A dead old session is evicted by the host on its own.
+  const [gameSocket, setGameSocket] = useState<Socket | null>(null);
+  const instanceRef = useRef<{ instanceId: string } | null>(null);
+  // Solo paths (Test Play, embedded games) have no server: start in "solo"
+  // instead of correcting the state from inside an effect.
+  const [serverStatus, setServerStatus] = useState<"connecting" | "connected" | "offline" | "solo">(
+    isTestPlay || isEmbeddedGame ? "solo" : "connecting",
+  );
+  const takeoverRef = useRef(false);
+  const [duplicateWarning, setDuplicateWarning] = useState<{ message: string; canTakeOver: boolean } | null>(null);
+  const joinInFlightRef = useRef(false);
+  const retryJoinRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
-    if (isTestPlay || isEmbeddedGame) { setServerStatus("solo"); return; }
+    if (isTestPlay || isEmbeddedGame) return;
 
     let cancelled = false;
     let s: Socket | null = null;
     let attempts = 0;
 
     const join = async () => {
+      if (joinInFlightRef.current || cancelled) return;
+      joinInFlightRef.current = true;
       try {
         setServerStatus("connecting");
         // 1. Ask the Main Server where this game is running
@@ -401,39 +431,24 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         // URL is rewritten to the gateway's ?XTransformPort form; anywhere
         // else it passes through untouched.)
         //
-        // v1.11.1 LATENCY FIX:
-        //   • reconnectionAttempts: 20 → Infinity. The old limit gave up
-        //     after ~3-5 minutes on a cold-starting free-tier host (each
-        //     retry backs off up to 10 s, so 20 attempts ≈ 3-5 min). The
-        //     honest status pop-up already shows "waking server…" to the
-        //     user, so let the connection keep retrying until the user
-        //     gives up (they have a Leave button). This never makes a
-        //     healthy connection slower; it just refuses to give up on a
-        //     slow-booting game host.
-        //   • transports stays ["websocket", "polling"]. Socket.IO
-        //     negotiates the upgrade automatically: it tries websocket
-        //     first and falls back to long-polling only if ws is blocked.
-        //     We do NOT force websocket-only here because some corporate
-        //     networks block ws:// and the polling fallback is the only
-        //     way those users can play. The upgrade dance costs ~one
-        //     extra HTTP request on a healthy ws connection, which is
-        //     negligible next to the 30 s cold-start cost it sidesteps.
+        // reconnection is unlimited on purpose: a free-tier host can take
+        // minutes to wake, the status line says so, and the player has a
+        // Leave button. transports keeps the polling fallback for networks
+        // that block websockets.
         s = io(mapSocketUrl(socketUrl), {
           transports: ["websocket", "polling"],
           auth: token ? { token } : undefined,
+          forceNew: true,
           reconnection: true,
           reconnectionAttempts: Infinity,
           reconnectionDelay: 1000,
           reconnectionDelayMax: 10000,
-          timeout: 30000, // v13.11: a waking free-tier host can take 30s+ to answer the handshake
+          timeout: 30000, // a waking free-tier host can take 30s+ to answer the handshake
         });
         if (cancelled) { s.close(); return; }
         setGameSocket(s);
-        // v13.11 HONEST STATUS: "offline" used to flash on the very FIRST
-        // connect_error, but during a free-tier cold start the first
-        // handshake attempts are EXPECTED to fail while the host boots.
-        // Show "waking server…" (connecting) until the socket has either
-        // connected once, failed several times in a row, or given up.
+        // "offline" must not flash on the very FIRST connect_error: during a
+        // cold start the first handshake attempts are EXPECTED to fail.
         let everConnected = false;
         let initialErrors = 0;
         s.on("connect", () => {
@@ -441,25 +456,23 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           initialErrors = 0;
           setServerStatus("connected");
         });
-        s.on("disconnect", () => setServerStatus("connecting"));
+        s.on("disconnect", () => { if (!cancelled) setServerStatus("connecting"); });
         s.on("connect_error", (err) => {
           console.warn("[gamehost] connection error:", err.message);
           if (everConnected || ++initialErrors >= 3) setServerStatus("offline");
-          // else: still the initial handshake (host may be cold-booting).
-          // keep showing "waking server…" instead of scaring everyone.
         });
         s.io.on("reconnect_failed", () => setServerStatus("offline"));
-        // Mini server full or gone (e.g. it emptied and got deleted) →
-        // ask the Main Server for a fresh placement.
-        s.on("game:error", (err: { code?: string; message?: string }) => {
-          // v6.2.2: this account is already playing in another window. The
-          // server kicks this socket; show a clear warning (no auto-retry,
-          // no reconnect loop - the popup's Leave button exits the game).
+        // Full or gone room (it emptied and was deleted) -> fresh placement.
+        s.on("game:error", (err: { code?: string; role?: string; message?: string }) => {
+          if (cancelled) return;
           if (err.code === "duplicate_session") {
-            setDuplicateWarning(
-              err.message || "You are already playing this game in another window. Close that one, then join again."
-            );
+            // The host only sends this after the OTHER session proved it is
+            // alive, so this is a genuine second window, not a stale socket.
             setServerStatus("offline");
+            setDuplicateWarning({
+              message: err.message || "You are already playing this game in another window.",
+              canTakeOver: err.role !== "takenOver",
+            });
             try { s?.close(); } catch { /* already gone */ }
             return;
           }
@@ -469,7 +482,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             setGameSocket(null);
             setTimeout(() => { if (!cancelled) void join(); }, 1000);
           } else {
-            toast({ title: "Server issue", description: err.message || "Could not join the game server" });
+            toast({ title: "Server issue", description: err.message || "Could not join the game server", variant: "destructive" });
           }
         });
       } catch (e: any) {
@@ -481,18 +494,20 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           attempts++;
           setTimeout(() => { if (!cancelled) void join(); }, 3000);
         } else {
-          // v13.11: after the retries are exhausted, SHOW the server's own
-          // message, v1.4.2 join errors name the exact fix (e.g. "No game
-          // hosts are registered... set MAIN_SERVER_URL..."), and that
-          // belongs in front of the user, not just the console.
-          toast({ title: "Could not reach the game server", description: e.message || "Please try again in a minute." });
+          // After the retries: SHOW the server's own message (join errors
+          // name the exact fix) instead of only logging it.
+          toast({ title: "Could not reach the game server", description: e.message || "Please try again in a minute.", variant: "destructive" });
         }
+      } finally {
+        joinInFlightRef.current = false;
       }
     };
+    retryJoinRef.current = () => { attempts = 0; void join(); };
     void join();
 
     return () => {
       cancelled = true;
+      retryJoinRef.current = null;
       if (s) {
         if (instanceRef.current) s.emit("game:leave", { instanceId: instanceRef.current.instanceId, gameId: game.id });
         s.disconnect();
@@ -501,6 +516,19 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.id, isTestPlay]);
+
+  // FAIL LOUD: anything that throws while the game is running (a render
+  // error is caught by the boundary below; a frame-loop or script error by
+  // the window watcher) is shown at once instead of leaving a dead canvas.
+  const [fatalError, reportFatal] = useGameFatalError();
+  useGameCrashWatcher(true, reportFatal);
+
+  /** Take the room over from the other live window (the host kicks it). */
+  const takeoverSession = useCallback(() => {
+    setDuplicateWarning(null);
+    takeoverRef.current = true;
+    retryJoinRef.current?.();
+  }, []);
 
   // v2.0: resolve the game's world before play starts
   // Games ship their studio state as PLAIN JSON (`studioState`) - the
@@ -559,6 +587,11 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       // Load the published game's full state into the store. This replaces
       // objects, joints, worldSettings, terrain, WeildCode rules, etc.
       restoreStudioState(decodedState);
+      // Every playable world needs a body. The studio always saves the
+      // character parts with a project, but a world published another way (an
+      // older client, the API, a tool) may have none, and the player then
+      // rendered as nothing. No-op when the parts are already there.
+      useStudioStore.getState().addDefaultCharacterParts();
       // CRITICAL: restoreStudioState also restores the SAVED avatar (the
       // creator's equipped face/shirt/pants). For play mode, the live
       // player's avatar must win - they should see THEIR face, THEIR shirt,
@@ -706,13 +739,6 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
   // (POST /instances/join), which finds or creates a mini-server
   // instance for this game and hands us the game host's socket URL.
   // We then connect DIRECTLY to that game host with our session ticket.
-  const [gameSocket, setGameSocket] = useState<Socket | null>(null);
-  const instanceRef = useRef<{ instanceId: string } | null>(null);
-  const [serverStatus, setServerStatus] = useState<"connecting" | "connected" | "offline" | "solo">("connecting");
-  // v6.2.2: shown when the game host kicks us for a duplicate session
-  // (same account already playing in another window / our window was
-  // taken over by a newer one).
-  const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
   // v6.2.7: the JOIN HANDSHAKE ("until the player fully loads the server")
   // The loading curtain now stays up until ALL of this is true:
@@ -952,14 +978,26 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
 
 
   // Socket event handlers for multiplayer + chat - bound to the
-  // game-host socket once placement succeeded
+  // game-host socket once placement succeeded.
+  // The effect keys on the SOCKET and the GAME only. Avatar and username are
+  // read through a ref: useAuth.refreshUser() installs a fresh user object
+  // (same content, new identity) after every social action, and keying on
+  // that identity used to re-run this effect, i.e. emit game:leave and
+  // re-join the room, each time.
+  const userRef = useRef(user);
+  useEffect(() => { userRef.current = user; }, [user]);
   useEffect(() => {
     if (!gameSocket) return;
     const instanceId = instanceRef.current?.instanceId;
+    const { username, avatar } = userRef.current;
 
     // Join the mini server instance (also re-joins after reconnects)
     const doJoin = () => {
-      gameSocket.emit("game:join", { instanceId, gameId: game.id, username: user.username, avatar: user.avatar });
+      gameSocket.emit("game:join", {
+        instanceId, gameId: game.id, username, avatar,
+        takeover: takeoverRef.current, // true only right after "Take over"
+      });
+      takeoverRef.current = false;
       // v6.2.7: ask for the instance's CURRENT world state right after the
       // join (socket order is preserved): a lived-in instance answers with
       // every part's live record + joints + rule variables; a fresh one
@@ -972,17 +1010,24 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     if (gameSocket.connected) doJoin();
     gameSocket.on("connect", doJoin);
 
+    // The host asks whether this window is really alive before it lets the
+    // same account in from somewhere else. Answer at once: a live window
+    // always answers, a dead or frozen one cannot.
+    const handleProbe = (p: { probeId?: string } | null) => {
+      if (p && typeof p.probeId === "string") gameSocket.emit("game:probeAck", { probeId: p.probeId });
+    };
+
     // Receive current player list when joining
     const handlePlayers = (data: any[]) => {
       // v6.2.7: the roster is one of the handshake gates - the curtain
       // may not fade before we know who is in the room.
       setRosterSeen(true);
-      const players: string[] = [user.username];
+      const players: string[] = [username];
       const prevMap = remotePlayersRef.current;
       const newRemoteMap = new Map<string, RemotePlayerData>();
       const now = Date.now();
       for (const p of data) {
-        if (p.username !== user.username) {
+        if (p.username !== username) {
           players.push(p.username);
           // v6.2.2: keep the last known hp + seed the seen-at stamp so
           // the delta-snapshot pruner never eats a player that simply
@@ -1007,7 +1052,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
 
     // Another player joined
     const handlePlayerJoined = (data: any) => {
-      if (data.username === user.username) return;
+      if (data.username === username) return;
       const map = new Map(remotePlayersRef.current);
       rosterLastSeenRef.current.set(data.socketId, Date.now());
       map.set(data.socketId, {
@@ -1070,7 +1115,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
     // Chat message from server
     const handleChat = (msg: any) => {
       // Dedup: skip our own messages (we already added them optimistically)
-      if (msg.username === user.username || msg.sender === user.username) return;
+      if (msg.username === username || msg.sender === username) return;
 
       const msgId = `server-${msg.username}-${msg.timestamp || Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const content = moderateText(msg.message || msg.content || "");
@@ -1282,6 +1327,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       } catch { /* ignore malformed messages */ }
     };
 
+    gameSocket.on("game:probe", handleProbe);
     gameSocket.on("game:players", handlePlayers);
     gameSocket.on("game:playerJoined", handlePlayerJoined);
     gameSocket.on("game:playerMoved", handlePlayerMoved);
@@ -1349,6 +1395,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       window.removeEventListener('wb:item-used', handleItemUsedEvent);
       detachBtsSocket();
       gameSocket.off("connect", doJoin);
+      gameSocket.off("game:probe", handleProbe);
       gameSocket.off("game:players", handlePlayers);
       gameSocket.off("game:playerJoined", handlePlayerJoined);
       gameSocket.off("game:playerMoved", handlePlayerMoved);
@@ -1358,7 +1405,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
       gameSocket.off("game:message", handleGameMessage);
       gameSocket.off("game:worldState", handleWorldState);
     };
-  }, [gameSocket, game.id, user.username, user.avatar, showChatBubble, applyWorldSync]);
+  }, [gameSocket, game.id, showChatBubble, applyWorldSync]);
 
   const topColor = game.sky_color_top ? `rgb(${Math.round(game.sky_color_top[0]*255)}, ${Math.round(game.sky_color_top[1]*255)}, ${Math.round(game.sky_color_top[2]*255)})` : "#6699cc";
   const bottomColor = game.sky_color_bottom ? `rgb(${Math.round(game.sky_color_bottom[0]*255)}, ${Math.round(game.sky_color_bottom[1]*255)}, ${Math.round(game.sky_color_bottom[2]*255)})` : "#aaccee";
@@ -1421,34 +1468,36 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
             ON the loading curtain (the connect starts the instant the
             curtain appears; text uses . and , only).
             */}
-        <StudioPlayViewport
-          remotePlayers={remotePlayers}
-          subscribeRemoteUpdates={subscribeRemoteUpdates}
-          chatBubbles={chatBubbles}
-          onPositionUpdate={handlePositionUpdate}
-          cameraZoomOverride={cameraZoom}
-          onCameraZoomChange={(z) => setCameraZoom(z)}
-          onHPChange={(hp, max) => { setGameWorldHP(hp); setGameWorldMaxHP(max); }}
-          gameVolume={gameVolume}
-          spawnPosition={[game.spawn_point?.[0] || 0, game.spawn_point?.[1] || 3, game.spawn_point?.[2] || 0]}
-          animationsEnabled={animationsEnabled}
-          loadingTitle={moderateText(game.name)}
-          loadingSubtitle={game.creator}
-          loadingStatus={loadingStatusText}
-          serverReady={serverReady}
-          showCharacterHitboxes={showHitboxes}
-          showRemoteHpBars={showHpBars}
-          /* v2.1: the X on the loading curtain, quit BEFORE the world
-             finishes loading (stuck server / changed your mind). Same
-             exit the Leave button uses: unmount emits game:leave and
-             closes the socket, so the player leaves completely. */
-          onQuitLoading={onExit}
-          /* v7.1: in-game mode tag for Pre-added Games. Activates the
-             embedded combat / NPC / inventory systems for the tagged
-             game. Normal (user-built) games have no game_mode, so this
-             is undefined and the play viewport behaves exactly as before. */
-          gameMode={game.game_mode ?? (game.studioState as { gameMode?: 'build-to-survive' | 'tower-sword-fight' | null } | undefined)?.gameMode ?? undefined}
-        />
+        <GameErrorBoundary onLeave={onExit}>
+          <StudioPlayViewport
+            remotePlayers={remotePlayers}
+            subscribeRemoteUpdates={subscribeRemoteUpdates}
+            chatBubbles={chatBubbles}
+            onPositionUpdate={handlePositionUpdate}
+            cameraZoomOverride={cameraZoom}
+            onCameraZoomChange={(z) => setCameraZoom(z)}
+            onHPChange={(hp, max) => { setGameWorldHP(hp); setGameWorldMaxHP(max); }}
+            gameVolume={gameVolume}
+            spawnPosition={[game.spawn_point?.[0] || 0, game.spawn_point?.[1] || 3, game.spawn_point?.[2] || 0]}
+            animationsEnabled={animationsEnabled}
+            loadingTitle={moderateText(game.name)}
+            loadingSubtitle={game.creator}
+            loadingStatus={loadingStatusText}
+            serverReady={serverReady}
+            showCharacterHitboxes={showHitboxes}
+            showRemoteHpBars={showHpBars}
+            /* v2.1: the X on the loading curtain, quit BEFORE the world
+               finishes loading (stuck server / changed your mind). Same
+               exit the Leave button uses: unmount emits game:leave and
+               closes the socket, so the player leaves completely. */
+            onQuitLoading={onExit}
+            /* v7.1: in-game mode tag for Pre-added Games. Activates the
+               embedded combat / NPC / inventory systems for the tagged
+               game. Normal (user-built) games have no game_mode, so this
+               is undefined and the play viewport behaves exactly as before. */
+            gameMode={game.game_mode ?? (game.studioState as { gameMode?: 'build-to-survive' | 'tower-sword-fight' | null } | undefined)?.gameMode ?? undefined}
+          />
+        </GameErrorBoundary>
 
       {/* HUD - Game info top-left */}
       <div className={`absolute left-3 right-3 flex justify-between items-start pointer-events-none z-30 ${isTestPlay ? 'top-1' : 'top-3'}`}>
@@ -2025,11 +2074,15 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
         )}
       </AnimatePresence>
 
-      {/* v6.2.2: DUPLICATE SESSION WARNING. The game host kicks this socket
-          when the same account joins the same game twice (an active second
-          window is rejected; a parked one gets taken over by the new window).
-          Either way this side is out of the game: say it clearly and offer
-          the way back. Text uses . and , only (no em dashes or hyphens). */}
+      {fatalError && (
+        <GameFatalPanel error={fatalError} onLeave={onExit} />
+      )}
+
+      {/* DUPLICATE SESSION WARNING. The game host only sends this after the
+          OTHER window proved it is alive (it answered a probe), so this is a
+          genuine second window, never a stale connection. Say it at once and
+          offer the way forward: take the room over here, or leave. A window
+          that was taken over only has Leave. Text uses . and , only. */}
       <AnimatePresence>
         {duplicateWarning && (
           <motion.div
@@ -2047,8 +2100,17 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <p className="text-sm text-[#cfc8f7] leading-relaxed">{moderateText(duplicateWarning)}</p>
-                  <p className="text-xs text-[#9a90db]">You were disconnected from this game. Only one window can play with the same account at a time.</p>
+                  <p className="text-sm text-[#cfc8f7] leading-relaxed">{moderateText(duplicateWarning.message)}</p>
+                  <p className="text-xs text-[#9a90db]">Only one window can play with the same account at a time.</p>
+                  {duplicateWarning.canTakeOver && (
+                    <Button
+                      className="w-full text-[#1a1a1a] font-bold"
+                      style={{ background: 'linear-gradient(180deg, #6bcb77 0%, #6bcb77 100%)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 #1a1a1a' }}
+                      onClick={takeoverSession}
+                    >
+                      Take Over Here
+                    </Button>
+                  )}
                   <Button
                     className="w-full text-[#1a1a1a] font-bold"
                     style={{ background: 'linear-gradient(180deg, #f0ad4e 0%, #f0ad4e 100%)', border: '2.5px solid #1a1a1a', boxShadow: '0 4px 0 #1a1a1a' }}

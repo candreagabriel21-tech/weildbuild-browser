@@ -339,13 +339,15 @@ export function pushSnapshot(data: {
   if (data.fx && data.fx.length > 0) fxQueue.push(...data.fx);
 }
 
-/** Reset everything (session start/end). */
+/** Reset EVERYTHING (session start/end). Nothing may survive into the next game. */
 export function resetNetcodeBridge(): void {
   stateSender = null;
+  clickSender = null;
   killSelfSender = null;
   selfCorrection = null;
   partCorrections = [];
   fxQueue = [];
   lastReportSentAt = 0;
+  lastSentReport = null;
   lastSnapshotAt = 0;
 }

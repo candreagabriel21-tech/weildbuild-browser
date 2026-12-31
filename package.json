@@ -11,7 +11,7 @@
     "test:wbworld": "tsx scripts/test-wbworld.ts",
     "test:game-rules": "tsx scripts/test-game-rules.ts",
     "test:group-transforms": "tsx scripts/test-group-transforms.ts",
-    "test:all": "npm run test:wbworld && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms && npm run test:rules-v7 && npm run test:arena-json && npm run test:physics-movers && npm run test:physics && npm run test:texture-detail && npm run test:camera-popper && npm run test:studio-store && npm run test:welua && npm run test:welua-text && npm run test:welu2 && npm run test:welu2-sandbox",
+    "test:all": "npm run test:wbworld && npm run test:game-rules && npm run test:local-drafts && npm run test:group-transforms && npm run test:rules-v7 && npm run test:arena-json && npm run test:physics-movers && npm run test:physics && npm run test:texture-detail && npm run test:camera-popper && npm run test:camera-rig && npm run test:studio-store && npm run test:welua && npm run test:welua-text && npm run test:welu2 && npm run test:welu2-sandbox",
     "test:rules-v7": "tsx scripts/test-rules-v7.ts",
     "test:arena-json": "tsx scripts/test-arena-json.ts",
     "test:physics-movers": "tsx scripts/test-physics-movers.ts",
@@ -23,7 +23,8 @@
     "test:camera-popper": "tsx scripts/test-camera-popper.ts",
     "test:studio-store": "tsx scripts/test-studio-store.ts",
     "test:welu2": "node scripts/welu2-test.js",
-    "test:welu2-sandbox": "node scripts/welu2-sandbox-test.js"
+    "test:welu2-sandbox": "node scripts/welu2-sandbox-test.js",
+    "test:camera-rig": "tsx scripts/test-camera-rig.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
