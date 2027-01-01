@@ -1780,21 +1780,33 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
     return Number.isFinite(v) && v >= 1 ? String(Math.min(100, Math.round(v))) : '10';
   });
   const [publishing, setPublishing] = useState(false);
+  // v1.2.5: why the last attempt failed - shown here instead of a silent close
+  const [publishError, setPublishError] = useState<string | null>(null);
 
   const handlePublish = async () => {
     if (publishing) return;
     setPublishing(true);
+    setPublishError(null);
     // Use the WeildCreateStudio's onCreateGame callback via a custom event.
     // The studio's handlePublishEvent is async (it calls onCreateGame which
     // is a fetch). We listen for 'weildcreate-publish-done' to know when it
     // finished - this keeps the publishing spinner visible and the button
     // disabled for the entire duration of the network call, preventing
     // spam-clicks from creating duplicate games.
+    let failedThisAttempt = false;
     const doneHandler = () => {
       setPublishing(false);
       window.removeEventListener('weildcreate-publish-done', doneHandler);
-      onClose();
+      window.removeEventListener('weildcreate-publish-failed', failedHandler);
+      // After a failure the dialog stays open so the player can read why and try again.
+      if (!failedThisAttempt) onClose();
     };
+    // v1.2.5: the studio reports WHY it failed (database away, too big...)
+    const failedHandler = (e: Event) => {
+      failedThisAttempt = true;
+      setPublishError((e as CustomEvent).detail?.message || 'Publishing failed. Please try again.');
+    };
+    window.addEventListener('weildcreate-publish-failed', failedHandler);
     window.addEventListener('weildcreate-publish-done', doneHandler);
 
     try {
@@ -1817,6 +1829,8 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
         if (publishing) {
           setPublishing(false);
           window.removeEventListener('weildcreate-publish-done', doneHandler);
+          window.removeEventListener('weildcreate-publish-failed', failedHandler);
+          setPublishError('The server did not answer in time. Your work is safe on this device - please try again.');
           addConsoleMessage('warn', 'Publish timed out. Please try again.');
         }
       }, 30000);
@@ -1864,6 +1878,11 @@ function PublishDialog({ onClose }: { onClose: () => void }) {
         <p className="text-[9px] text-white/40 bg-white/5 border border-white/10 rounded px-2 py-1.5">
           Published games are public, everyone can play them. To keep a build private, save it to your device instead (File &gt; My Drafts).
         </p>
+        {publishError && (
+          <p data-testid="wb-publish-error" className="text-[10px] text-red-300 bg-red-500/10 border border-red-500/30 rounded px-2 py-1.5">
+            {publishError}
+          </p>
+        )}
         <div className="flex gap-2">
           <button onClick={handlePublish} disabled={publishing} className="flex-1 text-[10px] px-2 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 rounded text-indigo-400 font-semibold border border-indigo-500/20 disabled:opacity-50">
             {publishing ? (isEditSession ? 'Updating...' : 'Publishing...') : (isEditSession ? 'Update Game' : 'Publish')}

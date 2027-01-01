@@ -5,7 +5,7 @@ import { StudioLayout } from '@/components/studio/StudioLayout';
 import { PublishSuccessPopup } from '@/components/app/PublishSuccessPopup';
 import { useStudioStore, StudioPart, StudioObject, isPart, PartType, MaterialType } from '@/lib/studio-store';
 import type { UserData, GameData, PrimitiveData } from '@/lib/store';
-import { apiFetch } from '@/lib/store';
+import { apiFetch, useGames } from '@/lib/store';
 import { snapshotStudioState, restoreStudioState, isValidStudioState, findStudioSpawn, type StudioProjectState } from '@/lib/studio-project';
 import { captureStudioThumbnail } from '@/components/studio/Viewport3D';
 import { buildPublishStudioState, decodeGameWorld } from '@/lib/wbworld';
@@ -667,14 +667,19 @@ export default function WeildCreateStudio({
             });
             state.addConsoleMessage('success', `Updated published game: ${result.name} (${result.id})`);
           } else {
-            state.addConsoleMessage('error', 'Failed to update game');
+            // v1.2.5: say WHY (the database is away, too big, not logged in...)
+            const why = useGames.getState().lastGameError || 'the server gave no reason';
+            state.addConsoleMessage('error', `Updating the game failed: ${why}`);
+            window.dispatchEvent(new CustomEvent('weildcreate-publish-failed', { detail: { message: why } }));
           }
         } else {
           result = await onCreateGame(gameData);
           if (result) {
             state.addConsoleMessage('success', `Published: ${result.name} (${result.id})`);
           } else {
-            state.addConsoleMessage('error', 'Failed to publish game');
+            const why = useGames.getState().lastGameError || 'the server gave no reason';
+            state.addConsoleMessage('error', `Publishing failed: ${why}`);
+            window.dispatchEvent(new CustomEvent('weildcreate-publish-failed', { detail: { message: why } }));
           }
         }
         // (user request) publish succeeded -> the "Nice one!" share pop-up.

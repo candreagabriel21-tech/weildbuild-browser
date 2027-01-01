@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { API_URL } from "./server-config";
-import { classifyConnectionError, notifyConnectionFailure } from "./connection";
+import { classifyConnectionError, notifyConnectionFailure, TIMEOUT_ISSUE } from "./connection";
 import { dispatchModeration, checkBanStatus } from "./moderation";
 
 // ==================== TYPES ====================
@@ -243,6 +243,26 @@ async function encodeBody(body: string): Promise<{ body: BodyInit; headers: Reco
   }
 }
 
+// v1.2.5: EVERY request has a deadline. A request that never gets an
+// answer used to spin forever ("the platform is stuck on loading"); now it
+// fails with a clear message after 30 s (uploads get more room, by size).
+// A caller's own AbortSignal is respected as-is.
+const FETCH_TIMEOUT_MS = 30_000;
+const FETCH_UPLOAD_MS_PER_MB = 8_000;
+function withTimeout(init: RequestInit): RequestInit {
+  if (init.signal) return init;
+  const sizeMb = typeof init.body === "string" ? init.body.length / 1_048_576 : 0;
+  const ms = FETCH_TIMEOUT_MS + Math.min(120_000, Math.floor(sizeMb * FETCH_UPLOAD_MS_PER_MB));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  return { ...init, signal: controller.signal };
+}
+function timeoutMessage(): Error {
+  notifyConnectionFailure(TIMEOUT_ISSUE);
+  return new Error("The server did not answer in time. Your work is safe on this device - please try again in a moment.");
+}
+
 export async function apiFetch(path: string, options?: RequestInit) {
   const isGet = !options?.method || options.method === "GET";
   const headers: Record<string, string> = {};
@@ -252,22 +272,28 @@ export async function apiFetch(path: string, options?: RequestInit) {
   if (st) headers["X-Session-Token"] = st;
   const mergedHeaders = { ...headers, ...(options?.headers as Record<string, string> || {}) };
 
-  let requestInit: RequestInit = { ...options, headers: mergedHeaders, credentials: "include" };
+  let requestInit: RequestInit = withTimeout({ ...options, headers: mergedHeaders, credentials: "include" });
   let sentGzipped = false;
   if (!isGet && typeof options?.body === "string" && !(options.headers as Record<string, string> | undefined)?.["Content-Encoding"]) {
     const encoded = await encodeBody(options.body);
     if (encoded.headers["Content-Encoding"]) {
       sentGzipped = true;
-      requestInit = { ...requestInit, body: encoded.body, headers: { ...mergedHeaders, ...encoded.headers } };
+      requestInit = withTimeout({ ...requestInit, body: encoded.body, headers: { ...mergedHeaders, ...encoded.headers } });
     }
   }
 
-  let res = await networkFetch(`${API_URL}/api${path}`, requestInit);
+  let res: Response;
+  try {
+    res = await networkFetch(`${API_URL}/api${path}`, requestInit);
+  } catch (err: any) {
+    if (err?.name === "TimeoutError" || err?.name === "AbortError") throw timeoutMessage();
+    throw err;
+  }
   if (sentGzipped && res.status === 400) {
     const body = await res.clone().json().catch(() => ({}));
     if (body?.code === "body_unreadable") {
       gzipBodiesSupported = false;
-      res = await networkFetch(`${API_URL}/api${path}`, { ...options, headers: mergedHeaders, credentials: "include" });
+      res = await networkFetch(`${API_URL}/api${path}`, withTimeout({ ...options, headers: mergedHeaders, credentials: "include" }));
     }
   }
 
@@ -293,16 +319,16 @@ export async function apiFetch(path: string, options?: RequestInit) {
         const savedToken = loadSessionToken();
         const authHeaders: Record<string, string> = {};
         if (savedToken) authHeaders["X-Session-Token"] = savedToken;
-        const sessionCheck = await networkFetch(`${API_URL}/api/auth`, { credentials: "include", headers: authHeaders });
+        const sessionCheck = await networkFetch(`${API_URL}/api/auth`, withTimeout({ credentials: "include", headers: authHeaders }));
         const sessionData = await sessionCheck.json();
         if (sessionData.authenticated && sessionData.username) {
           // Session cookie is valid! The X-Session-Token header might have been stale.
           // Retry the original request - the cookie will authenticate it this time.
-          const retryRes = await networkFetch(`${API_URL}/api${path}`, {
+          const retryRes = await networkFetch(`${API_URL}/api${path}`, withTimeout({
             ...options,
             headers: mergedHeaders,
             credentials: "include",
-          });
+          }));
           if (retryRes.ok) return retryRes.json();
           if (retryRes.status !== 401) {
             // Different error on retry - handle normally
@@ -815,6 +841,8 @@ interface GamesState {
   fetchGame: (id: string) => Promise<GameData | null>;
   createGame: (game: Partial<GameData>) => Promise<GameData | null>;
   updateGame: (id: string, updates: Partial<GameData>) => Promise<GameData | null>;
+  /** v1.2.5: why the last create/update failed (shown in the Publish dialog), or null. */
+  lastGameError: string | null;
   /** v13.9: permanently delete one of MY games (creator) or any game (admin). */
   deleteGame: (id: string) => Promise<{ success: boolean; error?: string }>;
 }
@@ -825,6 +853,7 @@ export const useGames = create<GamesState>((set, get) => ({
   loading: false,
   gamesLoading: false,
   gamesError: null,
+  lastGameError: null,
 
   fetchGames: async () => {
     if (get().gamesLoading) return; // Dedup: already fetching
@@ -858,6 +887,9 @@ export const useGames = create<GamesState>((set, get) => ({
     }
   },
 
+  // v1.2.5: a failed publish used to return null silently - the player saw
+  // "Failed to publish game" (or a spinner) and never the reason. The reason
+  // is kept here and shown by the Publish dialog.
   createGame: async (gameData) => {
     try {
       const result = await apiFetch("/games", {
@@ -865,11 +897,13 @@ export const useGames = create<GamesState>((set, get) => ({
         body: JSON.stringify(gameData),
       });
       if (result.id) {
-        set((s) => ({ games: [result, ...s.games] }));
+        set((s) => ({ games: [result, ...s.games], lastGameError: null }));
         return result;
       }
+      set({ lastGameError: "The server did not accept the game (no id in its answer)." });
       return null;
-    } catch {
+    } catch (e: any) {
+      set({ lastGameError: e?.message || "Publishing failed. Please try again." });
       return null;
     }
   },
@@ -884,12 +918,14 @@ export const useGames = create<GamesState>((set, get) => ({
         set((s) => ({
           games: s.games.map((g) => (g.id === id ? result : g)),
           currentGame: s.currentGame?.id === id ? result : s.currentGame,
+          lastGameError: null,
         }));
         return result as GameData;
       }
+      set({ lastGameError: "The server did not accept the update (no id in its answer)." });
       return null;
-    } catch (e) {
-      console.error("Failed to update game:", e);
+    } catch (e: any) {
+      set({ lastGameError: e?.message || "Updating failed. Please try again." });
       return null;
     }
   },
