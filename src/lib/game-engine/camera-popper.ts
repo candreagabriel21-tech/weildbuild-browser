@@ -546,9 +546,16 @@ export class CameraPopper {
     dt: number,
     out: { x: number; y: number; z: number },
   ) {
-    // yaw about worldUp
+    // yaw about worldUp. notifyLook receives the rig's yaw (forward =
+    // (-sin yaw, ., -cos yaw)): as that yaw GROWS, the subject->camera
+    // direction turns the other way (it is the opposite horizontal vector),
+    // and the rotation below maps a direction to a SMALLER yaw for a
+    // positive angle. Both facts together mean the predicted rotation is
+    // MINUS the yaw rate; using + predicted the camera orbiting the wrong
+    // way whenever the player turned, which is the opposite of what the
+    // promotion test needs.
     let vx = fx, vy = fy, vz = fz;
-    const yawD = this.yawRate * dt;
+    const yawD = -this.yawRate * dt;
     if (Math.abs(yawD) > 1e-9) {
       const c = Math.cos(yawD), s = Math.sin(yawD);
       const nx = vx * c - vz * s;

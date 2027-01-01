@@ -277,11 +277,12 @@ export function restoreStudioState(state: StudioProjectState): void {
   // studio or published through the API can lack keys, and a missing key
   // used to reach the renderer as undefined (one missing sky color crashed
   // the whole play viewport). Specific migrations run on top of that.
-  const migratedPhysics: PhysicsSettings = { ...DEFAULT_PHYSICS_SETTINGS, ...state.physicsSettings };
+  // Defaults are deep-copied: their nested values must not be shared between projects.
+  const migratedPhysics: PhysicsSettings = { ...structuredClone(DEFAULT_PHYSICS_SETTINGS), ...state.physicsSettings };
   if (migratedPhysics.gravity === -9.81 || migratedPhysics.gravity === -9.8) {
     migratedPhysics.gravity = -35;
   }
-  const migratedWorld: WorldSettings = { ...DEFAULT_WORLD_SETTINGS, ...state.worldSettings };
+  const migratedWorld: WorldSettings = { ...structuredClone(DEFAULT_WORLD_SETTINGS), ...state.worldSettings };
   if (migratedWorld.gravity === -9.81 || migratedWorld.gravity === -9.8) {
     migratedWorld.gravity = -35;
   }

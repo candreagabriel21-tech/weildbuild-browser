@@ -1391,9 +1391,12 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   hotbarItemIds: [null, null, null, null],
   gameMode: null,
   clipboard: null,
-  physicsSettings: { ...DEFAULT_PHYSICS_SETTINGS },
+  // structuredClone: the defaults hold nested values (waterDirection, spawnPointPosition,
+  // the universes Map). A shallow spread would share them with the constant, so
+  // every project would mutate the same objects.
+  physicsSettings: structuredClone(DEFAULT_PHYSICS_SETTINGS),
   joints: [],
-  worldSettings: { ...DEFAULT_WORLD_SETTINGS },
+  worldSettings: structuredClone(DEFAULT_WORLD_SETTINGS),
   groupModeIds: [],
   unionModeIds: [],
   explosionVisuals: [],

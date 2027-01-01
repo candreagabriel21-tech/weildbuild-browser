@@ -1710,7 +1710,9 @@ function GamePlayerCharacter({
       // snapshot lands, and showing the body at the death spot for that gap
       // would flash.
       const dying = deathTimer.current > 0 || (serverLinked && selfNetRef.current.dying);
-      groupRef.current.visible = !dying && !cameraRig.firstPerson;
+      // Hidden at the eye: zoomed into first person, or forced there because the
+      // view was fully occluded (a pushed crate pressed against the character).
+      groupRef.current.visible = !dying && !cameraRig.inFirstPerson;
       groupRef.current.rotation.x = 0;
       groupRef.current.rotation.z = 0;
       const s = squashRef.current;
@@ -1836,12 +1838,16 @@ function GamePlayerCharacter({
       }
     }
 
+    // A fully occluded view (the clamp pulled the camera up to the character)
+    // becomes first person instead of a camera inside the torso.
+    cameraRig.noteOcclusion(effDist, dt);
+
     // Place the camera (a free camera keeps its position) and aim it.
     cameraRig.placeOrbit(persp, pose, effDist, dt);
 
     // First-person head bob, layered on with the shake and the FOV kick.
     let bobX = 0, bobY = 0;
-    if (animationsEnabled && cameraRig.firstPersonBlend > 0.1 && effectiveWalking && isGrounded.current) {
+    if (animationsEnabled && Math.max(cameraRig.firstPersonBlend, cameraRig.occlusionBlend) > 0.1 && effectiveWalking && isGrounded.current) {
       const bobPhase = walkPhase.current * 0.5;
       bobX = Math.cos(bobPhase) * 0.03;
       bobY = Math.abs(Math.sin(bobPhase)) * 0.05;

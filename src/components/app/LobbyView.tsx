@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   Gamepad2, Users, Star, Play, Eye,
   Search, Sparkles, Hammer, Info, Calendar, User as UserIcon, RefreshCw,
-  Lock, Hash, Copy, Check,
+  Lock, Hash, Copy, Check, AlertTriangle,
 } from "lucide-react";
 import {
   TOWER_SWORD_FIGHT_ARENA,
@@ -199,6 +199,10 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
   //      browsing from spamming the API.
   //   3. The little refresh button next to the game count (always works).
   const fetchGames = useGames((s) => s.fetchGames);
+  // Set when the list could not be LOADED (server unreachable, database
+  // offline). The previous list stays on screen and this explains itself,
+  // instead of an outage looking like "No games yet!".
+  const gamesError = useGames((s) => s.gamesError);
   const [refreshing, setRefreshing] = useState(false);
   const lastRefreshAtRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -212,6 +216,14 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
     // hold the spinner a beat so it never just flickers
     setTimeout(() => setRefreshing(false), 400);
   }, [fetchGames]);
+
+  // While the list could not be loaded, keep trying quietly every 10 s so
+  // the games come back on their own the moment the server answers again.
+  useEffect(() => {
+    if (!gamesError) return;
+    const t = setInterval(() => { lastRefreshAtRef.current = 0; void refreshGames(); }, 10000);
+    return () => clearInterval(t);
+  }, [gamesError, refreshGames]);
 
   // v1.2.2: Join by ID
   // One box that takes either kind of id:
@@ -631,10 +643,28 @@ export function LobbyView({ user, games, onPlayGame, onCreateGame, onOpenCreate 
             <Gamepad2 className="w-4 h-4" /> {joining ? "Joining..." : "Join"}
           </Button>
         </div>
+        {gamesError && (
+          <Card className="wb-card mb-4" data-testid="wb-games-error">
+            <CardContent className="p-4 flex flex-wrap items-center gap-3">
+              <AlertTriangle className="w-5 h-5 text-[#ffb347] shrink-0" />
+              <div className="flex-1 min-w-[200px]">
+                <p className="font-semibold">The game list could not be loaded</p>
+                <p className="text-sm text-[var(--wb-text-secondary)]">{moderateText(gamesError)}</p>
+              </div>
+              <Button
+                onClick={() => { lastRefreshAtRef.current = 0; void refreshGames(); }}
+                className="wb-btn wb-btn-blue h-9 px-4 gap-1.5"
+                data-testid="wb-games-retry"
+              >
+                <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} /> Retry
+              </Button>
+            </CardContent>
+          </Card>
+        )}
         {featuredGames.length === 0 ? (
           <Card className="wb-card"><CardContent className="p-8 text-center">
             <Gamepad2 className="w-12 h-12 text-[#6f9fe8] mx-auto mb-3" />
-            <p className="text-[var(--wb-text-secondary)] font-semibold">{games.length === 0 ? "No games yet! Create one to get started." : "No games match your search or filters."}</p>
+            <p className="text-[var(--wb-text-secondary)] font-semibold">{gamesError ? "Your games are safe. This clears up as soon as the server answers again." : games.length === 0 ? "No games yet! Create one to get started." : "No games match your search or filters."}</p>
           </CardContent></Card>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

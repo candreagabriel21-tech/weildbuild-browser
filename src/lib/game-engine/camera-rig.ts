@@ -137,6 +137,14 @@ const _wish = new THREE.Vector3();
 const _before = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _pose: OrbitPose = { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), direction: new THREE.Vector3(), distance: 0 };
+const _fpPosition = new THREE.Vector3();
+const _fpLook = new THREE.Vector3();
+const _lookTarget = new THREE.Vector3();
+
+/** How far (in studs) short of the eye the camera may come before a fully
+ *  occluded view switches to first person. Keeps the camera outside the
+ *  torso while it slides to the eye. */
+export const OCCLUSION_FIRST_PERSON_MARGIN = 0.4;
 
 export class CameraRig {
   mode: CameraMode;
@@ -171,6 +179,13 @@ export class CameraRig {
   maxDistance = 30;
   firstPerson = false;
   firstPersonBlend = 0;
+  /** 0..1. First person forced by OCCLUSION: something is pressed against the
+   *  character (a crate it is pushing, a wall corner), so the occlusion clamp
+   *  has pulled the camera all the way in. The camera then sits at the eye and
+   *  the body is hidden - exactly what zooming into first person does - instead
+   *  of parking inside the torso, where it showed the inside of the character
+   *  (the "camera bugs when I push a box" report). Falls back to 0 once free. */
+  occlusionBlend = 0;
   /** Hysteresis so the wheel does not flicker between first and third person. */
   fpEnterDistance = 2.2;
   fpExitDistance = 2.8;
@@ -269,6 +284,23 @@ export class CameraRig {
     this.firstPerson = on;
     if (on) this.distanceTarget = this.minDistance;
     else if (this.distanceTarget <= this.fpExitDistance) this.distanceTarget = Math.max(this.distanceTarget, 4);
+  }
+
+  /** Report how far from the subject the occlusion clamp allowed the camera
+   *  this frame (`allowed`, world studs; pass the zoom distance when nothing
+   *  occludes). At or below the chest->eye distance (+ a margin) the view is
+   *  treated as fully occluded and the camera becomes first person. */
+  noteOcclusion(allowed: number, dt: number): void {
+    const limit = this.eye.distanceTo(this.subject) + OCCLUSION_FIRST_PERSON_MARGIN;
+    const collapsed = Number.isFinite(allowed) && allowed <= limit;
+    const step = Math.min(Math.max(dt, 0), 0.1);
+    this.occlusionBlend = damp(this.occlusionBlend, collapsed ? 1 : 0, this.fpSmoothing, step);
+    if (this.occlusionBlend < 1e-3) this.occlusionBlend = 0;
+  }
+
+  /** The camera is at the eye: by zoom or because the view was fully occluded. */
+  get inFirstPerson(): boolean {
+    return Math.max(this.firstPersonBlend, this.occlusionBlend) > 0.5;
   }
 
   /** Move the subject the camera follows (chest) and the first-person eye (head). */
@@ -393,14 +425,25 @@ export class CameraRig {
    *  the smoothed look point. Returns the look point so the caller can keep using it. */
   placeOrbit(camera: THREE.PerspectiveCamera, pose: OrbitPose, effectiveDistance: number, dt: number, freePosition?: THREE.Vector3): THREE.Vector3 {
     this.effectiveDistance = effectiveDistance;
-    if (freePosition) camera.position.copy(freePosition);
-    else camera.position.copy(this.subject).addScaledVector(pose.direction, effectiveDistance);
+    _lookTarget.copy(pose.lookAt);
+    if (freePosition) {
+      camera.position.copy(freePosition);
+    } else {
+      camera.position.copy(this.subject).addScaledVector(pose.direction, effectiveDistance);
+      if (this.occlusionBlend > 0) {
+        // Fully occluded: slide from the clamped spot to the eye, looking forward
+        // from there (the same first-person geometry orbitPose uses).
+        dirFromYawPitch(this.yaw, this.pitch, _dir);
+        camera.position.lerp(_fpPosition.copy(this.eye).addScaledVector(_dir, 0.3), this.occlusionBlend);
+        _lookTarget.lerp(_fpLook.copy(this.eye).addScaledVector(_dir, 5), this.occlusionBlend);
+      }
+    }
 
     if (!this.lookPointReady) {
-      this.lookPoint.copy(pose.lookAt); // first frame: aim exactly, no glide in from the origin
+      this.lookPoint.copy(_lookTarget); // first frame: aim exactly, no glide in from the origin
       this.lookPointReady = true;
     } else {
-      this.lookPoint.lerp(pose.lookAt, 1 - Math.exp(-this.lookSmoothing * dt));
+      this.lookPoint.lerp(_lookTarget, 1 - Math.exp(-this.lookSmoothing * dt));
     }
     camera.lookAt(this.lookPoint);
     return this.lookPoint;

@@ -319,6 +319,14 @@ export async function apiFetch(path: string, options?: RequestInit) {
           }
           // Still 401 after retry - session is truly invalid
         }
+        // The check did not confirm the session. Only a definitive
+        // "authenticated: false" means it is gone: a 5xx (database offline,
+        // code session_check_unavailable) or an unreadable answer means
+        // "could not check", which must never be reported as an expired
+        // session - the player keeps their login and simply retries.
+        if (!(sessionCheck.ok && sessionData && sessionData.authenticated === false)) {
+          throw new Error(sessionData?.error || "The server could not be reached. Please try again in a moment.");
+        }
       } catch (refreshErr: any) {
         // If the refresh attempt itself threw a non-session error, re-throw it
         if (refreshErr.message && !refreshErr.message.includes("Session expired") && !refreshErr.message.includes("Not authenticated")) {
@@ -681,6 +689,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (boot.gamesOk && Array.isArray(boot.games)) {
         useGames.setState({
           games: boot.games,
+          gamesError: null,
           loading: false,
           gamesLoading: false,
         });
@@ -795,6 +804,10 @@ interface GamesState {
   currentGame: GameData | null;
   loading: boolean;
   gamesLoading: boolean;
+  /** Why the last list fetch FAILED (server unreachable, database offline),
+   *  or null. A failed fetch keeps the previous `games` instead of wiping
+   *  them: an outage used to look exactly like "nobody published a game". */
+  gamesError: string | null;
   fetchGames: () => Promise<void>;
   /** v1.1: fetches the FULL game (metadata + encrypted world blob) and
    * RETURNS it - the list objects no longer carry studio state, so every
@@ -811,15 +824,22 @@ export const useGames = create<GamesState>((set, get) => ({
   currentGame: null,
   loading: false,
   gamesLoading: false,
+  gamesError: null,
 
   fetchGames: async () => {
     if (get().gamesLoading) return; // Dedup: already fetching
     set({ loading: true, gamesLoading: true });
     try {
       const games = await apiFetch("/games");
-      set({ games: Array.isArray(games) ? games : [], loading: false, gamesLoading: false });
-    } catch {
-      set({ games: [], loading: false, gamesLoading: false });
+      set({ games: Array.isArray(games) ? games : [], gamesError: null, loading: false, gamesLoading: false });
+    } catch (e: any) {
+      // Keep the list we already have and remember WHY nothing new arrived,
+      // so the lobby can say "couldn't load" instead of "no games yet".
+      set({
+        gamesError: e?.message || "The games list could not be loaded right now.",
+        loading: false,
+        gamesLoading: false,
+      });
     }
   },
 

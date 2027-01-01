@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import {
   CameraRig, dirFromYawPitch, yawPitchFromDir, wrapAngle, shortestAngleDelta, lerpAngle,
-  clampPitch, damp, PITCH_LIMIT, DEG, type OrbitPose,
+  clampPitch, damp, PITCH_LIMIT, DEG, OCCLUSION_FIRST_PERSON_MARGIN, type OrbitPose,
 } from '../src/lib/game-engine/camera-rig';
 
 let pass = 0, fail = 0;
@@ -210,6 +210,58 @@ console.log('11. Script camera');
   r.applyScriptOverride(cam, { position: null, yaw: 0, pitch: 80 });
   const steep = cam.getWorldDirection(new THREE.Vector3());
   check('pitch 80 (degrees) looks steeply up', steep.y > 0.98);
+}
+
+// 12. Occlusion first person (report: "camera bugs when I push a box") --------------
+// When the occlusion clamp pulls the camera all the way up to the character
+// (a crate pressed against it, a wall corner), the camera becomes FIRST PERSON:
+// it sits at the eye and the body is hidden, instead of parking inside the
+// torso where it showed the inside of the character.
+console.log('12. Occlusion first person');
+{
+  const r = new CameraRig('orbit', { yaw: 0, pitch: -0.5 });
+  r.setSubject(v(0, 1.2, 0), v(0, 1.8, 0)); // chest, head: eye 0.6 above the chest
+  const limit = 0.6 + OCCLUSION_FIRST_PERSON_MARGIN;
+  const cam = new THREE.PerspectiveCamera(50, 16 / 9, 0.01, 1000);
+  const settle = (allowed: number) => { for (let i = 0; i < 60; i++) { r.noteOcclusion(allowed, 1 / 60); } };
+
+  settle(12);
+  r.orbitPose(pose);
+  r.placeOrbit(cam, pose, 12, 1 / 60);
+  const third = cam.position.clone();
+  check('free view: third person, blend 0', r.occlusionBlend === 0 && !r.inFirstPerson && near(third.distanceTo(v(0, 1.2, 0)), 12, 1e-6));
+
+  settle(3);
+  check('a partial pull-in (3 studs) stays third person', r.occlusionBlend === 0 && !r.inFirstPerson, `blend=${r.occlusionBlend}`);
+
+  settle(limit + 0.01);
+  check('just above the threshold: still third person', r.occlusionBlend < 1e-3, `blend=${r.occlusionBlend.toFixed(3)}`);
+
+  // A crate pressed against the character: the clamp allows ~0.15 studs.
+  settle(0.15);
+  check('full pop: first person (body hidden by inFirstPerson)', r.inFirstPerson && r.occlusionBlend > 0.99, `blend=${r.occlusionBlend.toFixed(3)}`);
+  for (let i = 0; i < 90; i++) { r.orbitPose(pose); r.placeOrbit(cam, pose, 0.15, 1 / 60); } // the aim eases over a few frames
+  const eyePos = v(0, 1.8, 0).add(dirFromYawPitch(0, -0.5, new THREE.Vector3()).multiplyScalar(0.3));
+  check('camera sits at the eye, not inside the torso', cam.position.distanceTo(eyePos) < 1e-3, cam.position.toArray().join(','));
+  const look = cam.getWorldDirection(new THREE.Vector3());
+  const want = dirFromYawPitch(0, -0.5, new THREE.Vector3());
+  check('and looks along the player\'s look direction', look.distanceTo(want) < 1e-3, look.toArray().map((n) => n.toFixed(3)).join(','));
+
+  // Free again: eases back to third person.
+  for (let i = 0; i < 60; i++) { r.noteOcclusion(12, 1 / 60); r.orbitPose(pose); r.placeOrbit(cam, pose, 12, 1 / 60); }
+  check('view free again: back to third person', r.occlusionBlend === 0 && !r.inFirstPerson, `blend=${r.occlusionBlend.toFixed(3)}`);
+
+  // Zoom first person and occlusion first person are one state for the body.
+  r.setFirstPerson(true);
+  for (let i = 0; i < 60; i++) r.update(1 / 60);
+  r.noteOcclusion(12, 1 / 60);
+  check('zoomed first person counts as first person too', r.inFirstPerson && r.occlusionBlend === 0);
+
+  // A non-finite clamp value (a corrupt frame) never forces first person.
+  const q = new CameraRig('orbit');
+  q.setSubject(v(0, 1.2, 0), v(0, 1.8, 0));
+  q.noteOcclusion(NaN, 1 / 60);
+  check('NaN allowed distance is ignored (no forced first person)', q.occlusionBlend === 0);
 }
 
 console.log(`\n${'='.repeat(60)}\n${pass} passed, ${fail} failed`);

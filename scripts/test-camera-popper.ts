@@ -443,6 +443,66 @@ console.log('\n=== 9. Boxed in ===');
   check('boxed in: not glued into the chest (d > 1)', d > 1);
 }
 
+console.log('\n=== 11. Pushing a free (unanchored) crate (report: "camera bugs when I push a box") ===');
+{
+  // The character faces -Z and shoves a crate ahead of it. With the camera
+  // BEHIND (the normal view) the crate is nowhere near the line of sight:
+  // no pop, whatever the player does.
+  const ahead = mkSpec(0, 3, -2, 4, 4, 2, 0, 0, 0, 'block'); // z∈[-3,-1], touching the chest
+  const pPush = new CameraPopper();
+  for (let i = 0; i < 12; i++) pPush.notifyLook(0.1 * i, 0, 1000 + 100 * i); // turning while pushing
+  const dPush = pPush.compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [ahead.part], 0, 0, -16, DEFAULT_SCALE);
+  check('crate pushed ahead, camera behind (even while turning): dist 12, no pop', near(dPush, 12, 1e-9), `d=${dPush.toFixed(3)}`);
+
+  // The player turns the camera to the FRONT while still pushing: now the
+  // crate is between the camera and the character and must pull the camera
+  // in - that is ordinary occlusion, and the rig turns the full pop into
+  // first person instead of a camera buried in the torso (test-camera-rig).
+  const dFront = new CameraPopper().compute(0, 3, 0, 0, 0, -1, 12, FOV, ASPECT, [ahead.part], 0, 0, 0, DEFAULT_SCALE);
+  // (the crate sits one stud ahead of the chest, so the camera stops just
+  // short of it: 1.0 - POPPER_NEAR_Z. That is inside the rig's first-person
+  // threshold, so the view becomes first person rather than torso-inside.)
+  check('crate between camera and character: pops in to just before the crate', near(dFront, 1.0 - POPPER_NEAR_Z, 1e-9), `d=${dFront.toFixed(3)}`);
+
+  // A free crate that comes to rest behind the character is the same.
+  const behind = mkSpec(0, 3, 1.5, 4, 4, 2, 0, 0, 0, 'block'); // z∈[0.5, 2.5]
+  const dBehind = new CameraPopper().compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [behind.part], 0, 0, 0, DEFAULT_SCALE);
+  check('crate resting right behind the character: full pop (persistent soft)', dBehind <= 0.15 + POPPER_NEAR_Z + 1e-9, `d=${dBehind.toFixed(3)}`);
+
+  // A crate only brushing the EDGE of the view while the character walks
+  // on is transient: no yank (the anti-jitter machinery, free parts included).
+  const edge = mkSpec(4.5, 3, 3, 1, 4, 1, 0, 0, 0, 'block');
+  const dEdge = new CameraPopper().compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [edge.part], 10, 0, 0, DEFAULT_SCALE);
+  check('crate brushing the view edge: transient, dist 12', near(dEdge, 12, 1e-9), `d=${dEdge.toFixed(3)}`);
+}
+
+console.log('\n=== 12. Dead reckoning follows the REAL turn direction (notifyLook yaw sign) ===');
+{
+  // The rig's yaw convention: forward = (-sin yaw, ., -cos yaw), so the
+  // subject->camera direction is (sin yaw, ., cos yaw): as the yaw GROWS it
+  // turns toward +X. The promotion test predicts the view over the next
+  // 1.25 s from the look rates; predicting the opposite turn made a soft
+  // obstruction look persistent exactly when the player was turning away,
+  // and transient exactly when the player was turning along it.
+  const turning = (yawStep: number) => {
+    const p = new CameraPopper();
+    for (let i = 0; i < 12; i++) p.notifyLook(yawStep * i, 0, 1000 + 100 * i);
+    return p;
+  };
+  const far = 40;
+  // A slab 1.5 studs behind the chest, running far to the RIGHT and ending
+  // a stud left of centre. While the player turns left (+yaw, view swinging
+  // toward +X) the slab stays in the view: persistent, soft applied.
+  // (it reaches 1 stud left of centre so the body-scaled probe on that side
+  // still sees it; a shorter slab is 'transient' for a different reason)
+  const slab = mkSpec((-1 + far) / 2, 3, 1.5, 1 + far, 30, 0.2, 0, 0, 0, 'block');
+  const dAlong = turning(0.1).compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [slab.part], 0.01, 0, 0, DEFAULT_SCALE);
+  check('turning along the obstruction: still blocked, soft applied', dAlong < 1.5, `d=${dAlong.toFixed(3)}`);
+  // Turning the other way (-yaw) carries the view off its end at once.
+  const dAway = turning(-0.1).compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [slab.part], 0.01, 0, 0, DEFAULT_SCALE);
+  check('turning off the end of the obstruction: transient, dist 12', near(dAway, 12, 1e-9), `d=${dAway.toFixed(3)}`);
+}
+
 console.log('\n=== 10. Randomized fuzz: the hard-limit guarantee ===');
 {
   const rnd = mkRng(777);
