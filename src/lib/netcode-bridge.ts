@@ -42,6 +42,13 @@ export interface PlayerStateReport {
   walking: boolean;
   jumping: boolean;
   sprint: boolean;
+  /** The character's world velocity (studs/s). Optional so older clients
+   *  still work. The authority drives its proxy for this player from the
+   *  velocity, not only from the position: a player pressing into a free
+   *  crate barely moves, and a position-only proxy would stop pushing. */
+  vx?: number;
+  vy?: number;
+  vz?: number;
 }
 
 /** Authority-owned state for the LOCAL player inside a snapshot.
@@ -261,7 +268,10 @@ export function reportPlayerState(report: PlayerStateReport): void {
       Math.abs(report.yaw - lastSentReport.yaw) > 0.5 ||
       report.walking !== lastSentReport.walking ||
       report.jumping !== lastSentReport.jumping ||
-      report.sprint !== lastSentReport.sprint;
+      report.sprint !== lastSentReport.sprint ||
+      Math.abs((report.vx ?? 0) - (lastSentReport.vx ?? 0)) > 1 ||
+      Math.abs((report.vy ?? 0) - (lastSentReport.vy ?? 0)) > 1 ||
+      Math.abs((report.vz ?? 0) - (lastSentReport.vz ?? 0)) > 1;
     if (!changed && sinceLast < 1000 / PLAYER_KEEPALIVE_HZ - 2) return;
   }
   lastReportSentAt = now;

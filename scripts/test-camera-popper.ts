@@ -469,6 +469,20 @@ console.log('\n=== 11. Pushing a free (unanchored) crate (report: "camera bugs w
   const dBehind = new CameraPopper().compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [behind.part], 0, 0, 0, DEFAULT_SCALE);
   check('crate resting right behind the character: full pop (persistent soft)', dBehind <= 0.15 + POPPER_NEAR_Z + 1e-9, `d=${dBehind.toFixed(3)}`);
 
+  // MULTIPLAYER: the authority streams a pushed crate's transform back to the
+  // pushing player, a moment behind. While the crate overlaps the character
+  // (the ray starts inside it), a FREE crate must not pull the camera in -
+  // that is the push, not something to look past. Static geometry in the
+  // same place is a real collapse (the character is inside a wall).
+  const overlapping = mkSpec(0, 3, 0.5, 4, 4, 3, 0, 0, 0, 'block'); // z∈[-1, 2]: contains the chest
+  const dFreeOverlap = new CameraPopper().compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [{ ...overlapping.part, dynamic: true }], 0, 0, 0, DEFAULT_SCALE);
+  check('free crate overlapping the character (the push, streamed): camera stays, dist 12', near(dFreeOverlap, 12, 1e-9), `d=${dFreeOverlap.toFixed(3)}`);
+  const dStaticOverlap = new CameraPopper().compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [overlapping.part], 0, 0, 0, DEFAULT_SCALE);
+  check('static geometry overlapping the character: still a full pop (first person)', dStaticOverlap <= 0.15 + POPPER_NEAR_Z + 1e-9, `d=${dStaticOverlap.toFixed(3)}`);
+  // A free crate that does NOT contain the subject still occludes normally.
+  const dFreeBetween = new CameraPopper().compute(0, 3, 0, 0, 0, 1, 12, FOV, ASPECT, [{ ...behind.part, dynamic: true }], 0, 0, 0, DEFAULT_SCALE);
+  check('free crate resting between camera and character: still a full pop', dFreeBetween <= 0.15 + POPPER_NEAR_Z + 1e-9, `d=${dFreeBetween.toFixed(3)}`);
+
   // A crate only brushing the EDGE of the view while the character walks
   // on is transient: no yank (the anti-jitter machinery, free parts included).
   const edge = mkSpec(4.5, 3, 3, 1, 4, 1, 0, 0, 0, 'block');

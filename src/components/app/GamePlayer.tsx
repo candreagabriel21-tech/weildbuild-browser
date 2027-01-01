@@ -1357,6 +1357,7 @@ export function GamePlayer({ game, user, socket, onExit, onUpdateGame, isTestPla
           walking: report.walking,
           jumping: report.jumping,
           sprint: report.sprint,
+          ...(report.vx !== undefined ? { vx: report.vx, vy: report.vy, vz: report.vz } : {}),
         });
       }
     });

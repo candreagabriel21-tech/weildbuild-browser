@@ -504,13 +504,15 @@ class CollisionCache {
       if (Math.abs(body.position.x - px) > R + hw) continue;
       if (Math.abs(body.position.y - py) > R + hh) continue;
       if (Math.abs(body.position.z - pz) > R + hd) continue;
-      near.push(makePopperPart(
+      const part = makePopperPart(
         body.position.x, body.position.y, body.position.z,
         body.size.x, body.size.y, body.size.z,
         body.rotation.x, body.rotation.y, body.rotation.z, // degrees (physics mirror)
         this.dynamicShapes.get(id) ?? 'block',
         id,
-      ));
+      );
+      part.dynamic = true; // free part: never an occluder while it contains the subject
+      near.push(part);
     }
 
     return near;
@@ -1024,6 +1026,7 @@ function GamePlayerCharacter({
     // at the spawn point + another full death wait). The server drops
     // below-void reports for a grace window too; this halves the window.
     if (serverModeActive && !(deathTimer.current > 0 && serverLinked)) {
+      const vel = (physicsWorldRef.current as PhysicsWorld | null)?.characterBody?.velocity;
       reportPlayerState({
         x: playerPos.current[0],
         y: playerPos.current[1],
@@ -1032,6 +1035,13 @@ function GamePlayerCharacter({
         walking: isWalking && isGrounded.current,
         jumping: jumpLatchRef.current.value(),
         sprint: isSprinting,
+        // The authority's proxy moves with this (player-proxy.ts there).
+        // Horizontal: the velocity this player TRIES to move at - NOT the
+        // body's actual one. A player pushing a free crate is stopped dead
+        // by the crate's fixed proxy on this client (the authority simulates
+        // free parts), so the actual velocity is zero exactly while the push
+        // must go on. Vertical: the actual velocity (nothing blocks it).
+        ...(vel ? { vx: playerVelX.current, vy: vel.y, vz: playerVelZ.current } : {}),
       });
     }
     jumpLatchRef.current.tick(isGrounded.current, dt);

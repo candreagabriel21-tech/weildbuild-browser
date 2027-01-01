@@ -113,6 +113,12 @@ export type PopperShape = 'block' | 'sphere' | 'cylinder' | 'wedge';
  * exactly where it is drawn). `noRotate` fast-paths identity rotation. */
 export interface PopperPart {
   id?: string;
+  /** An unanchored part, read live from the physics world (in multiplayer its
+   *  transform comes from the authority, a little behind the player). When
+   *  the camera's subject sits INSIDE such a part - a crate the character is
+   *  shoving - that is the push, not something to look past: it never pulls
+   *  the camera in (see queryPoint). Static geometry keeps the full rules. */
+  dynamic?: boolean;
   px: number; py: number; pz: number;
   hw: number; hh: number; hd: number;
   shape: PopperShape;
@@ -460,6 +466,11 @@ export function queryPoint(
     const enter = _hitEnter;
     const exit = _hitExit;
     if (exit < 0 || enter > L) continue; // defensive; rayPartInterval pre-filters
+    // The ray starts inside a FREE part: the subject is inside a crate the
+    // character is pushing (its streamed transform overlaps the player for a
+    // moment). Not an occluder - pulling the camera in here is the "camera
+    // bugs when I push a box" report.
+    if (enter <= 0 && part.dynamic) continue;
     const lim = Math.max(enter, 0);
     const limitDist = lim - POPPER_NEAR_Z;
 
